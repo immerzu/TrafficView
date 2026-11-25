@@ -65,8 +65,7 @@ namespace TrafficView
 
         private static DateTime GetStartOfWeek(DateTime dateTime)
         {
-            DayOfWeek firstDayOfWeek = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
-            int offset = (7 + (dateTime.DayOfWeek - firstDayOfWeek)) % 7;
+            int offset = ((int)dateTime.DayOfWeek + 6) % 7;
             return dateTime.Date.AddDays(-offset);
         }
     }

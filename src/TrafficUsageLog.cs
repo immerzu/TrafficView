@@ -52,6 +52,12 @@ namespace TrafficView
         public TrafficUsageSummary Weekly { get; private set; }
 
         public TrafficUsageSummary Monthly { get; private set; }
+
+        /// <summary>
+        /// True, wenn mindestens eine Quelle nicht gelesen werden konnte; die Summen sind
+        /// dann unvollstaendig, aber nicht stillschweigend null.
+        /// </summary>
+        public bool IsIncomplete { get; set; }
     }
 
     internal sealed class TrafficUsageLog
@@ -88,6 +94,43 @@ namespace TrafficView
         private long rotationScanCount;
         private long rotationScanBytes;
         private volatile int rotationRequestedAfterImport;
+
+        public TrafficUsageLog()
+        {
+            try
+            {
+                // Gibt dem Prozess bei einem regulaeren Ende (auch beim Herunterfahren des
+                // Systems) die Chance, ausstehende Zeilen noch zu schreiben. Ein hartes
+                // Beenden ueber den Task-Manager liefert dieses Ereignis nicht - dort bleibt
+                // nur das kurze Speicherintervall bzw. die Rettungsdatei.
+                AppDomain.CurrentDomain.ProcessExit += this.OnProcessExit;
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "traffic-usage-process-exit-hook-failed",
+                    "Die Absicherung fuer ausstehende Verbrauchsdaten beim Prozessende konnte nicht registriert werden.",
+                    ex);
+            }
+        }
+
+        private void OnProcessExit(object sender, EventArgs e)
+        {
+            try
+            {
+                if (this.PendingRecordCount > 0 && !this.IsShutdownRequested())
+                {
+                    this.Shutdown(TimeSpan.FromSeconds(2));
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "traffic-usage-process-exit-flush-failed",
+                    "Ausstehende Verbrauchsdaten konnten beim Prozessende nicht gespeichert werden.",
+                    ex);
+            }
+        }
 
         /// <summary>
         /// Anzahl der vollstaendigen Dateianalysen (Rotation) seit dem Start; fuer Tests und Diagnose.
@@ -812,6 +855,17 @@ namespace TrafficView
 
                 if (!File.Exists(candidatePath))
                 {
+                    int openRescueFiles = EnumerateRescueFilePaths().Count;
+                    if (openRescueFiles > 0)
+                    {
+                        AppLog.WarnOnce(
+                            "traffic-usage-rescue-generations",
+                            string.Format(
+                                CultureInfo.InvariantCulture,
+                                "{0} weitere Rettungsdatei(en) sind offen; fuer diese Daten wird eine neue Generation angelegt.",
+                                openRescueFiles));
+                    }
+
                     return candidatePath;
                 }
             }
@@ -1159,13 +1213,35 @@ namespace TrafficView
             try
             {
                 AppendSummariesFromCompressedArchives(adapterKey, nowLocal, currentWeekStart, summaries);
+            }
+            catch (Exception ex)
+            {
+                summaries.IsIncomplete = true;
+                AppLog.WarnOnce(
+                    "traffic-usage-read-compressed-failed",
+                    "Komprimierte Verbrauchsarchive konnten nicht gelesen werden; die Summen sind unvollstaendig.",
+                    ex);
+            }
 
+            try
+            {
                 string archivePath = GetUsageArchiveFilePath();
                 if (File.Exists(archivePath))
                 {
                     AppendSummariesFromFile(archivePath, adapterKey, nowLocal, currentWeekStart, summaries);
                 }
+            }
+            catch (Exception ex)
+            {
+                summaries.IsIncomplete = true;
+                AppLog.WarnOnce(
+                    "traffic-usage-read-archive-failed",
+                    "Das Verbrauchsarchiv konnte nicht gelesen werden; die Summen sind unvollstaendig.",
+                    ex);
+            }
 
+            try
+            {
                 string path = GetUsageFilePath();
                 if (File.Exists(path))
                 {
@@ -1174,9 +1250,10 @@ namespace TrafficView
             }
             catch (Exception ex)
             {
+                summaries.IsIncomplete = true;
                 AppLog.WarnOnce(
                     "traffic-usage-read-failed",
-                    "Verbrauch.txt konnte nicht gelesen werden; Verbrauchssummen werden eventuell unvollstaendig angezeigt.",
+                    "Verbrauch.txt konnte nicht gelesen werden; die Summen sind unvollstaendig.",
                     ex);
             }
 
@@ -1369,7 +1446,15 @@ namespace TrafficView
 
         public static string GetAdapterKey(MonitorSettings settings)
         {
-            return NetworkSnapshot.ResolveAdapterKey(settings);
+            string adapterKey = NetworkSnapshot.ResolveAdapterKey(settings);
+            if (string.IsNullOrEmpty(adapterKey) || adapterKey.IndexOf('|') < 0)
+            {
+                return adapterKey;
+            }
+
+            // Das Datensatzformat ist '|'-getrennt; ein Trennzeichen im Schluessel wuerde
+            // jede Zeile unlesbar machen.
+            return adapterKey.Replace('|', '_');
         }
 
         private static bool TryParseRecord(string line, out TrafficUsageRecord record)
@@ -1585,6 +1670,13 @@ namespace TrafficView
             // der Nachweis arbeitet mit einer absoluten Byteposition in der Verbrauchsdatei.
             if (File.Exists(GetUsageRescueTransactionFilePath()))
             {
+                if (IsActiveUsageFileTooLarge(GetUsageFilePath()))
+                {
+                    AppLog.WarnOnce(
+                        "traffic-usage-maintenance-blocked-by-rescue",
+                        "Die Wartung der Verbrauchsdatei ist wegen einer offenen Rettungstransaktion ausgesetzt; die aktive Datei waechst bis zum Abschluss der Uebernahme weiter.");
+                }
+
                 return;
             }
 
@@ -1670,6 +1762,7 @@ namespace TrafficView
             DateTime retentionStartLocal = GetRetentionStartLocal(DateTime.Now);
             List<string> retainedLines = new List<string>();
             List<string> archivedLines = new List<string>();
+            int invalidLineCount = 0;
 
             try
             {
@@ -1678,7 +1771,10 @@ namespace TrafficView
                     TrafficUsageRecord record;
                     if (!TryParseRecord(line, out record))
                     {
-                        retainedLines.Add(line);
+                        // Unlesbare Zeilen wandern wie alte Datensaetze ins Archiv: Sie bleiben
+                        // als Rohdaten erhalten, blockieren aber nicht dauerhaft die aktive Datei.
+                        archivedLines.Add(line);
+                        invalidLineCount++;
                         continue;
                     }
 
@@ -1713,6 +1809,17 @@ namespace TrafficView
                 {
                     AtomicAppendAllLines(archivePath, archivedLines);
                     AtomicWriteAllLines(activePath, retainedLines);
+
+                    if (invalidLineCount > 0)
+                    {
+                        AppLog.Warn(
+                            string.Format(
+                                CultureInfo.InvariantCulture,
+                                "{0} unlesbare Zeile(n) wurden aus der aktiven Verbrauchsdatei ins Archiv verschoben. Datei='{1}'.",
+                                invalidLineCount,
+                                archivePath));
+                    }
+
                     return true;
                 }
                 catch
@@ -1981,7 +2088,26 @@ namespace TrafficView
         {
             foreach (string path in EnumerateCompressedArchiveFilePaths())
             {
-                foreach (string line in ReadCompressedArchiveLines(path))
+                List<string> archiveLines;
+                try
+                {
+                    archiveLines = ReadCompressedArchiveLines(path);
+                }
+                catch (Exception ex)
+                {
+                    // Ein defektes Archiv darf die uebrigen Quellen nicht mit ausblenden.
+                    summaries.IsIncomplete = true;
+                    AppLog.WarnOnce(
+                        "traffic-usage-read-compressed-file-failed-" + path,
+                        string.Format(
+                            CultureInfo.InvariantCulture,
+                            "Das komprimierte Verbrauchsarchiv '{0}' konnte nicht gelesen werden; die Summen sind unvollstaendig.",
+                            path),
+                        ex);
+                    continue;
+                }
+
+                foreach (string line in archiveLines)
                 {
                     TrafficUsageRecord record;
                     if (!TryParseRecord(line, out record))
@@ -2484,7 +2610,9 @@ namespace TrafficView
 
             for (int i = 0; i < deleteBackups.Count; i++)
             {
-                DeleteIfExists(deleteBackups[i].BackupPath);
+                // Bewusst File.Delete statt eines schluckenden Helfers: Der Aufrufer soll
+                // einen Fehlschlag melden und die Sicherungen zurueckspielen koennen.
+                File.Delete(deleteBackups[i].BackupPath);
             }
         }
 
@@ -2593,8 +2721,9 @@ namespace TrafficView
 
         private static DateTime GetStartOfWeek(DateTime dateTime)
         {
-            DayOfWeek firstDayOfWeek = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
-            int offset = (7 + (dateTime.DayOfWeek - firstDayOfWeek)) % 7;
+            // Fester Wochenbeginn (Montag), unabhaengig von der Systemregion: sonst
+            // verschiebt ein Regionswechsel die Wochensumme.
+            int offset = ((int)dateTime.DayOfWeek + 6) % 7;
             return dateTime.Date.AddDays(-offset);
         }
 
@@ -2652,6 +2781,8 @@ namespace TrafficView
 
             bool exists = false;
             long size = 0L;
+            int openRescueFileCount = 0;
+            bool maintenanceBlockedByRescue = false;
 
             try
             {
@@ -2671,12 +2802,27 @@ namespace TrafficView
                     ex);
             }
 
+            try
+            {
+                openRescueFileCount = EnumerateRescueFilePaths().Count;
+                maintenanceBlockedByRescue = File.Exists(GetUsageRescueTransactionFilePath());
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "usage-diagnostics-rescue-failed",
+                    "Usage diagnostics rescue file check failed.",
+                    ex);
+            }
+
             return new TrafficUsageLogDiagnostics(
                 pendingCount,
                 lastMaintenance,
                 exists,
                 size,
-                MaxActiveUsageFileBytes);
+                MaxActiveUsageFileBytes,
+                openRescueFileCount,
+                maintenanceBlockedByRescue);
         }
     }
 
@@ -2687,13 +2833,17 @@ namespace TrafficView
             DateTime lastMaintenanceUtc,
             bool activeFileExists,
             long activeFileBytes,
-            long maxActiveFileBytes)
+            long maxActiveFileBytes,
+            int openRescueFileCount,
+            bool maintenanceBlockedByRescue)
         {
             this.PendingRecordCount = pendingRecordCount;
             this.LastMaintenanceUtc = lastMaintenanceUtc;
             this.ActiveFileExists = activeFileExists;
             this.ActiveFileBytes = activeFileBytes;
             this.MaxActiveFileBytes = maxActiveFileBytes;
+            this.OpenRescueFileCount = openRescueFileCount;
+            this.MaintenanceBlockedByRescue = maintenanceBlockedByRescue;
         }
 
         public int PendingRecordCount { get; private set; }
@@ -2701,5 +2851,7 @@ namespace TrafficView
         public bool ActiveFileExists { get; private set; }
         public long ActiveFileBytes { get; private set; }
         public long MaxActiveFileBytes { get; private set; }
+        public int OpenRescueFileCount { get; private set; }
+        public bool MaintenanceBlockedByRescue { get; private set; }
     }
 }

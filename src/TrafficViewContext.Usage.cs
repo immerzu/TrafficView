@@ -18,7 +18,8 @@ namespace TrafficView
                 this.settings.GetAdapterDisplayName(),
                 summaries.Daily,
                 summaries.Monthly,
-                summaries.Weekly);
+                summaries.Weekly,
+                summaries.IsIncomplete);
         }
 
         private bool ClearUsageData()

@@ -11,12 +11,14 @@ namespace TrafficView
             string adapterDisplayName,
             TrafficUsageSummary dailySummary,
             TrafficUsageSummary monthlySummary,
-            TrafficUsageSummary weeklySummary)
+            TrafficUsageSummary weeklySummary,
+            bool isIncomplete = false)
         {
             this.AdapterDisplayName = adapterDisplayName ?? string.Empty;
             this.DailySummary = dailySummary ?? new TrafficUsageSummary();
             this.MonthlySummary = monthlySummary ?? new TrafficUsageSummary();
             this.WeeklySummary = weeklySummary ?? new TrafficUsageSummary();
+            this.IsIncomplete = isIncomplete;
         }
 
         public string AdapterDisplayName { get; private set; }
@@ -26,6 +28,11 @@ namespace TrafficView
         public TrafficUsageSummary MonthlySummary { get; private set; }
 
         public TrafficUsageSummary WeeklySummary { get; private set; }
+
+        /// <summary>
+        /// True, wenn mindestens eine Verbrauchsquelle nicht gelesen werden konnte.
+        /// </summary>
+        public bool IsIncomplete { get; private set; }
     }
 
     internal sealed class UsageSummaryForm : Form
@@ -57,6 +64,7 @@ namespace TrafficView
         private readonly Label dailyTotalValueLabel;
         private readonly Label weeklyTotalValueLabel;
         private readonly Label monthlyTotalValueLabel;
+        private string adapterDisplayNameForExport;
         private readonly Button exportButton;
         private readonly Button clearButton;
         private readonly Button okButton;
@@ -494,7 +502,14 @@ namespace TrafficView
 
         private void ApplyUsageData(UsageWindowData usageWindowData)
         {
-            this.adapterValueLabel.Text = usageWindowData.AdapterDisplayName ?? string.Empty;
+            string adapterText = usageWindowData.AdapterDisplayName ?? string.Empty;
+            this.adapterDisplayNameForExport = adapterText;
+            if (usageWindowData.IsIncomplete)
+            {
+                adapterText = adapterText + " (" + UiLanguage.Get("UsageWindow.IncompleteSums", "Summen unvollständig") + ")";
+            }
+
+            this.adapterValueLabel.Text = adapterText;
             this.dailyUploadValueLabel.Text = this.formatUsageAmount(usageWindowData.DailySummary.UploadBytes);
             this.weeklyUploadValueLabel.Text = this.formatUsageAmount(usageWindowData.WeeklySummary.UploadBytes);
             this.monthlyUploadValueLabel.Text = this.formatUsageAmount(usageWindowData.MonthlySummary.UploadBytes);
@@ -830,7 +845,7 @@ namespace TrafficView
 
         private string GetDefaultExportFileName()
         {
-            string adapterName = this.adapterValueLabel.Text ?? string.Empty;
+            string adapterName = this.adapterDisplayNameForExport ?? string.Empty;
             foreach (char invalidChar in Path.GetInvalidFileNameChars())
             {
                 adapterName = adapterName.Replace(invalidChar, '_');

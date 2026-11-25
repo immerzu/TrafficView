@@ -348,6 +348,7 @@ Die aktuelle Datei wird nur als temporäre `.restore.bak` weggelegt und bei Erfo
 #### M-24 — Verbrauchsdatei: Löschen meldet Erfolg, obwohl Dateien übrig bleiben
 **Datei:** `src\TrafficUsageLog.cs:183-191`, `:1257-1317` **[S]**
 `DeleteDeleteBackups` nutzt `DeleteIfExists`, das alle Exceptions schluckt; der `catch` mit Rollback ist unerreichbar. Auswirkung: Eine gesperrte `.gz`-Datei bleibt liegen, der Nutzer bekommt „gelöscht" und sieht die Restsummen wieder. Vorschlag: Fehler propagieren, Ergebnis prüfen.
+**Status 2026-11-25:** **behoben** durch TV-GROSS-001/B — `DeleteDeleteBackups` nutzt `File.Delete` und lässt Fehler bis zum Rollback durch; `ClearAll` meldet dann `false`. Nachweis: `TestTrafficUsageClearAllReportsLockedFile` (gesperrte Datei → `false`, Datei und Inhalt unverändert).
 
 #### M-25 — Encoding-Flip: Build schreibt Nutzerdateien mit BOM zurück
 **Datei:** `build.ps1:126`, `:664-669` **[S][M]**
@@ -363,7 +364,7 @@ Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:**
 
 | ID | Befund | Datei:Zeile | Beleg/Kurzfassung |
 |---|---|---|---|
-| N-01 | `AdapterId` mit `\|` macht jede Log-Zeile ungültig (4-Feld-Format, kein Escaping) | `TrafficUsageLog.cs:91-98`, `:384-388` | [S] Datensätze werden still verworfen; `AdapterId` ist aus der INI editierbar |
+| N-01 | `AdapterId` mit `\|` macht jede Log-Zeile ungültig (4-Feld-Format, kein Escaping) | `TrafficUsageLog.cs:91-98`, `:384-388` | [S] Datensätze werden still verworfen; `AdapterId` ist aus der INI editierbar — **behoben (TV-GROSS-001/B)**: Trennzeichen wird beim Schreiben und Lesen ersetzt
 | N-02 | Popup-Koordinaten werden beim **Laden** nicht geklemmt (nur beim Speichern) | `MonitorSettings.cs:837-856` vs. `1544-1545` | [V][M] INI `PopupLocationX=999999` → `Load()` liefert 999999; Fenster kann außerhalb liegen |
 | N-03 | Font-Objekte in `UsageSummaryForm` (6 pro Öffnung) und Branding (1–2) werden nie disposed | `UsageSummaryForm.cs:139-144`, `TrafficViewContext.Branding.cs:129-133,245-249` | [V][M] Code bestätigt; **GDI-Leak widerlegt**: `Font` hat einen eigenen Finalizer, GDI-Zähler blieb bei 600 gezeichneten Fonts konstant bei 3 |
 | N-04 | Trim-Logo-Klon wird nie freigegeben; Trimmen läuft pixelweise über 1024×1024 | `TrafficViewContext.Branding.cs:304-317`, `:347` | [V] 1 048 576 `GetPixel` im Konstruktor; `Clone()` ohne Dispose, kein `Disposed`-Handler |
@@ -373,10 +374,10 @@ Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:**
 | N-08 | Rate wird bei Intervall ≤ 100 ms verworfen, Bytes werden trotzdem gebucht | `TrafficPopupForm.Monitoring.cs:86-91` | [S] kurzer 0-B/s-Einbruch nach schnellen Settings-Wechseln |
 | N-09 | `GetLastWin32Error()` statt Rückgabewert im GetIfEntry2-Fehlerlog | `NetworkSnapshot.cs:647-658` | [S] Diagnosezeile nennt falschen Win32-Code |
 | N-10 | Einheitenwechsel erst nach Rundung („1024 B/s" statt „1.0 KB/s"); NaN ungefiltert | `TrafficRateFormatter.cs:10-24` | [S] latent, aus heutiger Pipeline nicht erreichbar |
-| N-11 | Wochenstart aus `CurrentCulture` → Wochensumme verschiebt sich bei Regionswechsel | `TrafficUsageLog.cs:1424-1428`, `TrafficUsageFormatter.cs:66-71` | [S] CSV-„Beginn" und Summen können abweichen |
+| N-11 | Wochenstart aus `CurrentCulture` → Wochensumme verschiebt sich bei Regionswechsel | `TrafficUsageLog.cs:1424-1428`, `TrafficUsageFormatter.cs:66-71` | [S] CSV-„Beginn" und Summen können abweichen — **behoben (TV-GROSS-001/B)**: Wochenstart fest Montag |
 | N-12 | `FormatAmount` nutzt `CurrentCulture` → Dezimalkomma im CSV | `TrafficUsageFormatter.cs:19-25` | [V][M] `1536` → `1,5 KB` unter de-DE |
-| N-13 | Lesefehler beim Archiv-Enumeration setzt alle Summen auf 0 | `TrafficUsageLog.cs:222-244` | [S] wirkt wie Datenverlust, nur Logzeile |
-| N-14 | Ungültige Zeilen werden nie entfernt (bleiben dauerhaft im Bestand) | `TrafficUsageLog.cs:505-511`, `:592-598` | [S] vergrößern die Datei und halten H-04 am Leben |
+| N-13 | Lesefehler beim Archiv-Enumeration setzt alle Summen auf 0 | `TrafficUsageLog.cs:222-244` | [S] wirkt wie Datenverlust, nur Logzeile — **behoben (TV-GROSS-001/B)**: pro Quelle getrennt gelesen, `IsIncomplete` in Fenster und Diagnose
+| N-14 | Ungültige Zeilen werden nie entfernt (bleiben dauerhaft im Bestand) | `TrafficUsageLog.cs:505-511`, `:592-598` | [S] vergrößern die Datei und halten H-04 am Leben — **behoben (TV-GROSS-001/B)**: wandern beim Rotieren ins Archiv
 | N-15 | Pfad-Enthaltensein bricht bei Installation im Laufwerkswurzelverzeichnis (`F:\` → `F:`) | `AppStorage.cs:230-246` | [S] `EnsurePortablePathAllowed` wird wirkungslos |
 | N-16 | Kalibrierungs-Timer wird nie disposed | `CalibrationForm.cs:324-326`, `:364-380` | [S] Stop nur in `OnFormClosing` |
 | N-17 | `SelectedSettings` wird ohne „Speichern" gesetzt (Bestätigung nach 30 s) | `CalibrationForm.cs:912-956` | [S] bei Nicht-Nutzer-Schließen werden Messwerte bestätigt |
@@ -1124,3 +1125,42 @@ Alle Dateien behalten ihre BOM-Eigenschaft; bei einem Schreibfehler werden berei
 
 - Die Release-Skripte prüfen vor dem Austausch nicht, ob das Zielvolume genügend Platz hat; ein Fehler wird über den Rollback aufgefangen.
 - `Bump-Version.ps1` läuft weiterhin nicht in der Testkette der Release-Pipeline (N-44, P-03); der neue Sandbox-Test deckt die Ersetzungen ab.
+---
+
+## 22. Nachtrag TV-GROSS-001/B (2026-11-25): Verbrauchsdatenintegritaet
+
+Behandelt das Paket P-04: N-01, N-11, N-13, N-14, M-24, R-05, R-07, R-08.
+
+### 22.1 Adapter-Schluessel und Datensatzformat (N-01)
+
+`TrafficUsageLog.GetAdapterKey` ersetzt ein `|` im Adapter-Schluessel durch `_` — sowohl beim Schreiben als auch beim Auswerten. Ein bearbeiteter `AdapterId` kann damit keine Zeile mehr in fuenf Felder zerlegen. Nachweis: `TestTrafficUsageSanitizesAdapterKeySeparator` (Zeile bleibt 4-feldrig, Summen exakt).
+
+### 22.2 Wochenstart (N-11)
+
+Wochensumme, CSV-"Beginn" und Anzeige rechnen jetzt fest ab Montag, unabhaengig von `CurrentCulture`. Nachweis: `TestTrafficUsageWeeklyStartIgnoresSystemRegion` (en-US, Mittwoch → Montag 23.11.2026).
+
+### 22.3 Lesefehler und unvollstaendige Summen (N-13)
+
+Die drei Quellen (komprimierte Archive, Archivdatei, aktive Datei) werden getrennt gelesen; ein defektes `.gz` betrifft nur noch dieses Archiv. `TrafficUsageSummaries.IsIncomplete` wird gesetzt, im Verbrauchsfenster als "(Summen unvollstaendig)" angezeigt und in der Diagnose ausgegeben. Nachweis: `TestTrafficUsageSummariesFlagBrokenCompressedArchive`.
+
+### 22.4 Unlesbare Zeilen (N-14)
+
+Beim Rotieren wandern unlesbare Zeilen ins Archiv, statt die aktive Datei dauerhaft zu vergroessern; sie bleiben als Rohdaten erhalten und werden nur einmal protokolliert. Nachweis: `TestTrafficUsageRotationMovesInvalidLinesToArchive`.
+
+### 22.5 Loeschergebnis (M-24)
+
+`DeleteDeleteBackups` propagiert Fehler; `ClearAll` meldet `false` und spielt die Sicherungen zurueck. Nachweis: `TestTrafficUsageClearAllReportsLockedFile`.
+
+### 22.6 Rettungsdateien und Wartung (R-05, R-07, R-08)
+
+- **R-05:** `TrafficUsageLog` registriert einen `ProcessExit`-Handler, der bei ausstehenden Zeilen einen Flush mit 2 s Frist versucht. Ein hartes `TerminateProcess` (Task-Manager) liefert dieses Ereignis nicht; das bleibt als dokumentiertes Restrisiko — dann greifen nur das 8-Datensaetze-/15-s-Intervall und die Rettungsdatei beim naechsten Start.
+- **R-07:** Die Wartungssperre bei offener Transaktion bleibt (Bytepositions-Nachweis), wird aber sichtbar: Warnung, sobald die aktive Datei die Grenze ueberschreitet, plus Diagnosefelder `Usage maintenance blocked by rescue` und `Usage open rescue files`.
+- **R-08:** Mehrere Rettungsgenerationen werden gezaehlt, protokolliert und in der Diagnose ausgewiesen. Eine harte Loeschgrenze gibt es bewusst nicht — sie wuerde Daten verwerfen, die noch uebernommen werden koennen.
+
+Nachweis: `TestTrafficUsageDiagnosticsReportRescueState` (offene Rettungsdatei + Transaktion → Anzahl 1, Sperre `true`).
+
+### 22.7 Restproblem
+
+- R-05: Ein hartes Prozessende verliert weiterhin bis zu 8 Datensaetze bzw. 15 s.
+- R-07: Bleibt die Uebernahme dauerhaft gescheitert, waechst die aktive Datei weiter (jetzt mit Warnung und Diagnose).
+- R-08: Die Zahl der Rettungsgenerationen ist nicht begrenzt (bewusst, um keine Daten zu verwerfen).

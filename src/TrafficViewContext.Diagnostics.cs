@@ -102,6 +102,8 @@ namespace TrafficView
                 builder.AppendLine("Usage active file bytes: " + usageDiagnostics.ActiveFileBytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 builder.AppendLine("Usage active file limit bytes: " + usageDiagnostics.MaxActiveFileBytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 builder.AppendLine("Usage active file over limit: " + (usageDiagnostics.ActiveFileBytes >= usageDiagnostics.MaxActiveFileBytes ? "yes" : "no"));
+                builder.AppendLine("Usage open rescue files: " + usageDiagnostics.OpenRescueFileCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                builder.AppendLine("Usage maintenance blocked by rescue: " + (usageDiagnostics.MaintenanceBlockedByRescue ? "yes" : "no"));
             }
             else
             {

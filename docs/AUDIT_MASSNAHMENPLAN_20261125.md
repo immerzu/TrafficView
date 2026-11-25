@@ -33,9 +33,9 @@ Damit gilt: **93 eigenständige Befunde** (Stand nach TV-P-01).
 
 | Status | Anzahl | IDs |
 |---|---|---|
-| behoben | 19 | H-01…H-05, M-13, M-18, M-21, M-22, M-23, M-25, N-38, N-39, N-40, N-41, N-42, N-44, N-45, N-46 |
-| teilweise behoben | 1 | N-43 |
-| offen | 71 | siehe Abschnitt 3 |
+| behoben | 24 | H-01…H-05, M-13, M-18, M-21, M-22, M-23, M-24, M-25, N-01, N-11, N-13, N-14, N-38, N-39, N-40, N-41, N-42, N-44, N-45, N-46 |
+| teilweise behoben | 4 | N-43, R-05, R-07, R-08 |
+| offen | 63 | siehe Abschnitt 3 |
 | widerlegt | 1 | N-03 |
 | nicht relevant | 1 | N-06 |
 | **Summe** | **93** | |
@@ -169,10 +169,10 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 | R-02 | Portable-Update-Anleitung nennt die Rettungsdateien nicht | `README.md:9-15`, `README_EN.md` | **P1** | **behoben (TV-P-01)** |
 | R-03 | Release-Filter deckten `*.meta`/Rettungsdateien nicht ab | `portable-release.ps1`, `Create-PortableRelease.ps1` | P2 | **behoben (TV-P-02)** |
 | R-04 | `build.ps1` löschte die Laufzeit-Logordner | `build.ps1` | P3 | **behoben (TV-P-02)** |
-| R-05 | Ein hartes Prozessende (Task-Manager, Stromausfall) verliert den kompletten Pending-Puffer; die Rettung greift nur im regulären `Shutdown`. | `TrafficUsageLog.Shutdown`; kein Signal-Handler | P2 | P-04 |
+| R-05 | Ein hartes Prozessende (Task-Manager, Stromausfall) verliert den kompletten Pending-Puffer; die Rettung greift nur im regulären `Shutdown`. | `TrafficUsageLog.Shutdown`; kein Signal-Handler | P2 | **teilweise behoben (TV-GROSS-001/B)** — `ProcessExit`-Hook; hartes Beenden bleibt Restrisiko |
 | R-06 | `ExitThreadCore` zeigt bei fehlgeschlagenem Speichern eine **modale** MessageBox. Ein unbeaufsichtigter Rechner kann beim Beenden hängen bleiben. | `TrafficViewContext.cs:227-252` | P3 | P-09 |
-| R-07 | Solange eine Rettungstransaktion offen ist, wird die Wartung ausgesetzt. Bleibt die Übernahme dauerhaft gescheitert, wächst die aktive Datei unbegrenzt. | `TrafficUsageLog.RunMaintenanceIfNeeded` | P3 | P-04 |
-| R-08 | Mehrere Rettungsgenerationen können sich ansammeln (eine Datei je fehlgeschlagenem Shutdown, keine Obergrenze, keine Diagnose). | `TrafficUsageLog.CreateUniqueRescueFilePath` | P3 | P-04 |
+| R-07 | Solange eine Rettungstransaktion offen ist, wird die Wartung ausgesetzt. Bleibt die Übernahme dauerhaft gescheitert, wächst die aktive Datei unbegrenzt. | `TrafficUsageLog.RunMaintenanceIfNeeded` | P3 | **teilweise behoben (TV-GROSS-001/B)** — Warnung + Diagnose, Sperre bleibt |
+| R-08 | Mehrere Rettungsgenerationen können sich ansammeln (eine Datei je fehlgeschlagenem Shutdown, keine Obergrenze, keine Diagnose). | `TrafficUsageLog.CreateUniqueRescueFilePath` | P3 | **teilweise behoben (TV-GROSS-001/B)** — Diagnose/Warnung, keine Löschgrenze |
 
 > R-09 (Rotation bis zu 12 h verzögert) ist eine beabsichtigte Folge von TV-FIX-004 und wird nicht als Risiko geführt; die erste Zeile wird bei jeder Wartungsgelegenheit geprüft.
 
@@ -203,17 +203,13 @@ Grundsätze: ein Paket = ein überprüfbarer Commit-Bereich, keine Überschneidu
 **Abhängigkeiten:** keine.
 **Restproblem:** Kein Ablauf-Test für den interaktiven Code-Repository-Restore (N-43, P3).
 
-### P-04 — Verbrauchsdaten: Randfälle und Meldungen (P2, S-M)
+### P-04 — Verbrauchsdaten: Randfälle und Meldungen — **erledigt (TV-GROSS-001/B), R-05/R-07/R-08 teilweise**
 
 **Befunde:** N-01, N-11, N-13, N-14, M-24, R-05, R-07, R-08
-**Ziel:** Keine stillen Verluste oder falschen Erfolgsmeldungen im Verbrauchspfad.
-**Inhalt:**
-- `ClearAll`: Löschfehler melden statt schlucken (M-24).
-- Lesefehler im Archiv als „unvollständig" kennzeichnen statt 0 B (N-13).
-- `AdapterId` mit `|` abfangen (N-01); Wochenstart unabhängig von der Systemregion (N-11); Umgang mit ungültigen Zeilen festlegen (N-14).
-- Rettungsdateien: Obergrenze/Diagnose (R-08), Wartungssperre sichtbar machen (R-07), Verhalten bei hartem Abbruch dokumentieren (R-05).
-**Abhängigkeiten:** P-01 (gleiche Dateien/Struktur), danach P-07.
-**Prüfkriterien:** Gesperrte Datei → Löschen meldet Fehler; defektes `.gz` → Hinweis statt 0; Summen exakt.
+**Stand 2026-11-25:** `ClearAll` meldet Löschfehler (M-24); `IsIncomplete` kennzeichnet unvollständige Summen und wird im Fenster und in der Diagnose angezeigt (N-13); Adapter-Schlüssel wird entschärft (N-01); Wochenstart fest Montag (N-11); unlesbare Zeilen wandern beim Rotieren ins Archiv (N-14); `ProcessExit`-Hook (R-05), Wartungssperre und Rettungsgenerationen sind in Warnung und Diagnose sichtbar (R-07, R-08).
+**Abhängigkeiten:** P-01 (erledigt).
+**Prüfkriterien erfüllt:** Gesperrte Datei → `ClearAll` meldet Fehler; defektes `.gz` → Hinweis statt 0; Summen exakt (sechs neue Smoke-Tests).
+**Restproblem:** Hartes `TerminateProcess` verliert bis zu 8 Datensätze/15 s (R-05); offene Transaktion sperrt die Rotation weiterhin (R-07); Rettungsgenerationen sind nicht zahlenmäßig begrenzt (R-08, bewusst).
 
 ### P-05 — Taskleiste: Zuverlässigkeit und Last (P2, M)
 

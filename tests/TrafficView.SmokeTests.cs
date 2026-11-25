@@ -55,6 +55,12 @@ namespace TrafficView
                 TestTrafficUsageMaintenanceScansLargeFileOnlyOnce();
                 TestTrafficUsageMaintenanceRotatesRecordsOlderThanRetention();
                 TestTrafficUsageMaintenanceRunsAfterRescueImportOfOldRecords();
+                TestTrafficUsageSanitizesAdapterKeySeparator();
+                TestTrafficUsageWeeklyStartIgnoresSystemRegion();
+                TestTrafficUsageSummariesFlagBrokenCompressedArchive();
+                TestTrafficUsageRotationMovesInvalidLinesToArchive();
+                TestTrafficUsageClearAllReportsLockedFile();
+                TestTrafficUsageDiagnosticsReportRescueState();
                 TestOverlayMouseUpPolicy();
                 TestTrafficUsageShutdownUsesNewGenerationWhenRescueFileIsLocked();
                 TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded();
@@ -1759,6 +1765,204 @@ namespace TrafficView
             AssertEqual(10L, summaries.Daily.DownloadBytes, "Only the recent record must count for the day.");
 
             AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the import/rotation test.");
+        }
+
+        private static void TestTrafficUsageSanitizesAdapterKeySeparator()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupCompressedUsageArchives();
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter|pipe",
+                "Pipe Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            try
+            {
+                AssertTrue(log.QueueUsage(settings, 5L, 7L), "A sample with a separator in the adapter key should still be queued.");
+                AssertTrue(log.FlushPending(), "Flushing a sanitized adapter key should succeed.");
+
+                string[] lines = File.ReadAllLines(TrafficUsageLog.GetUsageFilePath());
+                AssertEqual(1, lines.Length, "Exactly one record should be written.");
+                AssertEqual(4, lines[0].Split('|').Length, "An adapter key must never add record separators.");
+
+                TrafficUsageSummaries summaries = log.GetSummaries(settings);
+                AssertEqual(5L, summaries.Daily.DownloadBytes, "The sanitized record must count for download bytes.");
+                AssertEqual(7L, summaries.Daily.UploadBytes, "The sanitized record must count for upload bytes.");
+                AssertTrue(!summaries.IsIncomplete, "Reading a valid file must not be flagged as incomplete.");
+            }
+            finally
+            {
+                log.Shutdown(TimeSpan.FromSeconds(5));
+            }
+        }
+
+        private static void TestTrafficUsageWeeklyStartIgnoresSystemRegion()
+        {
+            System.Globalization.CultureInfo previousCulture = Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                // en-US beginnt die Woche am Sonntag; die Auswertung muss trotzdem Montag liefern.
+                Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("en-US");
+                DateTime wednesday = new DateTime(2026, 11, 25, 14, 30, 0, DateTimeKind.Local);
+                AssertEqual(
+                    "23.11.2026 00:00:00",
+                    TrafficUsageFormatter.FormatPeriodStart(wednesday, TrafficUsagePeriod.Weekly),
+                    "The weekly period must start on Monday regardless of the system region.");
+            }
+            finally
+            {
+                Thread.CurrentThread.CurrentCulture = previousCulture;
+            }
+        }
+
+        private static void TestTrafficUsageSummariesFlagBrokenCompressedArchive()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupCompressedUsageArchives();
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-broken-gz",
+                "Broken Archive Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            File.WriteAllLines(
+                TrafficUsageLog.GetUsageFilePath(),
+                new string[] { CreateRescueLine("adapter-broken-gz", 10L, 5L, 5) });
+
+            string brokenArchivePath = Path.Combine(BaseDirectory, "Verbrauch.archiv.2026-06.txt.gz");
+            File.WriteAllBytes(brokenArchivePath, new byte[] { 1, 2, 3, 4, 5, 6, 7 });
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            try
+            {
+                TrafficUsageSummaries summaries = log.GetSummaries(settings);
+
+                AssertTrue(summaries.IsIncomplete, "A broken compressed archive must be reported as incomplete.");
+                AssertEqual(10L, summaries.Daily.DownloadBytes, "The readable active file must still be counted.");
+                AssertEqual(5L, summaries.Daily.UploadBytes, "The readable active file must still be counted.");
+            }
+            finally
+            {
+                log.Shutdown(TimeSpan.FromSeconds(5));
+                CleanupFile(brokenArchivePath);
+            }
+        }
+
+        private static void TestTrafficUsageRotationMovesInvalidLinesToArchive()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupCompressedUsageArchives();
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-invalid-rotate",
+                "Invalid Rotate Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            string oldLine = string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "{0}|adapter-invalid-rotate|1000|500",
+                DateTime.UtcNow.AddDays(-400).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+            string invalidLine = "unbrauchbar|zu|viele|felder|hier";
+            string recentLine = CreateRescueLine("adapter-invalid-rotate", 10L, 5L, 5);
+            File.WriteAllLines(
+                TrafficUsageLog.GetUsageFilePath(),
+                new string[] { oldLine, invalidLine, recentLine });
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            try
+            {
+                log.GetSummaries(settings);
+
+                string[] activeLines = File.ReadAllLines(TrafficUsageLog.GetUsageFilePath());
+                AssertTrue(
+                    !activeLines.Contains(invalidLine),
+                    "Invalid lines must not stay in the active usage file forever.");
+
+                string archivePath = TrafficUsageLog.GetUsageArchiveFilePath();
+                AssertTrue(File.Exists(archivePath), "The archive file must exist after the rotation.");
+                AssertTrue(
+                    File.ReadAllLines(archivePath).Contains(invalidLine),
+                    "Invalid lines must be preserved in the archive instead of being deleted.");
+            }
+            finally
+            {
+                log.Shutdown(TimeSpan.FromSeconds(5));
+            }
+        }
+
+        private static void TestTrafficUsageClearAllReportsLockedFile()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupCompressedUsageArchives();
+
+            string originalLine = CreateRescueLine("adapter-clear-locked", 10L, 5L, 5);
+            File.WriteAllLines(TrafficUsageLog.GetUsageFilePath(), new string[] { originalLine });
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            try
+            {
+                using (new FileStream(
+                    TrafficUsageLog.GetUsageFilePath(),
+                    FileMode.Open,
+                    FileAccess.ReadWrite,
+                    FileShare.None))
+                {
+                    AssertTrue(
+                        !log.ClearAll(),
+                        "ClearAll must report failure when the active usage file cannot be moved.");
+                }
+
+                AssertTrue(
+                    File.Exists(TrafficUsageLog.GetUsageFilePath()),
+                    "A failed clear must leave the usage file in place.");
+                AssertEqual(
+                    originalLine,
+                    File.ReadAllLines(TrafficUsageLog.GetUsageFilePath())[0],
+                    "A failed clear must not modify the usage data.");
+            }
+            finally
+            {
+                log.Shutdown(TimeSpan.FromSeconds(5));
+            }
+        }
+
+        private static void TestTrafficUsageDiagnosticsReportRescueState()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+            CleanupCompressedUsageArchives();
+
+            string rescueLine = CreateRescueLine("adapter-diag", 10L, 5L, 5);
+            WriteRescueFile(rescueLine);
+            WriteRescueTransactionFile(1, BuildRescuePayload(rescueLine), -1L);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            try
+            {
+                TrafficUsageLogDiagnostics diagnostics = log.CreateDiagnostics();
+
+                AssertEqual(1, diagnostics.OpenRescueFileCount, "The diagnostics must report the open rescue file.");
+                AssertTrue(
+                    diagnostics.MaintenanceBlockedByRescue,
+                    "An open rescue transaction must be reported as a maintenance block.");
+            }
+            finally
+            {
+                log.Shutdown(TimeSpan.FromSeconds(5));
+                CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+                CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+            }
         }
 
         private static void TestOverlayMouseUpPolicy()
