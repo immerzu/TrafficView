@@ -1437,3 +1437,25 @@ Zaehlung unveraendert: **103 Befunde**, 90 behoben, 3 teilweise (R-05, R-07, R-0
 - **Dauerhaft ausgefallener Datentraeger**: weder Flush noch Rettungsdatei moeglich; die Meldung wird beim naechsten Start nachgeholt, wenn der Datentraeger wieder schreibbar ist.
 - **Dauerhaft gesperrte Rettungsdatei**: Die Archivierung bleibt gesperrt (Bytepositions-Nachweis), die Diagnose nennt Dateizahl und Alter der Transaktion.
 - **Kein Zustand garantiert Datenverlustfreiheit**; die Grenzen sind bewusst konservativ (keine Loeschung ungesicherter Daten).
+---
+
+## 28. Nachtrag TV-GROSS-003 (2026-11-25): Befund aus der Artefaktabnahme
+
+### 28.1 N-65 — GDI+ DrawArc wirft OutOfMemory bei 0,05-Grad-Boegen
+
+**Beobachtung:** Der Start des frisch entpackten 1.4.41-Pakets erzeugte nach wenigen Sekunden `OutOfMemoryException` in `Graphics.DrawArc` (`RenderDynamicPopupSurface` → `DrawInterleavedTrafficRing` → `DrawRingSegment`). Der globale UI-Handler protokollierte den Fehler, der Frame brach ab. Der Fehler ist **auch in 1.4.40** reproduzierbar und war bisher unbekannt (N-59 hatte nur Allokationen, nicht die GDI+-Grenzwerte betrachtet).
+
+**Ursache:** `NormalizeArcSweepAngle` erzwang als Untergrenze 0,05°. GDI+ `DrawArc` mit `SmoothingMode.AntiAlias` und einem derart kleinen Bogen meldet `OutOfMemory`. Die protokollierten Werte: `bounds=(107.5,20.5,57,57)`, `stroke=11`, `sweep=0.05`.
+
+**Korrektur:**
+- Mindest-Sweep 0,5° (unsichtbare Boegen werden uebersprungen).
+- `AlignToHalfPixel`, `GetStableArcBounds`, `NormalizeArcAngle` und `NormalizeArcWeight` behandeln NaN/Infinity.
+- Ein verbleibendes `DrawArc`-OOM wird pro Segment abgefangen und mit den Geometriewerten protokolliert, statt den Frame zu beenden.
+
+**Nachweis:** 60 s Dauerlauf mit 30 MB Traffic in der isolierten Kopie: 0 ERROR, 0 OutOfMemory, 0 DrawArc-Warnungen. Screenshots zeigen den Ring mit echten Raten.
+
+**Restrisiko:** Ein GDI+-Fehler ausserhalb dieser Schutzgrenzen bleibt theoretisch moeglich; er wird dann pro Segment protokolliert und die Anzeige laeuft weiter.
+
+### 28.2 Nachtrag zur Zaehlung
+
+Mit N-65 sind es **104 Befunde**: 91 behoben, 3 teilweise, 4 widerlegt, 6 nicht bestaetigt/nicht relevant, 0 offen.

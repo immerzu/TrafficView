@@ -45,6 +45,7 @@ Vorgaenger: 1.4.40
 - Skin-IDs werden validiert; PNG-Abmessungen kommen aus dem Header, bevor dekodiert wird; der Import ist umkehrbar.
 - Fehlende Sprachschluessel ergaenzt, ungenutzte entfernt; der INI-Parser akzeptiert Abschnittskommentare, trimmt Werte und meldet Duplikate.
 - Rendering: NaN-Schutz, korrekte Koordinatenskalierung, Animationszeit statt Wanduhr, Cache-Wiederholung, `LockBits`-Einfärbung, Schrittdeckel nach Standby.
+- GDI+-`DrawArc` mit extrem kleinen Boegen (0,05°) warf `OutOfMemoryException`; Mindestbogen 0,5°, zusaetzliche Absicherung pro Segment (auch in 1.4.40 vorhanden).
 - Logo-Trimmen und Panel-Einfärbung deutlich schneller; der zugeschnittene Logo-Klon wird freigegeben.
 
 ### Bedienbarkeit
@@ -63,6 +64,7 @@ Vorgaenger: 1.4.40
 
 - `tests\Run-AllTests.ps1`: Exit 0.
 - Portable-Pruefung in isolierter Kopie: Start, fuenf Anzeigemodi, Live-Traffic (7,8 MB/s DL / 678 KB/s UL), Verbrauchsbuchung, Instanzschutz, Taskbar-Modus, Transparenz 0 %, Neustart.
+- 60 s Dauerlauf mit 30 MB Traffic in der isolierten Kopie: 0 ERROR, 0 OutOfMemory.
 - Nicht automatisiert: Menuebedienung, Kalibrierungsdialog, CSV-Export, Loeschbestaetigung, Sprachwechsel, Skin-Auswahl, DPI 125/150/200, Maustasten.
 
 ## Restrisiken

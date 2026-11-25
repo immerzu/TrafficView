@@ -33,12 +33,12 @@ Damit gilt: **93 eigenständige Befunde** (Stand nach TV-P-01).
 
 | Status | Anzahl | IDs |
 |---|---|---|
-| behoben | 90 | H-01…H-05, M-01…M-04, M-05…M-08, M-09, M-10…M-12, M-13…M-20, M-21…M-26, N-01…N-05, N-07…N-14, N-16…N-20, N-22…N-28, N-30…N-33, N-35…N-51, N-52…N-55, N-57, N-60, N-62…N-64, R-01…R-04, R-06 |
+| behoben (inkl. N-65 aus TV-GROSS-003) | 91 | H-01…H-05, M-01…M-04, M-05…M-08, M-09, M-10…M-12, M-13…M-20, M-21…M-26, N-01…N-05, N-07…N-14, N-16…N-20, N-22…N-28, N-30…N-33, N-35…N-51, N-52…N-55, N-57, N-60, N-62…N-64, R-01…R-04, R-06 |
 | teilweise behoben | 3 | R-05, R-07, R-08 |
 | offen | 0 | – |
 | widerlegt | 4 | N-03, N-15, N-29, N-34 |
 | nicht bestätigt / nicht relevant | 6 | N-06, N-21, N-56, N-58, N-59, N-61 |
-| **Summe** | **103** | |
+| **Summe** | **104** | |
 
 Zusätzlich erfasst: **8 neue Risiken** aus den Fix-Runden (R-01…R-08); R-01 und R-02 sind mit TV-P-01 behoben, R-03/R-04 gehören zu P-02.
 
