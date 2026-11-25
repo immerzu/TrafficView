@@ -228,7 +228,9 @@ function Test-NoPrivateRuntimeFiles {
         $_.Name -eq "TrafficView.log" -or
         $_.Name -like "Verbrauch*.txt" -or
         $_.Name -like "Verbrauch*.txt_" -or
-        $_.Name -like "Verbrauch*.txt.gz"
+        $_.Name -like "Verbrauch*.txt.gz" -or
+        $_.Name -like "Verbrauch*.meta" -or
+        $_.Name -like "*.build_backup"
     }
 
     if ($forbiddenFiles) {
@@ -318,7 +320,9 @@ function Test-ZipEntryIsForbidden {
         $leafName -eq "TrafficView.log" -or
         $leafName -like "Verbrauch*.txt" -or
         $leafName -like "Verbrauch*.txt_" -or
-        $leafName -like "Verbrauch*.txt.gz"
+        $leafName -like "Verbrauch*.txt.gz" -or
+        $leafName -like "Verbrauch*.meta" -or
+        $leafName -like "*.build_backup"
     )
 }
 
@@ -424,51 +428,111 @@ New-Item -ItemType Directory -Force -Path $OutputRoot | Out-Null
 $fullOutputRoot = Get-FullPath -Path $OutputRoot
 $releaseDirectory = Join-Path $fullOutputRoot $ReleaseName
 $zipPath = Join-Path $fullOutputRoot ($ReleaseName + ".zip")
+$sha256Path = $zipPath + ".sha256"
 
 Assert-PathIsInside -ParentPath $fullOutputRoot -ChildPath $releaseDirectory
 Assert-PathIsInside -ParentPath $fullOutputRoot -ChildPath $zipPath
+Assert-PathIsInside -ParentPath $fullOutputRoot -ChildPath $sha256Path
 
-if (Test-Path -LiteralPath $releaseDirectory) {
-    Remove-Item -LiteralPath $releaseDirectory -Recurse -Force
+# Neues Paket zunaechst vollstaendig im Staging erstellen und pruefen; das vorhandene
+# Paket wird erst danach ersetzt.
+$stagingRoot = Join-Path $fullOutputRoot (".staging-" + [Guid]::NewGuid().ToString("N"))
+$stagingReleaseDirectory = Join-Path $stagingRoot $ReleaseName
+$stagingZipPath = Join-Path $stagingRoot ($ReleaseName + ".zip")
+$stagingSha256Path = $stagingZipPath + ".sha256"
+$previousSuffix = ".vorher-" + [Guid]::NewGuid().ToString("N")
+$previousReleaseDirectory = $releaseDirectory + $previousSuffix
+$previousZipPath = $zipPath + $previousSuffix
+$previousSha256Path = $sha256Path + $previousSuffix
+$movedPrevious = @()
+$placedNew = @()
+
+try {
+    New-Item -ItemType Directory -Force -Path $stagingRoot | Out-Null
+    New-Item -ItemType Directory -Force -Path $stagingReleaseDirectory | Out-Null
+
+    $releaseItems = @(
+        "TrafficView.exe",
+        "TrafficView.exe.config",
+        "TrafficView.languages.ini",
+        "TrafficView.portable",
+        "Manual.txt",
+        "README.md",
+        "LOLO-SOFT_00_SW.png",
+        "DisplayModeAssets"
+    )
+
+    foreach ($releaseItem in $releaseItems) {
+        Copy-ReleaseItem `
+            -SourceDirectory $distDirectory `
+            -TargetDirectory $stagingReleaseDirectory `
+            -RelativePath $releaseItem
+    }
+
+    New-ReleaseManifest -ReleaseDirectory $stagingReleaseDirectory -Version $version
+    Test-RequiredReleaseFiles -ReleaseDirectory $stagingReleaseDirectory
+    Test-NoPrivateRuntimeFiles -ReleaseDirectory $stagingReleaseDirectory
+    Test-NoLegacyReleaseFiles -ReleaseDirectory $stagingReleaseDirectory
+    Assert-ReleaseExeVersion -ReleaseDirectory $stagingReleaseDirectory -ExpectedVersion $version
+
+    Compress-Archive -LiteralPath $stagingReleaseDirectory -DestinationPath $stagingZipPath -CompressionLevel Optimal
+    Test-PortableZipContents -ZipPath $stagingZipPath
+
+    $zipHash = (Get-FileHash -LiteralPath $stagingZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $zipFileName = Split-Path -Leaf $zipPath
+    "$zipHash  $zipFileName" | Set-Content -LiteralPath $stagingSha256Path -Encoding ASCII
+
+    # Veroeffentlichung: vorhandenes Paket beiseitelegen, neues einsetzen.
+    try {
+        if (Test-Path -LiteralPath $releaseDirectory) {
+            Move-Item -LiteralPath $releaseDirectory -Destination $previousReleaseDirectory -Force
+            $movedPrevious += @{ From = $previousReleaseDirectory; To = $releaseDirectory }
+        }
+
+        if (Test-Path -LiteralPath $zipPath) {
+            Move-Item -LiteralPath $zipPath -Destination $previousZipPath -Force
+            $movedPrevious += @{ From = $previousZipPath; To = $zipPath }
+        }
+
+        if (Test-Path -LiteralPath $sha256Path) {
+            Move-Item -LiteralPath $sha256Path -Destination $previousSha256Path -Force
+            $movedPrevious += @{ From = $previousSha256Path; To = $sha256Path }
+        }
+
+        Move-Item -LiteralPath $stagingReleaseDirectory -Destination $releaseDirectory
+        $placedNew += $releaseDirectory
+        Move-Item -LiteralPath $stagingZipPath -Destination $zipPath
+        $placedNew += $zipPath
+        Move-Item -LiteralPath $stagingSha256Path -Destination $sha256Path
+        $placedNew += $sha256Path
+    }
+    catch {
+        foreach ($placedPath in $placedNew) {
+            if (Test-Path -LiteralPath $placedPath) {
+                Remove-Item -LiteralPath $placedPath -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        foreach ($previousEntry in $movedPrevious) {
+            if (Test-Path -LiteralPath $previousEntry.From) {
+                Move-Item -LiteralPath $previousEntry.From -Destination $previousEntry.To -Force
+            }
+        }
+
+        throw
+    }
+
+    foreach ($previousEntry in $movedPrevious) {
+        if (Test-Path -LiteralPath $previousEntry.From) {
+            Remove-Item -LiteralPath $previousEntry.From -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
-
-if (Test-Path -LiteralPath $zipPath) {
-    Remove-Item -LiteralPath $zipPath -Force
+finally {
+    if (Test-Path -LiteralPath $stagingRoot) {
+        Remove-Item -LiteralPath $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
-
-New-Item -ItemType Directory -Force -Path $releaseDirectory | Out-Null
-
-$releaseItems = @(
-    "TrafficView.exe",
-    "TrafficView.exe.config",
-    "TrafficView.languages.ini",
-    "TrafficView.portable",
-    "Manual.txt",
-    "README.md",
-    "LOLO-SOFT_00_SW.png",
-    "DisplayModeAssets"
-)
-
-foreach ($releaseItem in $releaseItems) {
-    Copy-ReleaseItem `
-        -SourceDirectory $distDirectory `
-        -TargetDirectory $releaseDirectory `
-        -RelativePath $releaseItem
-}
-
-New-ReleaseManifest -ReleaseDirectory $releaseDirectory -Version $version
-Test-RequiredReleaseFiles -ReleaseDirectory $releaseDirectory
-Test-NoPrivateRuntimeFiles -ReleaseDirectory $releaseDirectory
-Test-NoLegacyReleaseFiles -ReleaseDirectory $releaseDirectory
-Assert-ReleaseExeVersion -ReleaseDirectory $releaseDirectory -ExpectedVersion $version
-
-Compress-Archive -LiteralPath $releaseDirectory -DestinationPath $zipPath -CompressionLevel Optimal
-Test-PortableZipContents -ZipPath $zipPath
-
-$zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-$zipFileName = Split-Path -Leaf $zipPath
-$sha256Path = $zipPath + ".sha256"
-"$zipHash  $zipFileName" | Set-Content -LiteralPath $sha256Path -Encoding ASCII
 
 Write-Host ""
 Write-Host "Portable-Ausgabe erstellt:" $releaseDirectory

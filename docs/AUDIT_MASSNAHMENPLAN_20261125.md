@@ -33,9 +33,9 @@ Damit gilt: **93 eigenständige Befunde** (Stand nach TV-P-01).
 
 | Status | Anzahl | IDs |
 |---|---|---|
-| behoben | 11 | H-01…H-05, M-13, M-22, M-23, M-25, N-38, N-39 |
-| teilweise behoben | 1 | M-21 |
-| offen | 79 | siehe Abschnitt 3 |
+| behoben | 15 | H-01…H-05, M-13, M-18, M-21, M-22, M-23, M-25, N-38, N-39, N-40, N-41 |
+| teilweise behoben | 0 | – |
+| offen | 76 | siehe Abschnitt 3 |
 | widerlegt | 1 | N-03 |
 | nicht relevant | 1 | N-06 |
 | **Summe** | **93** | |
@@ -80,10 +80,10 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 | M-15 | Maximierte Fenster gelten als Vollbild | O | P2 | P-05 |
 | M-16 | Skin-`Id` ohne Validierung → Pfad-Traversal | O | P2 | P-10 |
 | M-17 | Skin-PNG wird vor Größenprüfung dekodiert | O | P2 | P-10 |
-| M-18 | `Bump-Version` aktualisiert `Manual.txt`/Inline-Beispiele nicht | O | P2 | P-02 |
+| M-18 | `Bump-Version` aktualisiert `Manual.txt`/Inline-Beispiele nicht | B (TV-P-02) | – | – |
 | M-19 | Einstellungen werden stillschweigend nicht gespeichert | O | P2 | P-07 |
 | M-20 | Diagnose-ZIP kann beliebige Dateien ersetzen | O | P2 | P-12 |
-| M-21 | `.build_backup` im Portable-ZIP | T (TV-FIX-001) | P3 | P-02 |
+| M-21 | `.build_backup` im Portable-ZIP | B (TV-FIX-001 + TV-P-02) | – | – |
 | M-22 | Restore überschreibt ohne Sicherung des Vorzustands | B (TV-P-01) | – | – |
 | M-23 | Code-Restore löscht Zielverzeichnis rekursiv | B (TV-P-01) | – | – |
 | M-24 | „Löschen" meldet Erfolg, Dateien bleiben | O | P2 | P-04 |
@@ -133,8 +133,8 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 | N-37 | `Import-Skin` löscht vor dem Kopieren | O | P3 | P-10 |
 | N-38 | Code-Restore nutzt `-LiteralPath` mit Wildcard | B (TV-P-01) | – | – |
 | N-39 | Backup ohne Manifest wird ohne Warnung zurückgespielt | B (TV-P-01) | – | – |
-| N-40 | Release löscht Vorversion vor der Verifikation | O | **P1** | P-02 |
-| N-41 | Zwei Release-Skripte, verschiedene Default-Ziele | O | P3 | P-02 |
+| N-40 | Release löscht Vorversion vor der Verifikation | B (TV-P-02) | – | – |
+| N-41 | Zwei Release-Skripte, verschiedene Default-Ziele | B (TV-P-02) | – | – |
 | N-42 | Test dupliziert die Build-Backup-Logik | O | P2 | P-03 |
 | N-43 | Kein Funktionstest für Code-Backup, Bump nur Syntax | O | P3 | P-03 |
 | N-44 | Release-Pipeline führt keine Tests aus | O | **P1** | P-03 |
@@ -167,8 +167,8 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 |---|---|---|---|---|
 | R-01 | Rettungsdateien `.txt` und `.meta` fehlten in der Sicherung | `Backup-UserData.ps1` Dateiliste | **P1** | **behoben (TV-P-01)** |
 | R-02 | Portable-Update-Anleitung nennt die Rettungsdateien nicht | `README.md:9-15`, `README_EN.md` | **P1** | **behoben (TV-P-01)** |
-| R-03 | `.gitignore` und Release-Filter decken `*.meta` nicht ab; `portable-release.ps1` filtert nur `Verbrauch*.txt`/`.gz`. Metadaten (Transaktionsposition, Prüfsumme) können ins ZIP oder Repo gelangen. | `.gitignore:16`; `portable-release.ps1:213-238`; `Create-PortableRelease.ps1:218-238` | P2 | P-02 |
-| R-04 | `build.ps1` löscht bei jedem Build die Laufzeit-Logordner `dist\TrafficView` und `dist\Logs`. Diagnosedaten eines Fehlers sind danach weg. | `build.ps1:650-651` | P3 | P-02 |
+| R-03 | Release-Filter deckten `*.meta`/Rettungsdateien nicht ab | `portable-release.ps1`, `Create-PortableRelease.ps1` | P2 | **behoben (TV-P-02)** |
+| R-04 | `build.ps1` löschte die Laufzeit-Logordner | `build.ps1` | P3 | **behoben (TV-P-02)** |
 | R-05 | Ein hartes Prozessende (Task-Manager, Stromausfall) verliert den kompletten Pending-Puffer; die Rettung greift nur im regulären `Shutdown`. | `TrafficUsageLog.Shutdown`; kein Signal-Handler | P2 | P-04 |
 | R-06 | `ExitThreadCore` zeigt bei fehlgeschlagenem Speichern eine **modale** MessageBox. Ein unbeaufsichtigter Rechner kann beim Beenden hängen bleiben. | `TrafficViewContext.cs:227-252` | P3 | P-09 |
 | R-07 | Solange eine Rettungstransaktion offen ist, wird die Wartung ausgesetzt. Bleibt die Übernahme dauerhaft gescheitert, wächst die aktive Datei unbegrenzt. | `TrafficUsageLog.RunMaintenanceIfNeeded` | P3 | P-04 |
@@ -189,18 +189,12 @@ Grundsätze: ein Paket = ein überprüfbarer Commit-Bereich, keine Überschneidu
 **Abhängigkeiten:** keine (erledigt; P-02 kann die abgestimmten Dateilisten nutzen).
 **Restproblem:** siehe §20.6 im Auditbericht (Vorabprüfung der Schreibrechte fehlt, Code-Restore ohne eigenen Ablauf-Test).
 
-### P-02 — Release und Versionspflege härten (P1, M)
+### P-02 — Release und Versionspflege härten — **erledigt (TV-P-02)**
 
 **Befunde:** N-40, N-41, M-21, M-18, R-03, R-04
-**Ziel:** Kein gültiges Paket geht bei einem Fehlschlag verloren, keine privaten Metadaten im ZIP, Versionsstände bleiben konsistent.
-**Inhalt:**
-- `Create-PortableRelease.ps1`: in ein Staging-ZIP schreiben, prüfen, erst dann das alte Paket ersetzen (Temp + Rename); bestehende `.sha256` mitbehandeln (N-40).
-- Einheitliches Ausgabeziel für beide Release-Skripte (N-41).
-- Filter in `portable-release.ps1` und `Test-ZipEntryIsForbidden` um `*.meta`, `Verbrauch.notgespeichert*` ergänzen (R-03, Rest von M-21).
-- `Bump-Version.ps1`: `Manual.txt`-Kopf und Inline-Beispiele mitschreiben (M-18).
-- Log-Ordner: Entscheidung dokumentieren und umsetzen — entweder Build-seitig schonen oder vor dem Löschen nach `_build_staging\logs-archiv\<zeitstempel>` verschieben (R-04).
-**Abhängigkeiten:** keine (P-01 ist erledigt, die Dateilisten stehen).
-**Prüfkriterien:** Fehlschlag nach dem Packen lässt Altpaket unverändert; ZIP enthält kein `*.meta`; Bump aktualisiert alle vier Stellen; Build mit vorhandenen Logs verliert keine Diagnose.
+**Stand 2026-11-25:** umgesetzt in `Create-PortableRelease.ps1`, `portable-release.ps1`, `Bump-Version.ps1`, `build.ps1`; drei Regressionstests in `tests\Run-ReleaseSafetyTests.ps1`, ein Log-Szenario in `tests\Run-BuildUserDataTests.ps1`. Pakete entstehen im Staging und werden erst nach vollständiger Prüfung veröffentlicht (mit Rollback), private Dateien (`Verbrauch.notgespeichert*`, `*.meta`, `*.build_backup`) sind in beiden Release-Pfaden ausgeschlossen, Logs bleiben erhalten, die Ausgabe ist einheitlich `01_Ausgabe`, der Versions-Bump deckt alle Dateien transaktional ab.
+**Abhängigkeiten:** keine.
+**Restproblem:** siehe §21.6 im Auditbericht (keine Platzprüfung; Bump weiterhin nicht Teil der Release-Pipeline, N-44/P-03).
 
 ### P-03 — Tests und CI aussagekräftig machen (P1/P2, M)
 
@@ -307,7 +301,7 @@ Grundsätze: ein Paket = ein überprüfbarer Commit-Bereich, keine Überschneidu
 ## 6. Abhängigkeiten und Reihenfolge
 
 ```
-P-02 ──► P-03
+P-03
 P-04 ──► P-07 ──┬──► P-12 ──► P-09
                 └──► P-09
 
@@ -320,8 +314,8 @@ Hinweis: **P-12 muss vor P-09 laufen** — beide ändern `MonitorSettings` (Popu
 **Empfohlene Bearbeitungsreihenfolge**
 
 1. ~~P-01 (Rettungsdaten in Sicherung/Restore/Update)~~ — erledigt mit TV-P-01.
-2. P-02 (Release atomar, Filter, Version, Log-Ordner).
-3. P-03 (Tests/CI) — direkt danach, prüft P-02 ab.
+2. ~~P-02 (Release atomar, Filter, Version, Log-Ordner)~~ — erledigt mit TV-P-02.
+3. P-03 (Tests/CI) — prüft die gehärtete Release-Pipeline ab.
 4. P-04 (Verbrauch-Randfälle) — gleiche Dateien wie die erledigte Rettungslogik.
 5. P-07 (Export/Einstellungen) — baut auf P-04 auf.
 6. P-06 (Messgenauigkeit) — parallel zu 4/5 möglich, andere Dateien.
@@ -339,6 +333,8 @@ Hinweis: **P-12 muss vor P-09 laufen** — beide ändern `MonitorSettings` (Popu
 ---
 
 ## 7. Neu priorisierte Befunde (Abweichungen zur Auditbewertung)
+
+> Stand nach TV-P-02: N-40, N-41, M-18 und M-21 sind inzwischen behoben; die Tabelle dokumentiert die damalige Neubewertung.
 
 | Befund | Audit | Neu | Begründung |
 |---|---|---|---|
@@ -358,7 +354,7 @@ Hinweis: **P-12 muss vor P-09 laufen** — beide ändern `MonitorSettings` (Popu
 
 | Befund | Entscheidung | Begründung |
 |---|---|---|
-| H-01…H-05, M-13, M-22, M-23, M-25, N-38, N-39, N-05 | kein Paket | Behoben und mit Regressionstests abgesichert; kein erneutes Audit nötig. |
+| H-01…H-05, M-13, M-18, M-21, M-22, M-23, M-25, N-38, N-39, N-40, N-41, N-05 | kein Paket | Behoben und mit Regressionstests abgesichert; kein erneutes Audit nötig. |
 | N-03 | kein Paket | Auswirkung widerlegt (GDI-Zähler konstant, Finalizer vorhanden). Ein Dispose-Umbau wäre reine Kosmetik. |
 | N-06 | kein Paket | Der äußere `finally`-Block restauriert den Grafikzustand; kein beobachtbarer Effekt. |
 | M-21 (Rest) | P-02, niedrig | Neue `.build_backup`-Dateien entstehen nicht mehr; der Filter wird nur der Vollständigkeit halber ergänzt. |

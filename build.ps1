@@ -14,8 +14,6 @@ $usageOutputFile = Join-Path $outputDir "Verbrauch.txt"
 $usageBackupOutputFile = Join-Path $outputDir "Verbrauch.txt_"
 $usageArchiveOutputFile = Join-Path $outputDir "Verbrauch.archiv.txt"
 $usageArchiveBackupOutputFile = Join-Path $outputDir "Verbrauch.archiv.txt_"
-$runtimeLogOutputDirectory = Join-Path $outputDir "TrafficView"
-$legacyLogOutputDirectory = Join-Path $outputDir "Logs"
 $manifestFile = Join-Path $root "TrafficView.manifest"
 $iconFile = Join-Path $root "TrafficView.ico"
 $configSourceFile = Join-Path $root "TrafficView.exe.config"
@@ -194,27 +192,6 @@ function Get-ProjectCompileSourceFiles {
     }
 
     return $files
-}
-
-function Remove-DirectoryIfAvailable {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Path,
-
-        [Parameter(Mandatory = $true)]
-        [string]$Description
-    )
-
-    if (-not (Test-Path -LiteralPath $Path)) {
-        return
-    }
-
-    try {
-        Remove-Item -LiteralPath $Path -Recurse -Force
-    }
-    catch {
-        Write-Warning "$Description konnte nicht bereinigt werden: $Path"
-    }
 }
 
 function Test-FileLocked {
@@ -647,8 +624,8 @@ foreach ($target in $buildBackupTargets) {
 New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
 New-Item -ItemType Directory -Force -Path $buildStagingDirectory | Out-Null
 
-Remove-DirectoryIfAvailable -Path $runtimeLogOutputDirectory -Description "Runtime-Logordner"
-Remove-DirectoryIfAvailable -Path $legacyLogOutputDirectory -Description "Legacy-Logordner"
+# Laufzeit-Logs bleiben erhalten: Sie sind Diagnosedaten und werden nicht in
+# Portable-Pakete uebernommen (dort greifen die Ausschlussfilter).
 
 if (Test-Path $skinsOutputDirectory) {
     Remove-Item -LiteralPath $skinsOutputDirectory -Recurse -Force

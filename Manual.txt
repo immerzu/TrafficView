@@ -27,10 +27,12 @@ Portable -> Portable: перенос данных расхода
 - Verbrauch.txt
 - Verbrauch.archiv.txt, если файл существует
 - все файлы Verbrauch.archiv.*.txt.gz, если они существуют
+- все файлы Verbrauch.notgespeichert*.txt, если они существуют (ещё не принятые данные восстановления)
+- соответствующие файлы Verbrauch.notgespeichert*.txt.meta, если они существуют (данные транзакции)
 - TrafficView.settings.ini
 - TrafficView.settings.ini_, если файл существует
 
-Так сохраняются текущие данные расхода, архивные данные, сжатые помесячные архивы, а также настройки адаптера, калибровки и режима отображения. Файл TrafficView.settings.ini_ используется как резервная копия настроек.
+Так сохраняются текущие данные трафика, архивные данные, сжатые месячные архивы, открытые транзакции восстановления вместе с метаданными, а также настройки адаптера, калибровки и отображения. Файл TrafficView.settings.ini_ служит дополнительной резервной копией сохранённых настроек.
 
 Интеграция в панель задач: переключение области
 Если окно TrafficView находится на панели задач, по умолчанию там сначала показывается только правая часть индикатора. Если затем перетащить окно влево по панели задач так, чтобы стало достаточно места, может снова показываться вся панель. Повторное лёгкое перетаскивание влево по панели задач теперь позволяет снова переключить отображение между обе части и только правая часть.
@@ -65,10 +67,12 @@ Wenn eine neue Portable-Version entpackt wird und die bisherigen Verbrauchsdaten
 - Verbrauch.txt
 - Verbrauch.archiv.txt falls vorhanden
 - alle Verbrauch.archiv.*.txt.gz falls vorhanden
+- alle Verbrauch.notgespeichert*.txt falls vorhanden (noch nicht uebernommene Rettungsdaten)
+- die zugehoerigen Verbrauch.notgespeichert*.txt.meta falls vorhanden (Transaktionsdaten)
 - TrafficView.settings.ini
 - TrafficView.settings.ini_ falls vorhanden
 
-Damit bleiben aktuelle Verbrauchsdaten, ausgelagerte Archivdaten, komprimierte Monatsarchive sowie Adapter-, Kalibrations- und Anzeigeeinstellungen erhalten. Die Datei TrafficView.settings.ini_ dient zusaetzlich als Sicherungskopie der gespeicherten Einstellungen.
+Damit bleiben aktuelle Verbrauchsdaten, ausgelagerte Archivdaten, komprimierte Monatsarchive, offene Rettungstransaktionen samt Metadaten sowie Adapter-, Kalibrations- und Anzeigeeinstellungen erhalten. Die Datei TrafficView.settings.ini_ dient zusaetzlich als Sicherungskopie der gespeicherten Einstellungen.
 
 Taskleistenintegration: Bereich umschalten
 Befindet sich TrafficView auf der Taskleiste, wird dort standardmaessig zuerst nur die rechte Seite der Anzeige gezeigt. Wird die Anzeige auf der Taskleiste nach links gezogen und ist dort genug Platz vorhanden, kann wieder die Ansicht beide Teile erscheinen. Ein weiteres leichtes Ziehen nach links auf der Taskleiste erlaubt nun wieder den Wechsel zwischen beide Teile und nur rechts.
@@ -103,10 +107,12 @@ When unpacking a new portable version and keeping the existing data-usage histor
 - Verbrauch.txt
 - Verbrauch.archiv.txt if present
 - all Verbrauch.archiv.*.txt.gz files if present
+- all Verbrauch.notgespeichert*.txt files if present (rescued records not imported yet)
+- the matching Verbrauch.notgespeichert*.txt.meta files if present (transaction data)
 - TrafficView.settings.ini
 - TrafficView.settings.ini_ if present
 
-This preserves current usage data, archived usage data, compressed monthly archives, and the saved adapter, calibration, and display settings. The TrafficView.settings.ini_ file acts as an additional backup copy of the saved settings.
+This preserves current usage data, archived usage data, compressed monthly archives, open rescue transactions including their metadata, and the saved adapter, calibration, and display settings. The TrafficView.settings.ini_ file acts as an additional backup copy of the saved settings.
 
 Taskbar integration: toggle visible area
 When TrafficView is placed on the taskbar, it starts there with only the right side of the display visible by default. If the overlay is dragged left on the taskbar and enough room is available, the full both sections view can appear again. Another light drag to the left on the taskbar can now switch the taskbar view back and forth between both sections and right only.

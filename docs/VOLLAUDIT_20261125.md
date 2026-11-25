@@ -320,6 +320,7 @@ Aufruf aus dem 350-ms-Monitor (`Taskbar.cs:224`) und dem Fokus-Refresh (`Taskbar
 #### M-18 — `Bump-Version` lässt `Manual.txt` und die Inline-Versionsbeispiele zurück
 **Datei:** `Bump-Version.ps1:15-17`, `:50-64`; betroffen `Manual.txt:1`, `README.md:56,59,86,140`, `README_EN.md:74,77,84` **[V]**
 Aktualisiert werden nur die H1-Zeilen beider READMEs und `AssemblyInfo.cs`. Auswirkung: Nach dem nächsten Bump liefert das Release ein Handbuch und Anleitungen mit alter Version; `Assert-ReleaseVersionMatchesAssembly` prüft nur README↔Assembly und bleibt grün. Vorschlag: Manual-Kopf und Inline-Beispiele mit ersetzen (oder aus einer Quelle generieren).
+**Status 2026-11-25:** **behoben** durch TV-P-02 — `Bump-Version.ps1` liest die aktuelle Version aus `AssemblyInfo.cs` und aktualisiert README/README_EN (H1, `TrafficView_Portable_*`, `-Version *`), `Manual.txt`, `AssemblyInfo.cs` sowie die Verteilkopien in `dist`, schreibt UTF-8 ohne BOM-Verlust und ist transaktional (Rollback bei Fehler).
 
 #### M-19 — Einstellungen werden ohne jede Rückmeldung nicht gespeichert
 **Datei:** `src\MonitorSettings.cs:513-534`; Aufrufer `TrafficViewContext.Settings.cs:42,79,106,128,137,184,207,238,254` **[S]**
@@ -332,6 +333,7 @@ Kein `EnsurePortablePathAllowed`, keine Kollisionsprüfung; `File.Replace` erset
 #### M-21 — Release-Pfad kann private `.build_backup`-Kopien in das Portable-ZIP packen
 **Datei:** `portable-release.ps1:213-238`; Erzeugung `build.ps1:649` **[S]**
 Die Ausschlussmuster (`*.backup`, `*.bak`) treffen `*.build_backup` nicht; `Test-PortableStage` prüft nur exakte Dateinamen. Auswirkung: Nach einem abgebrochenen Build landen Kopien von Einstellungen/Verbrauchsdaten im Release — Verstoß gegen die Projektvorgabe. Vorschlag: Muster `*.build_backup` ergänzen und ZIP-Inhalt nachprüfen.
+**Status 2026-11-25:** **behoben** durch TV-P-01/TV-P-02 — der Build erzeugt keine `.build_backup`-Dateien mehr; zusätzlich filtern beide Release-Skripte `*.build_backup`, `*.meta` und `Verbrauch.notgespeichert*` und prüfen den ZIP-Inhalt.
 
 #### M-22 — Restore überschreibt Nutzerdaten ohne Sicherung des Vorzustands
 **Datei:** `Backup-UserData.ps1:231-265` **[S]**
@@ -400,8 +402,8 @@ Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:**
 | N-37 | `Import-Skin` löscht den vorhandenen Skin vor dem Kopieren | `Import-Skin.ps1:277-286` | [S] Kopierfehler ⇒ alter Skin weg |
 | N-38 | `Backup-CodeRepository`-Restore nutzt `-LiteralPath` mit Wildcard (funktioniert nie) | `Backup-CodeRepository.ps1:385-389` | [S] `ItemNotFoundException`, Restore bricht ab — **behoben (TV-P-01)**: `-Path` mit `Join-Path` |
 | N-39 | Backup ohne Manifest wird ohne Warnung zurückgespielt | `Backup-UserData.ps1:155-158` | [S] unvollständiges Backup überschreibt Daten — **behoben (TV-P-01)**: Manifest ist Pflicht, `-AllowMissingManifest` nur mit Warnung |
-| N-40 | Release löscht Vorversion vor dem Kopieren; ZIP wird nicht atomar geschrieben | `Create-PortableRelease.ps1:414-420`, `:448` | [S] Fehler hinterlässt kein vollständiges Release |
-| N-41 | Zwei Release-Skripte mit unterschiedlichen Default-Zielen (`01_Ausgabe` vs. `Ausgabe`) | `Create-PortableRelease.ps1:18-20`, `portable-release.ps1:17-19` | [S] `Ausgabe` existiert nicht, `01_Ausgabe` schon |
+| N-40 | Release löscht Vorversion vor dem Kopieren; ZIP wird nicht atomar geschrieben | `Create-PortableRelease.ps1:414-420`, `:448` | [S] Fehler hinterlässt kein vollständiges Release — **behoben (TV-P-02)**: Staging + Beiseitelegen + Rollback |
+| N-41 | Zwei Release-Skripte mit unterschiedlichen Default-Zielen (`01_Ausgabe` vs. `Ausgabe`) | `Create-PortableRelease.ps1:18-20`, `portable-release.ps1:17-19` | [S] `Ausgabe` existiert nicht, `01_Ausgabe` schon — **behoben (TV-P-02)**: beide `01_Ausgabe` |
 | N-42 | Test dupliziert die Build-Backup-Logik statt `build.ps1` aufzurufen | `tests\Run-ToolingScriptTests.ps1:243-255` vs. `build.ps1:648-659` | [S] erkennt H-02/M-25 nicht |
 | N-43 | Kein Funktionstest für `Backup-CodeRepository.ps1`; `Bump-Version` nur Syntax | `tests\Run-ToolingScriptTests.ps1:296-306` | [S] N-38/M-18 bleiben unentdeckt |
 | N-44 | Release-Pipeline führt die Tests nicht aus | `Create-PortableRelease.ps1:382-393` | [S] Release mit roten Tests möglich |
@@ -1073,3 +1075,52 @@ Vor dem ersten Schreibzugriff wird der komplette aktuelle Nutzerdatenstand als `
 - Die Wiederherstellung prüft die Zielumgebung nicht auf Schreibrechte im Voraus; ein Abbruch durch Rechte-/Platzmangel wird über die Vorher-Sicherung abgefangen, nicht verhindert.
 - `Backup-UserData.ps1` und `Backup-CodeRepository.ps1` bleiben interaktive bzw. parametergetriebene Skripte ohne eigenen Test für den vollständigen Code-Restore-Ablauf (weiterhin N-43, Paket P-03).
 - Die Standard-Ausgabepfade (`Ausgabe` vs. `01_Ausgabe`) sind weiterhin uneinheitlich (N-41, P-02).
+  *Nachtrag:* mit TV-P-02 vereinheitlicht (§21.4).
+
+---
+
+## 21. Nachtrag TV-P-02 (2026-11-25): Release- und Build-Sicherheit
+
+Behandelt das Maßnahmenpaket P-02: N-40, N-41, M-21, M-18, R-03, R-04.
+
+### 21.1 Atomare Release-Erstellung (Gruppe A)
+
+- `Create-PortableRelease.ps1` erstellt Verzeichnis, Manifest, ZIP und `.sha256` vollständig in `.staging-<id>` und prüft alles dort. Erst danach wird das vorhandene Paket nach `*.vorher-<id>` umbenannt, das neue eingesetzt und der alte Stand entfernt. Schlägt ein Schritt der Veröffentlichung fehl, werden bereits platzierte neue Dateien entfernt und die beiseitegelegten zurückbenannt.
+- `portable-release.ps1` komprimiert in `<name>.tmp-<id>.zip`, prüft jedes Archiv (Pflichteinträge, keine privaten Dateien) und ersetzt das Ziel erst nach erfolgreicher Prüfung.
+- Beide Skripte räumen ihre Staging-Reste im `finally` auf.
+
+### 21.2 Datenschutz und Nutzerdaten (Gruppe B)
+
+- Ausschluss und ZIP-Prüfung decken jetzt `Verbrauch.notgespeichert*` (alle Generationen), `*.meta` und `*.build_backup` ab — in `Create-PortableRelease.ps1` (Verzeichnis- und ZIP-Prüfung) und `portable-release.ps1` (Noise-Filter, Stage-Prüfung, ZIP-Prüfung).
+- `build.ps1` löscht die Laufzeit-Logordner `dist\TrafficView` und `dist\Logs` nicht mehr; die nicht mehr benötigte Hilfsfunktion ist entfernt. Logs bleiben als Diagnosedaten erhalten und gelangen durch die Release-Filter nicht in Pakete.
+- Die Schutzmechanismen aus P-01 (Rettungsdateien in Sicherung/Restore, Manifest-Pflicht, Vorher-Sicherung) sind unverändert.
+
+### 21.3 Versionspflege (Gruppe C)
+
+`Bump-Version.ps1` liest die aktuelle Version aus `AssemblyInfo.cs` und aktualisiert transaktional:
+
+- `AssemblyInfo.cs` (`AssemblyVersion`/`AssemblyFileVersion`)
+- `README.md` und `README_EN.md`: H1, `TrafficView_Portable_<version>`, `-Version <version>`
+- `Manual.txt`: Kopfzeile `TrafficView <version>`
+- vorhandene Verteilkopien `dist\README.md` und `dist\Manual.txt`
+
+Alle Dateien behalten ihre BOM-Eigenschaft; bei einem Schreibfehler werden bereits geschriebene Dateien aus dem Speicher zurückgesetzt.
+
+### 21.4 Ausgabepfade
+
+`portable-release.ps1` nutzt jetzt wie `Create-PortableRelease.ps1` standardmäßig `01_Ausgabe` neben dem Repository (N-41). Die portable Skriptlogik (Staging, Standard-Einstellungen, ZIP-Inhalt) bleibt unverändert.
+
+### 21.5 Nachweise (isolierte Sandboxen)
+
+| Test | Ergebnis |
+|---|---|
+| Paketierungsfehler (Pflichtdatei fehlt) | Exit != 0, Alt-ZIP SHA-256 unverändert, Alt-Verzeichnis intakt, kein `.staging-*`-Rest |
+| Veröffentlichungsfehler (Ziel-ZIP gesperrt) | Exit != 0, Alt-ZIP wiederhergestellt (Hash identisch), Alt-Verzeichnis wiederhergestellt |
+| Datenschutz (Legacy-ZIP mit Rettungsdateien, Metadaten, `.build_backup`, `.gz`, Settings) | Exit 0, kein privater Eintrag in beiden ZIPs, Pflichteinträge vorhanden |
+| Versionspflege 1.4.40 → 9.9.9 | AssemblyInfo, beide READMEs, Manual und `dist`-Kopien aktualisiert; alte Version in den Zielmustern verschwunden; BOM von `Manual.txt` erhalten |
+| Build mit vorhandenen Logs | Logdatei und Inhalt bleiben erhalten |
+
+### 21.6 Restproblem
+
+- Die Release-Skripte prüfen vor dem Austausch nicht, ob das Zielvolume genügend Platz hat; ein Fehler wird über den Rollback aufgefangen.
+- `Bump-Version.ps1` läuft weiterhin nicht in der Testkette der Release-Pipeline (N-44, P-03); der neue Sandbox-Test deckt die Ersetzungen ab.

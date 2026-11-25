@@ -15,8 +15,10 @@ $settingsFileName = 'TrafficView.settings.ini'
 $settingsBackupFileName = 'TrafficView.settings.ini_'
 
 if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
-    $OutputRoot = Join-Path (Split-Path -Parent $projectRoot) 'Ausgabe'
+    $OutputRoot = Join-Path (Split-Path -Parent $projectRoot) '01_Ausgabe'
 }
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function Get-FullPath {
     param(
@@ -231,10 +233,12 @@ function Remove-PortableNoise {
         '*.bak_*',
         '*.bak-*',
         '*.backup',
+        '*.build_backup',
         '*.new.exe',
         '*.old',
         '*.tmp',
-        '*~'
+        '*~',
+        'Verbrauch.notgespeichert*'
     )
 
     foreach ($pattern in $excludedFilePatterns) {
@@ -358,6 +362,8 @@ function Test-PortableStage {
         $_.Name -like 'Verbrauch*.txt' -or
         $_.Name -like 'Verbrauch*.txt_' -or
         $_.Name -like 'Verbrauch*.txt.gz' -or
+        $_.Name -like 'Verbrauch*.meta' -or
+        $_.Name -like '*.build_backup' -or
         ((-not $AllowDefaultSettings) -and $_.Name -eq $settingsFileName)
     }
 
@@ -373,6 +379,106 @@ if (Test-Path $stageRoot) {
     Remove-Item -LiteralPath $stageRoot -Recurse -Force
 }
 
+function Test-LegacyZipEntryIsForbidden {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$EntryName,
+
+        [switch]$AllowDefaultSettings
+    )
+
+    $normalizedEntryName = ConvertTo-ZipPath -Path $EntryName
+    $leafName = ($normalizedEntryName -split '/')[-1]
+
+    return (
+        $normalizedEntryName -match '(^|/)Skins(/|$)' -or
+        ((-not $AllowDefaultSettings) -and $leafName -eq 'TrafficView.settings.ini') -or
+        $leafName -eq 'TrafficView.settings.ini_' -or
+        $leafName -eq 'TrafficView.log' -or
+        $leafName -like 'Verbrauch*.txt' -or
+        $leafName -like 'Verbrauch*.txt_' -or
+        $leafName -like 'Verbrauch*.txt.gz' -or
+        $leafName -like 'Verbrauch*.meta' -or
+        $leafName -like '*.build_backup'
+    )
+}
+
+function Test-LegacyZipContents {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ZipPath,
+
+        [switch]$AllowDefaultSettings
+    )
+
+    if (-not (Test-Path -LiteralPath $ZipPath)) {
+        throw "Portable-ZIP wurde nicht erstellt: $ZipPath"
+    }
+
+    $zipArchive = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $entryNames = @($zipArchive.Entries | ForEach-Object { ConvertTo-ZipPath -Path $_.FullName })
+
+        foreach ($requiredPath in @('release-manifest.json', 'TrafficView.exe', 'TrafficView.languages.ini')) {
+            $hasEntry = @($entryNames | Where-Object {
+                $_ -eq $requiredPath -or $_.EndsWith("/$requiredPath", [System.StringComparison]::OrdinalIgnoreCase)
+            }).Count -gt 0
+
+            if (-not $hasEntry) {
+                throw "Pflichtdatei fehlt im Portable-ZIP: $requiredPath"
+            }
+        }
+
+        $forbiddenEntries = @($entryNames | Where-Object {
+            Test-LegacyZipEntryIsForbidden -EntryName $_ -AllowDefaultSettings:$AllowDefaultSettings
+        })
+
+        if ($forbiddenEntries.Count -gt 0) {
+            throw "Private oder veraltete Dateien im Portable-ZIP gefunden: $($forbiddenEntries -join ', ')"
+        }
+    }
+    finally {
+        $zipArchive.Dispose()
+    }
+}
+
+function Publish-TempZip {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$TempZipPath,
+
+        [Parameter(Mandatory = $true)]
+        [string]$TargetZipPath
+    )
+
+    $previousPath = $TargetZipPath + '.vorher-' + [Guid]::NewGuid().ToString('N')
+    $previousMoved = $false
+
+    try {
+        if (Test-Path -LiteralPath $TargetZipPath) {
+            Move-Item -LiteralPath $TargetZipPath -Destination $previousPath -Force
+            $previousMoved = $true
+        }
+
+        Move-Item -LiteralPath $TempZipPath -Destination $TargetZipPath
+    }
+    catch {
+        if (Test-Path -LiteralPath $TargetZipPath) {
+            Remove-Item -LiteralPath $TargetZipPath -Force -ErrorAction SilentlyContinue
+        }
+
+        if ($previousMoved -and (Test-Path -LiteralPath $previousPath)) {
+            Move-Item -LiteralPath $previousPath -Destination $TargetZipPath -Force
+        }
+
+        throw
+    }
+
+    if ($previousMoved -and (Test-Path -LiteralPath $previousPath)) {
+        Remove-Item -LiteralPath $previousPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 try {
     New-PortableStageFromDist -TargetDirectory $stageDir
     New-ReleaseManifest -ReleaseDirectory $stageDir -Version $version
@@ -382,16 +488,28 @@ try {
     New-ReleaseManifest -ReleaseDirectory $stageWithDefaultsDir -Version $version
     Test-PortableStage -TargetDirectory $stageWithDefaultsDir -AllowDefaultSettings
 
-    if (Test-Path $zipPath) {
-        Remove-Item -LiteralPath $zipPath -Force
-    }
+    $tempZipPath = $zipPath + '.tmp-' + [Guid]::NewGuid().ToString('N') + '.zip'
+    $tempDefaultsZipPath = $defaultsZipPath + '.tmp-' + [Guid]::NewGuid().ToString('N') + '.zip'
 
-    if (Test-Path $defaultsZipPath) {
-        Remove-Item -LiteralPath $defaultsZipPath -Force
-    }
+    try {
+        Compress-Archive -LiteralPath $stageDir -DestinationPath $tempZipPath -CompressionLevel Optimal
+        Compress-Archive -LiteralPath $stageWithDefaultsDir -DestinationPath $tempDefaultsZipPath -CompressionLevel Optimal
 
-    Compress-Archive -LiteralPath $stageDir -DestinationPath $zipPath -CompressionLevel Optimal
-    Compress-Archive -LiteralPath $stageWithDefaultsDir -DestinationPath $defaultsZipPath -CompressionLevel Optimal
+        Test-LegacyZipContents -ZipPath $tempZipPath
+        Test-LegacyZipContents -ZipPath $tempDefaultsZipPath -AllowDefaultSettings
+
+        Publish-TempZip -TempZipPath $tempZipPath -TargetZipPath $zipPath
+        Publish-TempZip -TempZipPath $tempDefaultsZipPath -TargetZipPath $defaultsZipPath
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempZipPath) {
+            Remove-Item -LiteralPath $tempZipPath -Force -ErrorAction SilentlyContinue
+        }
+
+        if (Test-Path -LiteralPath $tempDefaultsZipPath) {
+            Remove-Item -LiteralPath $tempDefaultsZipPath -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 finally {
     if (Test-Path $stageRoot) {

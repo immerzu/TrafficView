@@ -342,6 +342,28 @@ try {
     Assert-NoBuildBackupCreated -Scenario "gesperrte Datei"
     Write-Host "OK  gesperrte Datei: Build erfolgreich, Datei unveraendert"
 
+    # Szenario 7: Laufzeit-Logs bleiben beim Build erhalten.
+    Reset-SandboxDist
+    $logDirectory = Join-Path $sandboxDist "TrafficView\Logs"
+    New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
+    $logPath = Join-Path $logDirectory "TrafficView.log"
+    [System.IO.File]::WriteAllText($logPath, "diagnose-zeile")
+
+    $exitCode = Invoke-SandboxBuild
+    if ($exitCode -ne 0) {
+        throw "Szenario 'Logs bleiben erhalten': Exit-Code $exitCode. Build-Protokoll: $buildLogPath"
+    }
+
+    if (-not (Test-Path -LiteralPath $logPath)) {
+        throw "Szenario 'Logs bleiben erhalten': Der Build hat den Laufzeit-Logordner geloescht."
+    }
+
+    if ((Get-Content -LiteralPath $logPath -Raw).IndexOf("diagnose-zeile", [System.StringComparison]::Ordinal) -lt 0) {
+        throw "Szenario 'Logs bleiben erhalten': Der Loginhalt wurde veraendert."
+    }
+
+    Write-Host "OK  Laufzeit-Logs bleiben beim Build erhalten"
+
     Write-Host ""
     Write-Host "Build-Nutzerdatenschutz-Tests bestanden."
 }
