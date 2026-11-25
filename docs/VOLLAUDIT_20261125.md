@@ -1,0 +1,583 @@
+# Vollaudit TrafficView — TV-AUDIT-001
+
+| Feld | Wert |
+|---|---|
+| Auftrag | TV-AUDIT-001 — Vollständiges Programmaudit |
+| Datum | 2026-11-25 |
+| Repository | `F:\001_Coding_Projekte\TrafficView_Moi\TrafficView` (Remote `https://github.com/immerzu/TrafficView.git`) |
+| Branch | `main` |
+| Ausgangscommit (verifiziert) | `e25673fce75dabaf57a1e18f33deae0a3d7cb6ee` („fix: close MiniSoft/Simple ring segment gaps", 2026-09-07 13:40:13 +0200) |
+| Version | 1.4.40 (`src\AssemblyInfo.cs`, `README.md`, `README_EN.md`, `Manual.txt`) |
+| Arbeitsbaum vor Audit | sauber (`git status --porcelain` leer), 149 Commits, Tag `v1.4.40` vorhanden |
+| Arbeitsbaum nach Audit | sauber; nur dieser Bericht ist neu |
+| Methode | 6 parallele, ausschließlich lesende Subagenten mit überschneidungsfreien Bereichen + eigene Nachprüfung + isolierte Laufzeittests gegen `dist\TrafficView.exe` |
+| Regelverstoß | keiner: kein Produktcode, keine UI, keine Version, kein Push/Tag/Release verändert |
+
+Marker in diesem Bericht:
+
+- **[V]** = vom Audit-Agenten selbst am Code nachgeprüft (Datei/Zeile gelesen).
+- **[M]** = in der isolierten Testumgebung gemessen (Messwert im Bericht).
+- **[S]** = Beleg stammt aus einem Subagenten-Bericht, nicht selbst Zeile für Zeile gegengelesen.
+- **[Vermutung]** = ausdrücklich nicht belegt.
+
+---
+
+## 1. Ausgangszustand, Struktur und Dateiumfang
+
+### 1.1 Git und Versionskonsistenz
+
+| Prüfpunkt | Ergebnis | Beleg |
+|---|---|---|
+| HEAD = Vorgabe | ja | `git rev-parse HEAD` → `e25673f…` |
+| Branch/Upstream | `main` → `origin/main`, gleicher Commit | `git branch -vv` |
+| Arbeitsbaum | sauber, keine untracked Dateien | `git status --porcelain` |
+| Tags | `v1.4.40` (und v1.4.33–v1.4.39) vorhanden | `git tag` |
+| `AssemblyVersion` / `FileVersion` | `1.4.40.0` | `src\AssemblyInfo.cs:8-9` |
+| README-H1 (DE/EN) | `TrafficView 1.4.40` | `README.md:1`, `README_EN.md:1` |
+| Manual-Kopf | `TrafficView 1.4.40` | `Manual.txt:1` |
+| `csproj` | keine Versionsangabe (nur `TargetFrameworkVersion v4.8.1`) | `TrafficView.csproj:12` |
+| Widerspruch | keiner; die inline genannten Beispielversionen (`TrafficView_Portable_1.4.40.zip`, `-Version 1.4.40`) sind ebenfalls aktuell | `README.md:56,59,86,140` |
+
+> Hinweis: Die Versionskonsistenz ist **heute** korrekt, aber nicht **erzwungen** — siehe M-18 (Bump-Version aktualisiert `Manual.txt` und die Inline-Beispiele nicht).
+
+### 1.2 Geprüfter Dateiumfang
+
+| Bereich | Dateien | Zeilen |
+|---|---|---|
+| `src\*.cs` (vollständig, alle 94 in `csproj` eingetragen) | 94 | 20 085 |
+| PowerShell-Skripte (Build, Release, Backup, Bump, Import, Assets) | 8 | 2 433 |
+| Tests (`tests\*`) | 5 | 1 413 |
+| Konfiguration/Doku (`languages.ini`, `manifest`, `csproj`, `ci.yml`, `Manual.txt`, beide README) | 7 | 923 |
+| **Summe gelesen** | **114** | **24 854** |
+
+Nicht vollständig zeilenweise gelesen, aber systematisch per Grep/Struktur geprüft: `dist\`, `DisplayModeAssets\`, `DisplayModeAssetSources\`, `Skins\` (leer), `.github\`, `docs\`.
+
+### 1.3 Projektstruktur (Ist-Zustand)
+
+- `TrafficPopupForm` ist auf 51 Partial-Dateien aufgeteilt, `TrafficViewContext` auf 8. Beide Klassen zusammen halten den Löwenanteil der Logik.
+- Größte Einheiten: `MonitorSettings.cs` (73 KB), `CalibrationForm.cs` (65 KB), `TrafficUsageLog.cs` (53 KB), `UsageSummaryForm.cs` (47 KB), `PanelSkinCatalog.cs` (47 KB).
+- 6 Timer (`RefreshTimer`, `AnimationTimer`, `TopMostGuardTimer`, `TaskbarMonitorTimer`, `ManualDragMoveTimer`, `CalibrationTimer`) und 1 `NotifyIcon`.
+- Kein Netzwerkzugriff nach außen: Grep nach `HttpClient|WebClient|WebRequest|Socket(|TcpClient|Dns.` in `src\*.cs` → **0 Treffer**. Keine Telemetrie.
+
+---
+
+## 2. Prüfmatrix (alle 14 Prüfbereiche)
+
+| # | Prüfbereich | Status | Kernaussage |
+|---|---|---|---|
+| 1 | Git-Zustand, Struktur, Version, Doku | **vollständig geprüft** | Commit/Version konsistent, Doku vollständig, `Skins\` leer |
+| 2 | Architektur, Verantwortlichkeiten, Abhängigkeiten, Duplikate, Altlasten | **vollständig geprüft** | sehr feine Partials; messbare Duplikate: zwei CSV-Escapes, zwei `skin.ini`-Parser, toter Code in 7 Bereichen |
+| 3 | Netzwerkdatenerfassung, Überläufe, Adapterwechsel, Messgenauigkeit, Kalibrierung | **vollständig geprüft** | Überlauf/Division abgesichert; Quellen-Mix und Hysterese-Lücke offen |
+| 4 | Verbrauchserfassung, Integrität, Archivierung, Schreibfehler, Doppelbuchungen, CSV | **vollständig geprüft + Laufzeittest** | Roundtrip/Rotation/Kompression/Sättigung korrekt; Flush nicht idempotent, Puffer unbegrenzt (gemessen) |
+| 5 | Einstellungen, Speicherung, Wiederherstellung, Portable-Modus | **vollständig geprüft + Laufzeittest** | atomar gespeichert; Clamp-Lücke beim Laden und 0→10-Transparenz (gemessen) |
+| 6 | UI, Rendering, Animation, Skalierung, DPI, Mehrmonitor | **vollständig geprüft** | DPI-Kette sauber, aber Layout wird bei Skin-/Moduswechsel nicht neu berechnet; einige Per-Frame-Allokationen |
+| 7 | Taskleiste, Win32-Interop, Positionierung, Fokus, Z-Order | **vollständig geprüft** | Interop-Strukturen korrekt, Handle-Paarung sauber; Drag-Commit unerreichbar, Abtastung primärscreen-fixiert |
+| 8 | Timer, Nebenläufigkeit, Fehlerbehandlung, Ressourcen, Lecks | **vollständig geprüft** | Timer-Dispose-Matrix vollständig, Thread-Affinität korrekt; `lastMaintenanceUtc` ohne Lock |
+| 9 | CPU-, RAM-, GDI-, Datenträgerlast, Langzeitstabilität | **strukturell geprüft, nicht langzeitgemessen** | Lastpfade identifiziert; GDI-Leak-Verdacht **widerlegt** (gemessen); 15-s-Maintenance als Hauptlastrisiko |
+| 10 | Sicherheit, Datenschutz, Pfade, Eingabevalidierung, Abhängigkeiten | **vollständig geprüft** | keine Netzwerk-/Geheimnisprobleme; Skin-`Id`-Traversal (non-portable), Zip-/Restore-Risiken, CSV-Injection |
+| 11 | Mehrsprachigkeit, Bedienbarkeit, Barrierefreiheit | **vollständig geprüft + Laufzeittest** | 2 Schlüssel fehlen, Skin-Fehlertexte hart deutsch, INI-Parser bricht bei Section-Kommentar (gemessen), 0 Accessibility-Attribute |
+| 12 | Build-, Backup-, Restore-, Release-Skripte, GitHub-CI | **vollständig geprüft** | Build-Backup-Kaskade und Release-ohne-Exitcode-Prüfung sind die zwei harten Punkte; CI läuft, prüft aber wenig |
+| 13 | Testabdeckung, fehlende Regressionstests, Aussagekraft | **vollständig geprüft** | 21 Smoke-Tests mit echten Assertions; UI/Taskbar/Netzwerk/i18n ungetestet; ein Test dupliziert Build-Logik |
+| 14 | 14 dokumentierte Altbefunde erneut prüfen | **vollständig geprüft** | 2 behoben, 1 teilweise, 11 offen (Tabelle in §5) |
+
+Nicht prüfbar bzw. nicht geprüft (Begründung in §9): echte Mehrmonitor-/Autohide-Hardwarekonstellationen, Langzeitlast über Stunden, Verhalten bei Netzlaufwerk/Cloud-Sync, visuelle Abnahme auf 125/150/200 %, GitHub-Actions-Lauf (lokal kein Runner).
+
+---
+
+## 3. Befunde
+
+Legende Schweregrad: **Hoch** = Funktion für alle Nutzer defekt / Datenverlust mit realistischer Vorbedingung / App praktisch unbedienbar. **Mittel** = Funktion unter Bedingungen defekt, Datenintegrität oder Sicherheit gefährdet, deutliche Ressourcenlast. **Niedrig** = kosmetisch, latent, toter Code, kleine Ineffizienz.
+
+### 3.1 Kritisch
+
+**Keine.** Kein Befund erfüllt die Kritisch-Kriterien (Ausfall oder Datenverlust ohne Vorbedingung, ausnutzbare Codeausführung, kompromittierbare Geheimnisse). Die schwersten Punkte sind Funktionsausfälle und Datenverlust **nach** einer Fehlerbedingung (fehlgeschlagener Build, gesperrte Datei) und stehen deshalb unter „Hoch".
+
+---
+
+### 3.2 Hoch
+
+#### H-01 — Ziehen des Overlays committet die Position nicht; zwei dokumentierte Funktionen sind tot
+**Datei:** `src\TrafficPopupForm.InputDrag.cs:144-183`, `:203-213` **[V]**
+
+```csharp
+            if (e.Button == GetOverlayMenuMouseButton())        // 146
+            {
+                bool shouldShowMenu = !this.dragMoved && ...;
+                this.ResetOverlayDragState();
+                if (shouldShowMenu) { this.OnOverlayMenuRequested(); }
+                return;                                          // 156
+            }
+
+            if (e.Button == GetOverlayDragMouseButton())         // 159
+            {
+                ...
+                this.TryToggleTaskbarSectionModeFromLeftDrag();  // 169
+                ...
+                this.OnOverlayLocationCommitted();               // 180
+            }
+```
+```csharp
+        private static MouseButtons GetOverlayMenuMouseButton()
+        {
+            return SystemInformation.MouseButtonsSwapped ? MouseButtons.Right : MouseButtons.Left;  // 205-207
+        }
+
+        private static MouseButtons GetOverlayDragMouseButton()
+        {
+            return MouseButtons.Left;                                                               // 212
+        }
+```
+- **Ursache:** Bei Rechtshänder-Einstellung sind „Menü-Taste" und „Zieh-Taste" beide `Left`. Das linke `MouseUp` läuft immer in den Menü-Zweig, der mit `return` endet. Der Commit-Zweig ist nur bei gespiegelten Maustasten (`MouseButtonsSwapped == true`) erreichbar.
+- **Auswirkung:** (a) `PopupForm_OverlayLocationCommitted` wird nach einem Ziehen nicht ausgelöst → sofortiges Speichern der Position und `TryGetAutomaticTaskbarIntegrationStateChange` (automatische Taskleisten-Integration beim Ablegen auf der Taskleiste) entfallen; (b) `TryToggleTaskbarSectionModeFromLeftDrag` (`TaskbarRefreshState.cs:84-152`) hat damit **keinen** erreichbaren Aufrufer mehr — die in `README.md` beschriebene Funktion „weiteres Ziehen nach links wechselt zwischen beide Teile / nur rechts" ist wirkungslos. Die Position geht beim normalen Beenden nicht verloren, weil `PersistSettingsOnExit` sie nachzieht (`TrafficViewContext.cs:252-258`).
+- **Nachweis:** Kontrollfluss oben; `grep OnOverlayLocationCommitted` → nur `InputDrag.cs:180` aus der Mauslogik; `grep TryToggleTaskbarSectionModeFromLeftDrag` → nur `InputDrag.cs:169`.
+- **Vorschlag:** Reihenfolge umdrehen (zuerst `leftMousePressed`/`dragMoved` prüfen, Menü nur wenn nicht gezogen) oder die Menü-Taste auf `Right` festlegen. Regressionstest über eine extrahierte Zustandslogik.
+
+#### H-02 — Fehlgeschlagener Build kann Nutzereinstellungen und Verbrauchsdaten dauerhaft zerstören
+**Datei:** `build.ps1:648-659`, `:671-699`, `:814-826` **[V]**
+
+```powershell
+foreach ($target in $buildBackupTargets) {
+    $backupPath = $target + ".build_backup"
+    if (Test-Path $backupPath) {
+        if (Test-Path $target) {
+            Write-Host "[Warnung] Backup und Original existieren: $target"      # 652
+        }
+        else { Copy-Item -LiteralPath $backupPath -Destination $target -Force } # 656
+    }
+}
+...
+Copy-Item -LiteralPath $settingsOutputFile -Destination ($settingsOutputFile + ".build_backup") -Force  # 672
+Remove-Item -LiteralPath $settingsOutputFile -Force                                                    # 673
+...
+Restore-TextFileIfAvailable -Path $settingsOutputFile ...        # 814  (nur bei Erfolg erreicht)
+Remove-Item -LiteralPath ($settingsOutputFile + ".build_backup") -Force -ErrorAction SilentlyContinue    # 821
+```
+- **Ursache:** Die Dateien werden **vor** dem Kompilieren weggeschoben (671-699) und erst **nach** allen Kopierschritten zurückgeschrieben (814-819). Bricht der Build vorher ab (Compile-Fehler wirft bei `:785`), bleiben nur die `.build_backup`-Kopien. Wird die App danach gestartet, entsteht eine neue, leere `TrafficView.settings.ini`; der nächste Build trifft „Backup + Original", warnt nur — und überschreibt in `:672` das **alte** Backup mit der neuen Datei.
+- **Auswirkung:** Nach zwei fehlgeschlagenen Builds sind Einstellungen und Verbrauchsdaten unwiederbringlich ersetzt. Der Pfad ist auf dieser Maschine bereits eingetreten: der Testlauf protokollierte `[Wiederherstellung] … TrafficView.settings.ini aus .build_backup` **und** `[Warnung] Backup und Original existieren`.
+- **Nachweis:** Codepfad 671 → 785 → 814; Aufräumen der Backups ausschließlich in 821-826 (Erfolgsfall).
+- **Vorschlag:** `try/finally` um den gesamten Build, Restore im `finally`; vorhandenes Backup niemals mit `-Force` überschreiben, solange das Original fehlt.
+
+#### H-03 — Bei Schreibfehlern blockiert der Verbrauchs-Flush jede Sekunde ~0,5 s auf dem UI-Thread und der Puffer wächst unbegrenzt
+**Datei:** `src\TrafficUsageLog.cs:108-152`, `src\FileRetry.cs:9-14,57`, `src\TrafficViewContext.Popup.cs:116-124` **[V][M]**
+
+```csharp
+        public bool FlushPending()
+        {
+            this.RunMaintenanceIfNeeded();
+            ...
+                linesToWrite = new List<string>(this.pendingLines);
+                this.pendingLines.Clear();
+            ...
+            catch (Exception ex)
+            {
+                lock (this.syncRoot) { this.pendingLines.InsertRange(0, linesToWrite); }   // 141-144
+```
+```csharp
+        private static readonly int[] DelaysMilliseconds = new int[] { 50, 150, 300 };    // 9-14
+                    Thread.Sleep(DelaysMilliseconds[attempt]);                            // 57
+```
+- **Ursache:** `lastTrafficUsageFlushUtc` wird nur bei Erfolg gesetzt; bei dauerhaftem Schreibfehler bleibt „Pending ≥ 8 oder 15 s überschritten" wahr → Flush-Versuch bei **jedem** 1-s-Tick. Jeder Versuch durchläuft `FileRetry` mit 50+150+300 ms `Thread.Sleep` (synchron, UI-Thread). `pendingLines` hat keine Obergrenze.
+- **Auswirkung:** Bei gesperrtem/vollem Datenträger ist die App ~0,5 s pro Sekunde blockiert (praktisch unbedienbar), der Puffer wächst mit jeder Messung weiter (1 Hz ⇒ ~86 400 Zeilen/Tag, ~55-90 B/Zeile ⇒ mehrere MB/Tag).
+- **Messung [M]:** `Verbrauch.txt` exklusiv gesperrt, 5 Sätze im Puffer → `FlushPending()` = **False nach 543 ms**, Pending danach **5**. Zweiter Lauf mit 2 000 Sätzen: **526 ms**, Pending **2 000**.
+- **Vorschlag:** Schreibversuche aus dem UI-Thread nehmen (Worker + Queue), Backoff statt 1-s-Retry, Pufferobergrenze mit Sampling/Aggregation.
+
+#### H-04 — Maintenance liest ab 2 MB Dateigröße alle 15 s die komplette Verbrauchsdatei auf dem UI-Thread
+**Datei:** `src\TrafficUsageLog.cs:61`, `:131-136`, `:442-448`, `:477-490`, `:893-897` **[V]**
+
+```csharp
+        private const long MaxActiveUsageFileBytes = 2L * 1024L * 1024L;   // 61
+...
+                if (IsActiveUsageFileTooLarge(path)) { this.ForceMaintenanceSoon(); }   // 131-134
+...
+            if (this.lastMaintenanceUtc != DateTime.MinValue &&
+                (nowUtc - this.lastMaintenanceUtc).TotalHours < 12D) { return; }        // 480-484
+...
+            DateTime currentMonthStart = new DateTime(nowLocal.Year, nowLocal.Month, 1);
+            return currentMonthStart.AddDays(-7);                                       // 895-896
+```
+- **Ursache:** Nach jedem Append wird die Größe geprüft; >2 MB setzt `lastMaintenanceUtc = MinValue` und hebelt damit das 12-h-Gate aus. Rotation kann die Datei aber nicht verkleinern, solange alle Zeilen innerhalb der Retention (Monatsanfang − 7 Tage) liegen. Ergebnis: vollständiges `File.ReadLines` + `TryParseRecord` **jeder** Zeile im 15-s-Flush-Takt.
+- **Auswirkung:** Bei Dauerlast entsteht die 2-MB-Grenze nach wenigen Stunden; danach steigt der UI-Thread-Aufwand mit der Dateigröße (bei 50 MB ~alle 15 s ein vollständiger Parse). Zusätzlich wächst `GetSummaries` (Verbrauchsfenster) linear mit allen Archiven.
+- **Nachweis:** Codepfad oben; `ForceMaintenanceSoon` (`:442-448`) setzt das Gate zurück; Retention erklärt, warum keine Archivierung stattfindet.
+- **Vorschlag:** Tagesaggregat statt Sekundenzeilen (oder Aggregation beim Flush), Rotation nach Größe unabhängig von der Retention, Maintenance in den Hintergrund.
+
+#### H-05 — Release-Skript ignoriert den Exit-Code von Build und Asset-Erzeugung
+**Datei:** `Create-PortableRelease.ps1:391-393` **[V]**
+
+```powershell
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $buildAssetsScript
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $buildScript
+```
+- **Ursache:** `$LASTEXITCODE` wird im gesamten Skript nur einmal ausgewertet (`:154`, `git`). `$ErrorActionPreference = "Stop"` greift bei Kindprozessen nicht.
+- **Auswirkung:** Schlägt der Build fehl, läuft das Release mit dem **alten** `dist\TrafficView.exe` weiter. `Assert-ReleaseExeVersion` (`:446`) fängt das nur, wenn die Version erhöht wurde — bei gleicher Version entsteht ein „aktuelles" ZIP mit altem Code, ohne dass Tests liefen.
+- **Nachweis:** `grep LASTEXITCODE` → nur `Create-PortableRelease.ps1:154`, `portable-release.ps1:125`, `build.ps1:785`.
+- **Vorschlag:** Nach beiden Aufrufen `if ($LASTEXITCODE -ne 0) { throw … }`; zusätzlich `Assert-ReleaseExeVersion` immer gegen den Build-Zeitstempel prüfen.
+
+---
+
+### 3.3 Mittel
+
+#### M-01 — Transparenz 0 % wird als 10 % gespeichert
+**Datei:** `src\MonitorSettings.cs:1541` (Vergleich `:1571-1574`, Slider `DialogForms.cs:286-291`) **[V][M]**
+```csharp
+                ClampInt(this.TransparencyPercent, 10, 100),      // 1541
+...
+            return Math.Max(0, Math.Min(100, transparencyPercent));   // 1573
+```
+Slider und Konstruktor erlauben 0–100, der Speicherpfad klemmt auf 10–100. **Messung:** Einstellung 0 → `Save()` → INI `TransparencyPercent=10` → `Load()` = 10. Auswirkung: voll deckende Anzeige ist nicht dauerhaft einstellbar; nach Neustart 10 % durchsichtig. Vorschlag: Untergrenze auf 0.
+
+#### M-02 — Transparenz-Dialog speichert sofort; „Abbrechen" ist wirkungslos
+**Datei:** `src\DialogForms.cs:388-392`, `:403-410`, `src\TrafficViewContext.Settings.cs:39-45` **[V]**
+Der Vorschau-Callback ist `ApplyTransparencySetting`, der `settings.Save()` aufruft; er wird bereits im Konstruktor und bei jeder Reglerbewegung ausgelöst. `CancelButton` (`:382`) stellt nichts wieder her. Auswirkung: Abbruch ändert nichts, jede Reglerbewegung schreibt `TrafficView.settings.ini` **und** `…ini_` (2 Dateien pro Tick), Öffnen ohne Änderung schreibt ebenfalls. Vorschlag: Vorschau nur im Speicher, Persistenz erst bei „Speichern".
+
+#### M-03 — Kalibrierung meldet Erfolg, obwohl das Speichern fehlgeschlagen ist
+**Datei:** `src\CalibrationForm.cs:617-631`, `src\MonitorSettings.cs:513-534` **[V]**
+`MonitorSettings.Save()` fängt alle Schreibfehler und kehrt normal zurück; der `catch` im Dialog ist damit unerreichbar. Bei schreibgeschütztem Ordner erscheint „Internetverbindung gespeichert: …" und der Dialog schließt. Auswirkung: stiller Verlust der Kalibrierung. Vorschlag: `bool Save()` zurückgeben und auswerten.
+
+#### M-04 — Kalibrierungsdialog fixiert seine Größe an vier Beispieltexten; längere Statusmeldungen laufen heraus
+**Datei:** `src\CalibrationForm.cs:1169-1189`, `:494-506`, `:342-344`, `:944-946` **[S]**
+Bemessen wird gegen vier Beispieltexte, danach `MaximumSize = fixedSize`, `AutoScroll = false`. `Calibration.CloseHint*` und `Calibration.CompletedWithoutUsefulTrafficStatus` (länger, fehlt zudem in der INI, siehe M-10) sind nicht enthalten. Auswirkung: umgebrochener, abgeschnittener Statustext ohne Scrollmöglichkeit. Vorschlag: alle realen Texte bemessen oder Statuslabel mehrzeilig mit fester Höhenreserve.
+
+#### M-05 — Skin-Fehlermeldungen sind hart deutsch (alle Sprachen betroffen)
+**Datei:** `src\PanelSkinCatalog.cs:133-148, 231-265, 861-1012, 1172`; Anzeige `TrafficViewContext.Skins.cs:134-141` **[S]**
+Meldungen wie „Der Standardskin kann nicht geloescht werden." gehen ohne `UiLanguage` in eine MessageBox. Auswirkung: EN/RU/ZH-Nutzer sehen deutsche Texte mit „ae/oe/ue". Vorschlag: Sprachschlüssel ergänzen.
+
+#### M-06 — Zählerquellen-Mix (GetIfEntry2 ↔ IPv4-Fallback) kann eine dauerhafte Überzählung buchen
+**Datei:** `src\NetworkSnapshot.cs:591-607` **[V]**
+```csharp
+            if (TryReadInterfaceOctetStatistics(networkInterface, out bytesReceived, out bytesSent)) { return true; }
+...
+                IPv4InterfaceStatistics statistics = networkInterface.GetIPv4Statistics();
+                bytesReceived = statistics.BytesReceived;
+```
+Primärquelle (alle Protokolle) und Fallback (nur IPv4) sind nicht gleichwertig; im Snapshot steht kein Quellenmarker. Fällt die Primärquelle für ein Sample aus, entsteht beim nächsten Primär-Sample ein Sprung in Höhe des Quellenversatzes — die Rate wird als echte Rate behandelt und **gebucht**. Auswirkung: dauerhafte Überzählung im Verbrauch, einmalige Riesen-Spitze in der Anzeige. Vorschlag: Quellenwechsel als Baseline-Reset behandeln (Marker im Snapshot).
+
+#### M-07 — Adapterwechsel-Erkennung der Baseline-Policy nutzt den Anzeigenamen
+**Datei:** `src\TrafficPopupForm.Monitoring.cs:243-246` **[V]**
+```csharp
+        private static string CreateTrafficSnapshotAdapterKey(NetworkSnapshot snapshot)
+        {
+            return snapshot.DisplayName ?? string.Empty;
+        }
+```
+Der Verbrauchs-Log nutzt dagegen die stabile `NetworkInterface.Id` (`NetworkSnapshot.ResolveAdapterKey`, `:244-267`; im Test als GUID bestätigt **[M]**). Windows vergibt freigewordene Verbindungsnamen erneut. Auswirkung: Adapterwechsel bleibt unerkannt → Fehlspitze oder stiller Reset. Vorschlag: `Id`/LUID auch hier verwenden.
+
+#### M-08 — Hysterese-Lücke: fällt der bestätigte Adapter für ein Sample heraus, wird sofort gewechselt
+**Datei:** `src\NetworkSnapshot.cs:451-487` **[V]**
+Das 3-Sample-Bestätigungsfenster gilt nur, solange der bestätigte Adapter noch Kandidat ist; andernfalls greift direkt `confirmedAutomaticAdapterKey = selectedKey` (`:485`). Auswirkung: WLAN-Roaming/Reconnect pendelt ohne Bestätigung, jeder Wechsel setzt die Baseline zurück (Intervall-Bytes gehen verloren). Vorschlag: Bestätigungsfenster auch für den „Verschwinde"-Fall.
+
+#### M-09 — Verbrauchsfenster-Export ist nicht atomar und kann die aktive Verbrauchsdatei überschreiben
+**Datei:** `src\TrafficViewContext.Usage.cs:86-93` **[V][M]**
+```csharp
+                Directory.CreateDirectory(directoryPath);
+                using (StreamWriter writer = new StreamWriter(targetPath, false, new System.Text.UTF8Encoding(true)))
+```
+Kein Temp+Replace, kein `FileRetry`, keine Kollisionsprüfung — obwohl `TrafficUsageLog.ExportCsv` genau diese Prüfungen enthält (`:292-302`), aber **nur von Tests** aufgerufen wird. Auswirkung: (a) Abbruch hinterlässt eine abgeschnittene CSV; (b) Ziel `Verbrauch.txt` (Dialog startet im Datenordner) überschreibt den laufenden Monat. Vorschlag: den abgesicherten Export verdrahten.
+
+#### M-10 — Zwei verwendete Sprachschlüssel fehlen in allen vier Abschnitten
+**Datei:** `src\CalibrationForm.cs:944-946` (`Calibration.CompletedWithoutUsefulTrafficStatus`), `src\TrafficViewContext.Popup.cs:440` (`Menu.About`) **[V][M]**
+`grep` in `TrafficView.languages.ini` → **0 Treffer** für beide. Auswirkung: EN/RU/ZH sehen an diesen Stellen deutschen Text. Vorschlag: Schlüssel ergänzen (4 Sprachen).
+
+#### M-11 — UI-Thread-Dauerlast durch Taskleisten-Abtastung (2 × Bildschirmabgriff + Pixel-Scan alle 350 ms)
+**Datei:** `src\TrafficPopupForm.TaskbarVisualOccupancy.cs:47-68`, `:102-120`; `src\TrafficPopupForm.Constants.cs:41` **[V][S]**
+`TaskbarMonitorIntervalMs = 350`; pro Snapshot ein `CopyFromScreen` der Taskleiste und ein `GetPixel`-Scan über die mittleren 5/7 der Höhe (bei 1920×48 ≈ 69 000 Aufrufe), zusätzlich `EnumWindows`/`EnumChildWindows`. Auswirkung: dauerhafte Last auf dem UI-Thread auch im Leerlauf; Ruckeln bei der 140-ms-Animation. **Die Größenordnung ist eine Schätzung [S], nicht gemessen.** Vorschlag: `LockBits`, Scanrate senken, bei stabilem Zustand aussetzen.
+
+#### M-12 — Taskleisten-Abtastung ist auf den Primärbildschirm festgelegt
+**Datei:** `src\TrafficPopupForm.TaskbarVisualOccupancy.cs:47`, `src\TrafficPopupForm.TaskbarEnvironmentTheme.cs:29` **[V]**
+```csharp
+            Rectangle sampleBounds = Rectangle.Intersect(taskbarBounds, Screen.PrimaryScreen.Bounds);
+```
+Der Aufrufer kennt den echten Taskleisten-Monitor, übergibt ihn aber nicht. Auswirkung: Taskleiste auf einem Zweitmonitor ⇒ Schnitt leer ⇒ Farbsampling fällt auf die DWM-Akzentfarbe zurück, visuelle Belegungserkennung ist aus. Vorschlag: `snapshot.ScreenBounds` durchreichen.
+
+#### M-13 — Unterbrochener Maus-Capture friert die Anzeige dauerhaft ein
+**Datei:** `src\TrafficPopupForm.InputDrag.cs:185-201` **[V][S]**
+`leftMousePressed` wird ausschließlich in `Control_MouseUp` zurückgesetzt; es gibt keinen `MouseCaptureChanged`/`WM_CANCELMODE`-Handler. Escape während des Ziehens, Alt-Tab oder Fokusverlust verhindern das MouseUp → `IsOverlayDragInProgress()` bleibt wahr (`TaskbarFocus.cs:152`), Refresh-, Animations- und Taskbar-Timer kehren sofort zurück (`Monitoring.cs:17-20,32-35`, `Taskbar.cs:43-46`). Auswirkung: Anzeige steht still, bis der Nutzer erneut klickt. Vorschlag: Capture-Verlust behandeln.
+
+#### M-14 — Modaler „Kein Platz"-Dialog im automatischen Timer-Pfad, Text hart deutsch
+**Datei:** `src\TrafficPopupForm.TaskbarWindowState.cs:111-145`, Cooldown `Constants.cs:55` **[V]**
+```csharp
+                MessageBox.Show("Kein Platz auf der Taskleiste", "TrafficView", ...);   // 130-134
+```
+Aufruf aus dem 350-ms-Monitor (`Taskbar.cs:224`) und dem Fokus-Refresh (`TaskbarFocus.cs:133`), ohne Owner. Cooldown 1800 ms, `taskbarNoSpaceMessageShown` wird bei jedem erfolgreichen Platzieren zurückgesetzt (`Taskbar.cs:229`). Auswirkung: wiederkehrender, blockierender Dialog ohne Nutzeraktion; nicht lokalisiert. Vorschlag: Balloon/NotifyIcon-Hinweis statt MessageBox, Sprachschlüssel.
+
+#### M-15 — Maximierte Fenster werden als Vollbild gewertet, das Taskleisten-Overlay verschwindet
+**Datei:** `src\TrafficPopupForm.TaskbarEnvironment.cs:29-38` **[S]**
+`GetWindowRect` eines maximierten Fensters deckt den Bildschirm inkl. Taskleistenbereich ab; die Toleranz beträgt 2 px. Auswirkung: Sobald ein maximiertes Fenster vorn ist, blendet sich das integrierte Overlay aus, obwohl die Taskleiste sichtbar bleibt. Vorschlag: `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` oder Vergleich mit `MonitorFromWindow`+Vollbild-Style.
+
+#### M-16 — Skin-`Id` wird nicht validiert → Pfad-Traversal beim Löschen (nur Nicht-Portable-Modus)
+**Datei:** `src\PanelSkinCatalog.cs:829-836`, `:1175-1184`, `src\SkinPathPolicy.cs:9-12` **[S]**
+`Id` aus `skin.ini` wird ungefiltert in `Path.Combine` verwendet; die Pfadprüfung kehrt im Nicht-Portable-Modus sofort zurück. Auswirkung: Ein Skin mit `Id=..\..\x` verschiebt/löscht Ordner außerhalb von `Skins\`. Vorbedingung: Schreibzugriff auf `Skins\` und eine dort platzierte `skin.ini`. Vorschlag: `Id` auf `[A-Za-z0-9_-]` beschränken, Pfadprüfung immer aktiv.
+
+#### M-17 — Skin-PNGs werden vollständig dekodiert, bevor die Abmessungen geprüft werden
+**Datei:** `src\PanelSkinCatalog.cs:313-328` **[S]**
+`new Bitmap(assetPath)` vor der Dimensionsprüfung; Dateigröße ist auf 2 MiB begrenzt. Auswirkung: Ein präpariertes PNG mit extremen Abmessungen erzeugt einen RAM-Peak >1 GB, bevor die Prüfung greift (Hänger/`OutOfMemoryException` beim Katalog-Laden). Vorschlag: Header lesen (PNG-IHDR) und vor dem Dekodieren prüfen.
+
+#### M-18 — `Bump-Version` lässt `Manual.txt` und die Inline-Versionsbeispiele zurück
+**Datei:** `Bump-Version.ps1:15-17`, `:50-64`; betroffen `Manual.txt:1`, `README.md:56,59,86,140`, `README_EN.md:74,77,84` **[V]**
+Aktualisiert werden nur die H1-Zeilen beider READMEs und `AssemblyInfo.cs`. Auswirkung: Nach dem nächsten Bump liefert das Release ein Handbuch und Anleitungen mit alter Version; `Assert-ReleaseVersionMatchesAssembly` prüft nur README↔Assembly und bleibt grün. Vorschlag: Manual-Kopf und Inline-Beispiele mit ersetzen (oder aus einer Quelle generieren).
+
+#### M-19 — Einstellungen werden ohne jede Rückmeldung nicht gespeichert
+**Datei:** `src\MonitorSettings.cs:513-534`; Aufrufer `TrafficViewContext.Settings.cs:42,79,106,128,137,184,207,238,254` **[S]**
+`Save()` ist `void` und schluckt Fehler. Auswirkung: Bei schreibgeschütztem Ordner/vollem Datenträger ändert sich die UI sichtbar, nach Neustart ist alles zurück — nur die Logdatei weiß davon. Vorschlag: Ergebnis zurückgeben, einmalig sichtbar warnen.
+
+#### M-20 — Diagnose-ZIP kann beliebige Zieldateien ersetzen (auch Verbrauch/Einstellungen)
+**Datei:** `src\DiagnosticsExport.cs:60-66` **[S]**
+Kein `EnsurePortablePathAllowed`, keine Kollisionsprüfung; `File.Replace` ersetzt hart. Auswirkung: Ziel `Verbrauch.txt` oder `TrafficView.settings.ini` → Datei ist danach ein ZIP. Vorschlag: gleiche Schutzprüfung wie im Verbrauchs-Export.
+
+#### M-21 — Release-Pfad kann private `.build_backup`-Kopien in das Portable-ZIP packen
+**Datei:** `portable-release.ps1:213-238`; Erzeugung `build.ps1:649` **[S]**
+Die Ausschlussmuster (`*.backup`, `*.bak`) treffen `*.build_backup` nicht; `Test-PortableStage` prüft nur exakte Dateinamen. Auswirkung: Nach einem abgebrochenen Build landen Kopien von Einstellungen/Verbrauchsdaten im Release — Verstoß gegen die Projektvorgabe. Vorschlag: Muster `*.build_backup` ergänzen und ZIP-Inhalt nachprüfen.
+
+#### M-22 — Restore überschreibt Nutzerdaten ohne Sicherung des Vorzustands
+**Datei:** `Backup-UserData.ps1:231-265` **[S]**
+Die aktuelle Datei wird nur als temporäre `.restore.bak` weggelegt und bei Erfolg im `finally` gelöscht; keine Rückfrage. Auswirkung: Ein versehentlich gewähltes altes Backup vernichtet die aktuellen Verbrauchsdaten endgültig. Vorschlag: Vorher Sicherung anlegen, Restore bestätigen lassen.
+
+#### M-23 — Code-Backup-Restore löscht das Zielverzeichnis rekursiv nach einer einzigen Bestätigung
+**Datei:** `Backup-CodeRepository.ps1:325-339` **[S]**
+`Remove-Item -Recurse -Force` auf einen frei eingegebenen Pfad, ohne Umbenennen/Sicherung. Auswirkung: Ein Tippfehler im Zielpfad löscht fremde Verzeichnisse unwiederbringlich. Vorschlag: vorhandenes Ziel umbenennen statt löschen, Pfad gegen Allowlist prüfen.
+
+#### M-24 — Verbrauchsdatei: Löschen meldet Erfolg, obwohl Dateien übrig bleiben
+**Datei:** `src\TrafficUsageLog.cs:183-191`, `:1257-1317` **[S]**
+`DeleteDeleteBackups` nutzt `DeleteIfExists`, das alle Exceptions schluckt; der `catch` mit Rollback ist unerreichbar. Auswirkung: Eine gesperrte `.gz`-Datei bleibt liegen, der Nutzer bekommt „gelöscht" und sieht die Restsummen wieder. Vorschlag: Fehler propagieren, Ergebnis prüfen.
+
+#### M-25 — Encoding-Flip: Build schreibt Nutzerdateien mit BOM zurück
+**Datei:** `build.ps1:126`, `:664-669` **[S][M]**
+`Get-Content` ohne `-Encoding` (PS 5.1 = ANSI ohne BOM) + `Set-Content -Encoding UTF8` (mit BOM). **Messung:** `dist\TrafficView.settings.ini` beginnt mit `EF BB BF`, `dist\Verbrauch.txt` ebenfalls; die app-eigene Datei im Repo-Root beginnt mit `41 64 61` (kein BOM). Auswirkung: Bei Nicht-ASCII-Inhalten (AdapterName mit Umlauten) entsteht Mojibake, die zurückgeschrieben wird. Vorschlag: `-Encoding UTF8NoBOM` (PS 7) bzw. `[IO.File]::WriteAllLines` mit `UTF8Encoding(false)`.
+
+#### M-26 — CSV-Formel-Injektion im Verbrauchsfenster-Export nicht entschärft
+**Datei:** `src\TrafficUsageFormatter.cs:55-64` vs. `src\TrafficUsageLog.cs:876-891` **[V][M]**
+Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:** `EscapeCsvValue("=cmd|' /C calc'!A0")` → unverändert; `a;b` → korrekt gequotet; `a"b` → `"a""b"`; Zeilenumbruch → gequotet. Datenquelle ist der lokale Adaptername, daher geringe Ausnutzbarkeit. Vorschlag: eine Implementierung, Formelpräfix mit `'`.
+
+---
+
+### 3.4 Niedrig
+
+| ID | Befund | Datei:Zeile | Beleg/Kurzfassung |
+|---|---|---|---|
+| N-01 | `AdapterId` mit `\|` macht jede Log-Zeile ungültig (4-Feld-Format, kein Escaping) | `TrafficUsageLog.cs:91-98`, `:384-388` | [S] Datensätze werden still verworfen; `AdapterId` ist aus der INI editierbar |
+| N-02 | Popup-Koordinaten werden beim **Laden** nicht geklemmt (nur beim Speichern) | `MonitorSettings.cs:837-856` vs. `1544-1545` | [V][M] INI `PopupLocationX=999999` → `Load()` liefert 999999; Fenster kann außerhalb liegen |
+| N-03 | Font-Objekte in `UsageSummaryForm` (6 pro Öffnung) und Branding (1–2) werden nie disposed | `UsageSummaryForm.cs:139-144`, `TrafficViewContext.Branding.cs:129-133,245-249` | [V][M] Code bestätigt; **GDI-Leak widerlegt**: `Font` hat einen eigenen Finalizer, GDI-Zähler blieb bei 600 gezeichneten Fonts konstant bei 3 |
+| N-04 | Trim-Logo-Klon wird nie freigegeben; Trimmen läuft pixelweise über 1024×1024 | `TrafficViewContext.Branding.cs:304-317`, `:347` | [V] 1 048 576 `GetPixel` im Konstruktor; `Clone()` ohne Dispose, kein `Disposed`-Handler |
+| N-05 | AnimationTimer stoppt korrekt bei `!Visible` — **Altbefund behoben** | `TrafficPopupForm.MonitoringAnimations.cs:187-202` | [V] `shouldAnimate = this.Visible && …` |
+| N-06 | `imageState` wird im `catch` von `DrawMeterCenterDepth` nicht restauriert | `TrafficPopupForm.VisualEffects.cs:104-127` | [V] durch äußeres `finally` (`:150-153`) neutralisiert ⇒ kein messbarer Effekt |
+| N-07 | Unterbrochener Statement-Reset: 1 s Nutzlast geht beim Baseline-Reset verloren, Anzeige bleibt stehen | `TrafficPopupForm.Monitoring.cs:196-208` | [S] Reset-Zweig ruft weder `OnRatesUpdated` noch `OnTrafficUsageMeasured` |
+| N-08 | Rate wird bei Intervall ≤ 100 ms verworfen, Bytes werden trotzdem gebucht | `TrafficPopupForm.Monitoring.cs:86-91` | [S] kurzer 0-B/s-Einbruch nach schnellen Settings-Wechseln |
+| N-09 | `GetLastWin32Error()` statt Rückgabewert im GetIfEntry2-Fehlerlog | `NetworkSnapshot.cs:647-658` | [S] Diagnosezeile nennt falschen Win32-Code |
+| N-10 | Einheitenwechsel erst nach Rundung („1024 B/s" statt „1.0 KB/s"); NaN ungefiltert | `TrafficRateFormatter.cs:10-24` | [S] latent, aus heutiger Pipeline nicht erreichbar |
+| N-11 | Wochenstart aus `CurrentCulture` → Wochensumme verschiebt sich bei Regionswechsel | `TrafficUsageLog.cs:1424-1428`, `TrafficUsageFormatter.cs:66-71` | [S] CSV-„Beginn" und Summen können abweichen |
+| N-12 | `FormatAmount` nutzt `CurrentCulture` → Dezimalkomma im CSV | `TrafficUsageFormatter.cs:19-25` | [V][M] `1536` → `1,5 KB` unter de-DE |
+| N-13 | Lesefehler beim Archiv-Enumeration setzt alle Summen auf 0 | `TrafficUsageLog.cs:222-244` | [S] wirkt wie Datenverlust, nur Logzeile |
+| N-14 | Ungültige Zeilen werden nie entfernt (bleiben dauerhaft im Bestand) | `TrafficUsageLog.cs:505-511`, `:592-598` | [S] vergrößern die Datei und halten H-04 am Leben |
+| N-15 | Pfad-Enthaltensein bricht bei Installation im Laufwerkswurzelverzeichnis (`F:\` → `F:`) | `AppStorage.cs:230-246` | [S] `EnsurePortablePathAllowed` wird wirkungslos |
+| N-16 | Kalibrierungs-Timer wird nie disposed | `CalibrationForm.cs:324-326`, `:364-380` | [S] Stop nur in `OnFormClosing` |
+| N-17 | `SelectedSettings` wird ohne „Speichern" gesetzt (Bestätigung nach 30 s) | `CalibrationForm.cs:912-956` | [S] bei Nicht-Nutzer-Schließen werden Messwerte bestätigt |
+| N-18 | „Verbrauchsdaten löschen" ohne Rückfrage | `UsageSummaryForm.cs:430-443` | [S] ein Klick löscht aktive Datei, Archiv und alle `.gz` |
+| N-19 | Dialoge sind `TopMost` und teils ohne Owner modal | `DialogForms.cs:22-24`, `CalibrationForm.cs:92-95` | [S] widerspricht der Design-Entscheidung „lokale Z-Order" |
+| N-20 | Keine Barrierefreiheits-Attribute (`AccessibleName`/`Role`/`TabIndex`) in `src\` | `grep` → 0 Treffer | [S] Screenreader erhalten nur Typ + Text |
+| N-21 | Gemischte `AutoScaleMode` ohne `AutoScaleDimensions` (Font vs. Dpi) | `CalibrationForm.cs:93`, `UsageSummaryForm.cs:151` | [S][Vermutung] doppelte DPI-Skalierung bei 125/150 % |
+| N-22 | Branding-Kopfzeile mit festen Pixelmaßen (286/72/82) neben fontabhängigen Elementen | `TrafficViewContext.Branding.cs:88-114` | [S] abgeschnittene Kopfzeile bei höherer DPI |
+| N-23 | Layout/Fonts werden bei Skin- oder Anzeigemoduswechsel nicht neu berechnet | `TrafficPopupForm.Settings.cs:93-95` | [V] `ApplyDpiLayout` nur bei Skalierung/Sektion/Taskbar; Skin-`ClientSize` und `SimpleValueFontSize` bleiben alt (Modusgröße selbst ist ein No-op, `Layout.cs:160-163`) |
+| N-24 | `ScaleValue` erzwingt Minimum 1 → Nullkoordinaten verschieben sich um 1 px | `TrafficPopupForm.LayoutHelpers.cs:9-16` | [S] 1-px-Versätze bei 125/150 % |
+| N-25 | Z-Order-Reparatur bleibt dauerhaft „pending", wenn kein Vorgängerfenster existiert | `TrafficPopupForm.TaskbarZOrder.cs:59-63`, `:76-84` | [S] sinnlose Aufrufe alle 350 ms, kein Erfolgsnachweis |
+| N-26 | `manualDragMoveTimer` wird nie gestartet (15-ms-Drosselung wirkungslos) | `TrafficPopupForm.cs:92-95`, `InputDrag.cs:96-97` | [V] `grep .Start` → 0; jede `MouseMove` ruft direkt `SetWindowPos` |
+| N-27 | P/Invoke `SHAppBarMessage` als 32-Bit-Rückgabe deklariert (nativ `UINT_PTR`) | `TrafficPopupForm.Native.cs:123-124` | [S] heute folgenlos |
+| N-28 | Tote Pfade: Passiv-Overlay (`return false`), `HTTRANSPARENT`, Nicht-Vertikal-Platzierung, ungenutzte P/Invokes | `LifecycleWindowMode.cs:22-31`, `TaskbarPlacement.cs:129-132`, `Native.cs:48-106` | [S] Wartungsrisiko |
+| N-29 | Vorzeitige `return`s überspringen die Pending-Refresh-Abarbeitung | `TrafficPopupForm.Taskbar.cs:138-144` vs. `:265-284` | [S] Flags können über Zyklen „kleben" |
+| N-30 | Kein lokales `try/catch` in `WndProc` (nur globaler Handler) | `TrafficPopupForm.LifecycleMessages.cs:24-43`, `Program.cs:83-96` | [S] Exception wird geloggt, Nachricht bleibt unbearbeitet |
+| N-31 | Single-Instance-Mutex nur sitzungslokal (`Local\`) | `Program.cs:8` | [S] zwei Windows-Sitzungen schreiben in dieselben Dateien |
+| N-32 | `.gitignore` deckt `dist/Verbrauch.archiv.txt`, `dist/*.txt_`, `dist/*.build_backup` nicht ab | `.gitignore:15-16` | [S][V] aktuell keine privaten Dateien getrackt; Schutz hängt an den Mustern |
+| N-33 | „Geschützter Skin" = Default-oder-erster Skin → falsche Sperre ohne Standardskin | `PanelSkinCatalog.cs:106-125` | [S] im Auslieferungsstand (kein `Skins\`) immer wahr |
+| N-34 | `Skins\` ist leer, `dist\` enthält kein `Skins\` → Skin-Menü ohne Einträge | Verzeichnisprüfung | [V] Skin-Auswahl/Löschung im ausgelieferten Stand funktionslos |
+| N-35 | Zwei getrennte Parser für `skin.ini` (erster vs. letzter `ClientSize`) | `PanelSkinCatalog.cs:466-472` vs. `:857-866` | [S] widersprüchliche Größen bei doppeltem Schlüssel |
+| N-36 | `-TargetSkinId` ist deklariert, aber unbenutzt | `Import-Skin.ps1:6` | [S] stiller Fehlschlag der Nutzererwartung |
+| N-37 | `Import-Skin` löscht den vorhandenen Skin vor dem Kopieren | `Import-Skin.ps1:277-286` | [S] Kopierfehler ⇒ alter Skin weg |
+| N-38 | `Backup-CodeRepository`-Restore nutzt `-LiteralPath` mit Wildcard (funktioniert nie) | `Backup-CodeRepository.ps1:385-389` | [S] `ItemNotFoundException`, Restore bricht ab |
+| N-39 | Backup ohne Manifest wird ohne Warnung zurückgespielt | `Backup-UserData.ps1:155-158` | [S] unvollständiges Backup überschreibt Daten |
+| N-40 | Release löscht Vorversion vor dem Kopieren; ZIP wird nicht atomar geschrieben | `Create-PortableRelease.ps1:414-420`, `:448` | [S] Fehler hinterlässt kein vollständiges Release |
+| N-41 | Zwei Release-Skripte mit unterschiedlichen Default-Zielen (`01_Ausgabe` vs. `Ausgabe`) | `Create-PortableRelease.ps1:18-20`, `portable-release.ps1:17-19` | [S] `Ausgabe` existiert nicht, `01_Ausgabe` schon |
+| N-42 | Test dupliziert die Build-Backup-Logik statt `build.ps1` aufzurufen | `tests\Run-ToolingScriptTests.ps1:243-255` vs. `build.ps1:648-659` | [S] erkennt H-02/M-25 nicht |
+| N-43 | Kein Funktionstest für `Backup-CodeRepository.ps1`; `Bump-Version` nur Syntax | `tests\Run-ToolingScriptTests.ps1:296-306` | [S] N-38/M-18 bleiben unentdeckt |
+| N-44 | Release-Pipeline führt die Tests nicht aus | `Create-PortableRelease.ps1:382-393` | [S] Release mit roten Tests möglich |
+| N-45 | CI ist minimal (kein Cache, kein Artefakt, kein Timeout, kein `permissions`) | `.github\workflows\ci.yml:1-16` | [V] Tests laufen und Exit-Code wird propagiert; Framework-Bindung nur implizit |
+| N-46 | Smoke-Test baut `NetworkSnapshot.ResolveAdapterKey` als Double nach | `tests\TrafficView.SmokeTests.cs:12-28` | [S] Änderungen an der Produktionsfunktion sind ungetestet |
+| N-47 | 33 Sprachschlüssel in 4 Sprachen werden nirgends verwendet | `TrafficView.languages.ini` | [S] Pflegeaufwand ohne Wirkung |
+| N-48 | INI-Parser: Section-Zeile mit Kommentar verwirft den Abschnitt; doppelte Schlüssel gewinnen still; Wert wird nicht getrimmt | `UiLanguage.cs:206-231` | [V][M] `[en] ; Kommentar` → alle Sprachen zeigen den EN-Text im DE-Abschnitt; `Key = Wert` → führendes Leerzeichen bleibt |
+| N-49 | Deutscher Wert eines Schlüssels ist englisch (`Monitoring.AdapterAutomatic=Automatic`) | `TrafficView.languages.ini:31` | [S] deutsche UI zeigt „Automatic" |
+| N-50 | Deutscher Erklärtext ist nur das Titelwort (`Transparency.Info=Transparenz`) | `TrafficView.languages.ini:123` vs. `:250` | [S] Nullinformation im Dialog |
+| N-51 | Toter Code mit Produktiv-Semantik (u. a. `ExportCsv`, `GetSummary`, `MatchesPeriod`) | `TrafficUsageLog.cs:268-358`, `:420-426` | [S] zwei divergierende CSV-Pfade, irreführende Testabdeckung |
+| N-52 | `InflateRectangle` klemmt die Größe, nicht den Ursprung | `TrafficPopupForm.RenderingHelpers.cs:156-163` | [S] versetzter Innenring bei sehr kleinen Größen |
+| N-53 | Arrow-Bob-Animation an der Wanduhr (`TimeOfDay`) statt an der Animationszeit | `TrafficPopupForm.Arrows.cs:18` | [S] Phasensprung um Mitternacht/nach Pause |
+| N-54 | NaN in der Füllrate wird nicht abgefangen (`Math.Max/Min` mit NaN) | `TrafficPopupForm.RingSegments.cs:68-71` | [S] still leere Ringe, kein Absturz |
+| N-55 | `ClientSize` wird gesetzt, während noch das alte `MaximumSize` gilt | `TrafficPopupForm.Layout.cs:42-45` | [S][Vermutung] Klemmen bei größeren Skin-Größen |
+| N-56 | `OnPaintBackground` rendert die komplette Oberfläche in einen bei `WS_EX_LAYERED` verworfenen Fenster-DC | `TrafficPopupForm.Rendering.cs:10-13`, `LifecycleWindowMode.cs:12` | [V] kein `Control.Invalidate`/`Control.Refresh` im Projekt (einziger Treffer: `Process.Refresh()` in `RuntimeDiagnostics.cs:30`); Last nur bei `WM_PAINT` |
+| N-57 | Asset-Cache versucht ein fehlgeschlagenes Laden nie erneut | `TrafficPopupForm.AssetsPanelBackground.cs:30-35` | [S] nachträglich erzeugte Panels werden bis Neustart ignoriert |
+| N-58 | Statischer Bitmap-Cache wird beim Pfadwechsel disposed, während Aufrufer zeichnen kann | `TrafficPopupForm.Assets.cs:98-107` | [S][Vermutung] nur bei zwei Popup-Instanzen |
+| N-59 | Per-Frame-Allokationen: Font-Fitting-Schleife (bis ~32 Fonts/Frame), 70-100 Ringsegmente mit 3-5 Pens, 6-8 Skin-Lookups, HBITMAP pro Präsentation, 7× `DrawString` je Label | `TextPanelFormatting.cs:137-142`, `RingSegmentDrawing.cs:87-94`, `Appearance.cs:8-12`, `SurfacePresentation.cs:94-105`, `TextPanelTextRendering.cs:61-67` | [S] hohe Allokationsrate, kein Leak; Pens/Pfade korrekt disposed |
+| N-60 | Panelhintergrund wird per `GetPixel`/`SetPixel` eingefärbt | `TrafficPopupForm.RenderingHelpers.cs:194-205` | [S] ~10 ms bei 100 %, ~40-90 ms bei 200 % blockierend |
+| N-61 | `Save`/`Restore` und Font-Dispose in zwei Zeichenroutinen ohne `try/finally` | `TrafficPopupForm.Arrows.cs:114-121`, `TextPanelTextRendering.cs:19,75` | [S] bei GDI+-Exception bleiben Zustand/Handle offen |
+| N-62 | `AnimationTimer`-Intervall beeinflusst die Ring-Einschwinggeschwindigkeit (doppelte Glättung pro Sekunde) | `MonitoringRates.cs:58-61`, `MonitoringAnimations.cs:83` | [S] sichtbares Mikro-Zucken |
+| N-63 | `elapsedSeconds` der Rotationen ist unbegrenzt (Sprung nach Hide/Sleep) | `MonitoringAnimations.cs:78-81`, `:103-112` | [S] erster Frame nach Einblenden springt |
+| N-64 | Zwei `EscapeCsvValue`-Varianten (siehe M-26) | `TrafficUsageFormatter.cs:55-64` | [V] Duplikat mit unterschiedlicher Sicherheit |
+
+---
+
+## 4. Trennung der Befundarten
+
+### 4.1 Bestätigte Fehler (Code tut nicht, was er soll)
+H-01, H-02, H-03, H-04, H-05, M-01, M-02, M-03, M-06, M-07, M-08, M-18, M-24, N-05 (behoben), N-06, N-09, N-10, N-23, N-24, N-33, N-35, N-36, N-38, N-48, N-49, N-50.
+
+### 4.2 Risiken (Verhalten korrekt, aber unter Bedingungen schädlich)
+M-04, M-05, M-09, M-10, M-11, M-12, M-13, M-14, M-15, M-16, M-17, M-19, M-20, M-21, M-22, M-23, M-25, N-01, N-02, N-07, N-08, N-11, N-13, N-14, N-15, N-16, N-17, N-18, N-19, N-20, N-21, N-25, N-27, N-29, N-30, N-31, N-32, N-34, N-37, N-39, N-40, N-52, N-53, N-54, N-55, N-57, N-58, N-61, N-63.
+
+### 4.3 Verbesserungspotenzial (kein Fehler, Aufwand/Nutzen)
+M-26, N-03, N-04, N-12, N-22, N-26, N-28, N-41, N-42, N-43, N-44, N-45, N-46, N-47, N-51, N-56, N-59, N-60, N-62, N-64.
+
+### 4.4 Ausdrücklich widerlegte oder überholte Annahmen
+| Annahme | Ergebnis | Beleg |
+|---|---|---|
+| „6 Fonts pro Dialog sind ein GDI-Handle-Leak bis zur 10 000er-Grenze" (Altbefund 11, Subagent S19) | **widerlegt**: `System.Drawing.Font` hat einen eigenen Finalizer; GDI-Zähler blieb bei 1 200 erzeugten und 600 gezeichneten Fonts konstant bei 3 | **[M]** |
+| „Adapter-Schlüssel im Verbrauchslog ist der Anzeigename" (Altbefund 5, erste Hälfte) | **überholt**: der Log schreibt die stabile `NetworkInterface.Id` (`{D4F3643D-…}`) | **[M]** `Verbrauch.txt`-Zeile aus dem Test |
+| „AnimationTimer läuft bei verstecktem Popup weiter" (Altbefund 13) | **behoben** | **[V]** `MonitoringAnimations.cs:187-202` |
+| „`Manual.txt` ist durch Mojibake zerstört" (eigener Verdacht beim Lesen) | **widerlegt**: 1 428 kyrillische Zeichen intakt, nur Konsolenausgabe | **[V]** Zeichenzählung |
+| „Zählerüberlauf / Division durch 0 in der Ratenberechnung" | **nicht vorhanden**: `elapsedSeconds > 0.1`, `totalWeight > 0`, `peak <= 0`-Guards, `ConvertUnsignedCounter` klemmt, `SafeAdd` sättigt | **[V][M]** 3 × `long.MaxValue` → Summe bleibt `long.MaxValue` |
+| „Verbrauchs-Rotation/Kompression ist defekt" | **widerlegt**: 2020-Datensatz wird archiviert, als `Verbrauch.archiv.2020-01.txt.gz` komprimiert, aktive Datei geleert | **[M]** |
+
+---
+
+## 5. Erneute Prüfung der 14 dokumentierten Altbefunde
+
+Quelle: `memory\HANDOVER_20260906_hardening.md:22-40`.
+
+| # | Altbefund | Status 2026-11-25 | Beleg |
+|---|---|---|---|
+| 1 | Modal-Dialog alle ~2 s im Timer-Pfad | **offen** | `TaskbarWindowState.cs:111-145`, Cooldown 1800 ms (`Constants.cs:55`); zusätzlich hart deutsch (M-14) |
+| 2 | Voll-Refresh pro Taskbar-Tick | **überwiegend behoben** | No-Op-Short-Circuit `Taskbar.cs:233-247`; Z-Order-Reparatur ebenfalls kurzgeschlossen (`TaskbarZOrder.cs:51-57`). Rest: unbedingtes `RefreshVisualSurface()` (`TaskbarWindowState.cs:69`), wenn der Desktop-Shell nicht im Vordergrund ist |
+| 3 | Hysterese-Lücke beim Auto-Adapterwechsel | **offen** | `NetworkSnapshot.cs:451-487` (M-08) |
+| 4 | Quellenwechsel GetIfEntry2 ↔ IPv4-Fallback | **offen** | `NetworkSnapshot.cs:591-607` (M-06) |
+| 5 | Adapter-Schlüssel = Anzeigename statt `Id` | **teilweise behoben** | Verbrauchslog nutzt jetzt `Id` (**[M]**); Baseline-Policy weiterhin `DisplayName` (`Monitoring.cs:243-246`, M-07) |
+| 6 | Flush-Duplikat bei Teil-Erfolg | **offen** | `TrafficUsageLog.cs:139-146` (Re-Insert des gesamten Batches) |
+| 7 | `lastMaintenanceUtc` ohne Lock | **offen** | `TrafficUsageLog.cs:477-490`; heute nur UI-Thread (Risiko latent) |
+| 8 | UI-Blockade/Retry + unbegrenzter Puffer | **offen, verschärft belegt** | **[M]** 543 ms Blockade, Puffer ohne Cap (H-03) |
+| 9 | `PopupLocationX/Y` ohne Clamp beim Laden | **offen** | **[M]** 999999 wird übernommen (N-02) |
+| 10 | CSV-Export nicht atomar | **offen** | `TrafficViewContext.Usage.cs:86-93` (M-09) |
+| 11 | Fonts nie disposed | **im Code offen, Auswirkung widerlegt** | **[M]** Finalizer vorhanden, kein GDI-Wachstum (N-03) |
+| 12 | Trim-Logo-Clone nie disposed | **offen** | `TrafficViewContext.Branding.cs:347` (N-04) |
+| 13 | AnimationTimer stoppt bei `!Visible` nicht | **behoben** | `MonitoringAnimations.cs:187-202` |
+| 14 | `DrawMeterCenterDepth`: `imageState` im `catch` nicht restauriert | **im Code offen, Wirkung neutralisiert** | äußeres `finally` `VisualEffects.cs:150-153` (N-06) |
+
+**Bilanz:** 2 behoben (#13, #2 überwiegend), 1 teilweise (#5), 11 offen — davon 2 mit widerlegter bzw. neutralisierter Auswirkung (#11, #14).
+
+---
+
+## 6. Testlauf (vorgegebener Ablauf)
+
+```powershell
+cd F:\001_Coding_Projekte\TrafficView_Moi\TrafficView
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Run-AllTests.ps1
+```
+
+| Schritt | Ergebnis | Dauer |
+|---|---|---|
+| Build (`build.ps1`, csc.exe) | `Fertig: …\dist\TrafficView.exe` | — |
+| Smoke tests (21 Methoden) | `Smoke tests passed.` | — |
+| Tooling script tests | `Tooling script tests passed.` (Backup/Restore, SHA-256-Release, Build-Backup) | — |
+| Release script tests | `Release script tests passed.` (Assets, Portable-ZIP, Legacy-Pfad) | — |
+| **Gesamt** | **`All tests passed.`** | **15 s** |
+| **Exit-Code** | **0** | — |
+
+Nebenbefund des Laufs: die Meldungen `[Wiederherstellung] … aus .build_backup` und `[Warnung] Backup und Original existieren` belegen, dass der Build-Backup-Pfad (H-02) in der Praxis greift.
+
+Arbeitsbaum nach dem Testlauf: **sauber** (`git status --porcelain` leer) — Build-Artefakte sind über `.gitignore` abgedeckt.
+
+---
+
+## 7. Isolierte Grenz- und Fehlerfalltests
+
+Umgebung: `C:\Users\lolo\AppData\Local\Temp\tv_audit_20261125` (Kopie von `dist\TrafficView.exe`, `TrafficView.portable`, `TrafficView.languages.ini`; Harness per `csc.exe` gegen die interne Assembly, ausschließlich lesend auf Produktionscode). Produktive Nutzerdaten wurden nicht berührt.
+
+| Test | Vorgehen | Ergebnis |
+|---|---|---|
+| **T1 GDI/Font** | 1 200 `Font`-Objekte erzeugen, 600 davon zeichnen, GC erzwingen | GDI-Handles 0 → 3 → 3; `Font` deklariert eigenen Finalizer ⇒ **kein Leak** |
+| **T2 Settings-Grenzwerte** | INI mit `PopupLocationX=999999`, `Y=-999999`, `PopupScalePercent=9999`, `TransparencyPercent=9999`, unbekannte Sprache/Skin/Modus | X/Y **unverändert übernommen**, Skalierung 150, Transparenz 100, Sprache `de`, Skin `08`, Modus `Standard` (nur X/Y ohne Clamp) |
+| **T3 Settings-Roundtrip** | `Transparency=0`, X=900000 erzeugen, `Save()`, `Load()` | gespeichert `TransparencyPercent=10`, `X=32000`; zweiter Zyklus idempotent; Datei **ohne BOM** |
+| **T4 Verbrauchslog** | 1 Satz schreiben, Summen lesen, Müllzeilen/5-Feld-Zeile/Leerzeile anhängen | Roundtrip exakt (1234/567); defekte Zeilen werden ignoriert, Summen bleiben korrekt |
+| **T5 Rotation** | 2020-Datensatz, frische Instanz, `GetSummaries` | `Verbrauch.txt` geleert, `Verbrauch.archiv.2020-01.txt.gz` erzeugt (86 B) |
+| **T6 Überlauf** | drei Sätze mit `long.MaxValue` | Tagessumme bleibt `long.MaxValue` (Sättigung, kein Wrap) |
+| **T7 gesperrte Datei** | `Verbrauch.txt` mit `FileShare.None` sperren, `FlushPending()` | **False, 543 ms Blockade**, Pending unverändert; zweiter Lauf 526 ms bei 2 000 Sätzen |
+| **T8 CSV-Escaping** | `;`, `"`, CRLF, `=cmd|…`, `+1+1`, `@SUM`, Komma, führendes Leerzeichen | Quoting korrekt; **Formelpräfixe bleiben unverändert** (M-26) |
+| **T9 Sprachdatei** | 4 Varianten der INI, `Initialize("de")` | normal: DE/EN/RU korrekt; `[en] ; Kommentar` → **alle Sprachen zeigen EN-Text**; doppelter Schlüssel → letzter gewinnt; `Key = Wert` → führendes Leerzeichen bleibt |
+
+Alle Harness-Quellen und -Programme liegen ausschließlich im Temp-Verzeichnis; der Produktcode ist unverändert.
+
+---
+
+## 8. Nicht geprüfte bzw. nicht prüfbare Bereiche
+
+| Bereich | Grund |
+|---|---|
+| Visuelle Abnahme (DPI 125/150/200 %, Skinwechsel, Mehrmonitor, Autohide) | erfordert interaktive Sitzung; GUI-Start war nicht Teil des Auftrags (nur Audit/Test) |
+| Langzeitstabilität über Stunden (RAM/GDI/CPU-Verlauf) | kein Langzeitmessplatz; nur strukturelle Lastanalyse und Einzelmessungen |
+| Verhalten auf Netzlaufwerk/OneDrive/vollem Datenträger | nur gesperrte Datei simuliert (T7); Quota/Cloud-Placeholder nicht erzeugbar |
+| GitHub-Actions-Lauf | kein Runner lokal; CI-Datei statisch geprüft |
+| `ComfyUI`-/Skin-Generierungspfad (`Tooling\Graphics\ComfyUI`) | nicht Teil des Repos, nicht im Auftragsfokus |
+| Reparse-Point-Verhalten von `Directory.Delete(…, true)` | [Vermutung], nicht durch Laufzeittest belegt (Read-only-Audit) |
+| Windows-Versionen außer Windows 10/11, 32-Bit-Betrieb | nicht verfügbar |
+
+---
+
+## 9. Priorisierte Maßnahmenliste
+
+### Sofort (vor der nächsten Veröffentlichung)
+1. **H-02** Build-Backup in `try/finally`, kein Überschreiben vorhandener Backups. *(Datenverlust)*
+2. **H-05** Exit-Codes von `build.ps1` und Asset-Build in `Create-PortableRelease.ps1` prüfen. *(falsches Release)*
+3. **H-01** MouseUp-Reihenfolge korrigieren; `TryToggleTaskbarSectionModeFromLeftDrag` wieder erreichbar machen. *(dokumentierte Funktion defekt)*
+4. **H-03** Verbrauchs-Flush aus dem UI-Thread, Backoff, Pufferobergrenze. *(App unbedienbar bei Schreibfehler)*
+
+### Kurzfristig (nächste Wartungsrunde)
+5. **H-04** Aggregation/Rotation nach Größe; Maintenance nicht im 15-s-Takt. *(Dauerlast)*
+6. **M-01/M-02** Transparenz: 0 % zulassen, Vorschau ohne Persistenz. *(falscher Wert, Cancel wirkungslos)*
+7. **M-03/M-19** `Save()` mit Rückgabewert; sichtbare Warnung bei Schreibfehler. *(stiller Datenverlust)*
+8. **M-09/M-20** Atomarer Export + Kollisionsschutz für Verbrauch, Diagnose und CSV.
+9. **M-06/M-07/M-08** Adapter-Identität auf `Id`/LUID, Quellenwechsel als Reset, Hysterese für den Wegfall-Fall.
+10. **M-10/M-05/M-14/N-49/N-50** i18n-Lücken schließen, Skin-/Taskbar-Texte lokalisieren.
+11. **M-11/M-12** Taskleisten-Abtastung: `LockBits`, richtiger Monitor, Scanrate.
+12. **M-13** Capture-Verlust behandeln (`MouseCaptureChanged`).
+
+### Mittelfristig
+13. **M-16/M-17** Skin-`Id`-Validierung, PNG-Header vor dem Dekodieren, Pfadprüfung immer aktiv.
+14. **M-21/M-22/M-23/M-24** Release-/Restore-Härtung, ZIP-Inhalt prüfen, Löschfehler propagieren.
+15. **M-25** Encoding im Build auf UTF-8 ohne BOM vereinheitlichen.
+16. **M-18** `Bump-Version` um `Manual.txt` und Inline-Beispiele erweitern.
+17. **M-26/N-64** Eine CSV-Implementierung mit Formel-Schutz.
+18. **N-23** Layout bei Skin-/Moduswechsel neu berechnen (`NeedsCurrentDpiLayout` auch im Desktop-Pfad).
+19. **N-20** `AccessibleName`/`AccessibleRole` für Dialoge und TrackBar.
+20. **N-34** Entscheiden, ob `Skins\` mitgeliefert wird (sonst Skin-Menü ausblenden).
+
+### Aufräumen (geringes Risiko, hoher Nutzen für Wartbarkeit)
+21. Tote Pfade entfernen (N-26, N-28, N-51, N-52) oder mit Kommentar als bewusst markieren.
+22. Tests ergänzen: Drag-Zustandslogik, Settings-Clamp, Flush-Fehlerpfad, `UiLanguage`-Parser, `Bump-Version` (N-42…N-46).
+23. Per-Frame-Allokationen (N-59, N-60, N-56) nur bei gemessener Notwendigkeit angehen.
+
+---
+
+## 10. Gesamtbewertung
+
+**6 von 10.**
+
+Begründung:
+
+- **Stark:** Die Kernfunktion ist robust gebaut. Zählerüberläufe, Division durch null, NaN, negative Deltas, Sättigung und defekte Log-Zeilen sind nachweislich abgesichert (Code **und** Messung). Schreiben von Einstellungen und Archiven ist atomar, mit Backup-Pfad und BOM-Erkennung. GDI-/Handle-Paarung, Timer-Dispose-Matrix, Thread-Affinität und Interop-Strukturen sind korrekt; der Verdacht auf ein Font-Leak hat sich widerlegt. Es gibt keine Telemetrie, keine Netzwerkkommunikation, keine Klartextgeheimnisse, `asInvoker`. Der Testablauf ist grün und die 21 Smoke-Tests enthalten echte Assertions.
+- **Schwächen, die die Note drücken:** Zwei Randpfade können **Nutzerdaten zerstören** (fehlgeschlagener Build, Restore ohne Sicherung) und ein Release kann **stillschweigend alten Code** ausliefern. Bei Schreibfehlern wird die App praktisch unbedienbar (gemessen 543 ms Blockade pro Sekunde). Ab 2 MB Verbrauchsdatei läuft alle 15 s ein vollständiger Datei-Parse auf dem UI-Thread — bei 1 Hz-Aufzeichnung ist das der Normalfall, nicht die Ausnahme. Eine dokumentierte Bedienfunktion (Ziehen auf der Taskleiste) ist tot. Sicherheitsrelevante Kleinigkeiten (Skin-`Id`-Traversal, Zip-/Restore-Härtung, CSV-Injection) sind vorhanden, aber mit Vorbedingungen.
+- **Warum nicht schlechter:** Kein Kritisch-Befund, kein Datenverlust im Normalbetrieb, keine Sicherheitslücke mit Codeausführung, keine Absturzserie. Die Architektur ist ungewöhnlich fein zerteilt, aber konsistent und gut lesbar.
+- **Warum nicht besser:** Solange H-02, H-03, H-04 und H-05 offen sind, ist der Betrieb unter Fehlerbedingungen nicht vertrauenswürdig, und die Release-Kette hat eine Lücke, die genau dann greift, wenn etwas schiefgeht.
+
+---
+
+## 11. Umfang des Audit-Commits
+
+Dieser Bericht ist die **einzige** Änderung. Kein Produktcode, keine UI, keine Version, kein Push/Tag/Release.
+
+| Datei | Art | Zeilenbereich |
+|---|---|---|
+| `docs\VOLLAUDIT_20261125.md` | neu | 1 – Ende (gesamte Datei) |
+
+Branch: `main` · Ausgangscommit: `e25673fce75dabaf57a1e18f33deae0a3d7cb6ee` · genau **ein** lokaler Commit, ausschließlich mit dieser Datei; der Commit-SHA steht im Abschlussbericht der Sitzung.
