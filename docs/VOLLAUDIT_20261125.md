@@ -737,7 +737,7 @@ Ein Lauf zeigte einen Ausreißer von 62,9 ms; die getrennte Messung zeigt, dass 
 
 - Die Maintenance liest bei Dateien > 2 MB weiterhin alle 15 s die komplette Datei (H-04) — jetzt im Hintergrund, nicht mehr auf dem UI-Thread.
 - Die Adapter-Schlüssel-Ermittlung in `QueueUsage` enumeriert bei `__AUTO__` die Netzwerkadapter; sie ist Bestandteil der Messlogik und wurde nicht verändert.
-- Die Rettungsdatei wird beim nächsten Start nicht automatisch importiert; sie erhält die Zeilen unverändert und ist als `Verbrauch*.txt` von Release-Paketen ausgeschlossen.
+- Die Rettungsdatei wird beim nächsten Start automatisch übernommen (seit TV-FIX-003A, siehe §15); unlesbare Zeilen bleiben erhalten, und die Datei ist als `Verbrauch*.txt` von Release-Paketen ausgeschlossen.
 
 ### 14.7 Geänderte Dateien
 
@@ -749,3 +749,58 @@ Ein Lauf zeigte einen Ausreißer von 62,9 ms; die getrennte Messung zeigt, dass 
 | `src\TrafficViewContext.cs` | Programmende über `Shutdown(5 s)`, Feld entfernt |
 | `tests\TrafficView.SmokeTests.cs` | sechs neue Nebenläufigkeits-/Blockadetests |
 | `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, Statusvermerke zu H-03/H-04 und Altbefund 7/8 |
+
+---
+
+## 15. Nachtrag TV-FIX-003A (2026-11-25): Rettungsdaten und Integrität
+
+### 15.1 Ausgangslage
+
+TV-FIX-003 rettete nicht speicherbare Zeilen beim Beenden nach `Verbrauch.notgespeichert.txt`, übernahm sie aber nicht automatisch. Zusätzlich fehlte ein Test für den CSV-Export während eines laufenden Hintergrund-Flushs.
+
+### 15.2 Automatische Übernahme beim Start
+
+`TrafficViewContext` fordert die Übernahme unmittelbar nach dem Erzeugen des Verbrauchslogs an (`RequestRescueImport`); die Arbeit läuft im vorhandenen Hintergrundauftrag, der UI-Thread bleibt frei.
+
+Ablauf der Übernahme (unter demselben Vorgangs-Lock wie Flush, Statistik, Export und Löschen):
+
+1. Rettungsdatei lesen, Zeilen in gültig und ungültig trennen.
+2. **Vorkommen zählen** (nicht Mengen vergleichen): identische Zeilen sind echte Datensätze und werden einzeln übernommen.
+3. Bereits vorhandene Vorkommen in `Verbrauch.txt` werden von der erwarteten Anzahl abgezogen; nur der Rest wird atomar angehängt.
+4. Nachweis: Nach dem Anhängen wird die Zieldatei erneut gelesen; erst wenn jedes Vorkommen nachgewiesen ist, wird die Rettungsdatei gelöscht.
+5. Ungültige Zeilen bleiben in der Rettungsdatei erhalten (kein stilles Verwerfen).
+6. Fehlschläge (gesperrte/fehlende Zieldatei, Lesefehler) lassen die Rettungsdatei unverändert und werden mit 2 s, 4 s, 8 s … maximal 60 s erneut versucht.
+
+Damit sind Abstürze zwischen Anhängen und Löschen unkritisch: Der nächste Lauf erkennt die bereits geschriebenen Vorkommen und hängt nur die fehlenden an.
+
+### 15.3 Bestätigter und korrigierter Fehler: identische Zeilen
+
+Die erste Umsetzung verglich Zeilen als Menge (`HashSet`). Vier Datensätze mit identischem Zeitstempel, Adapter und Bytewerten (auf Windows leicht möglich, weil `DateTime.UtcNow` in ~15-ms-Schritten läuft) kollabierten dadurch zu **einem** Eintrag — drei Viertel der geretteten Daten wären verloren gegangen.
+
+Beleg: Rettungsdatei mit vier identischen Zeilen (je 40/20 Bytes) → nach der Übernahme stand **1** Zeile mit 40/20 in der Verbrauchsdatei statt **4** mit 160/80. Nach der Umstellung auf Vorkommens-Zählung: 4 Zeilen, 160/80. Der Fall ist als Regressionstest abgesichert (`TestTrafficUsageRescueFileIsImportedOnStartup` prüft drei identische Zeilen).
+
+### 15.4 Shutdown-Härtung
+
+- Überschreitet der Hintergrundauftrag die Frist (`Join` schlägt fehl), wird **kein Erfolg** mehr gemeldet und **nicht parallel** gerettet — beides könnte Zeilen doppelt schreiben. `Shutdown` gibt `false` zurück und protokolliert den Abbruch.
+- Ist die Rettungsdatei nicht beschreibbar, bleibt `Shutdown` bei `false`; die Zeilen bleiben im Puffer und werden beim nächsten Versuch gespeichert. Ein Erfolg wird nur gemeldet, wenn die Daten nachweislich geschrieben wurden.
+
+### 15.5 Nachweis (isolierte Läufe)
+
+| Fall | Ergebnis |
+|---|---|
+| Neustart mit 5 geretteten Sätzen | Übernahme nach 55 ms, 5 Zeilen, 500/250 Bytes, Rettungsdatei entfernt |
+| Abbruch nach dem Anhängen (Zeilen bereits in Datei, Rettungsdatei vorhanden) | Datei bleibt bei 3 Zeilen, 30/15 Bytes, keine Doppelbuchung |
+| Gesperrte Zieldatei | Rettungsdatei bleibt; nach Freigabe genau einmal übernommen (2 Zeilen, 14/6) |
+| Shutdown, Verbrauchs- **und** Rettungsdatei gesperrt | `false`, 1 060 ms, 4 Sätze bleiben pending; nach Freigabe `true`, 4 Zeilen |
+| Shutdown, nur Verbrauchsdatei gesperrt | `true` über Rettungsdatei, 532 ms, 4 Zeilen gerettet |
+| Übernahme dieser Rettungsdatei im nächsten Lauf | 4 Zeilen, 160/80 Bytes |
+| CSV-Export während Hintergrund-Flush | 500 Datensätze, exakt 5 000/2 500 Bytes, keine Dubletten |
+
+### 15.6 Geänderte Dateien
+
+| Datei | Änderung |
+|---|---|
+| `src\TrafficUsageLog.cs` | `RequestRescueImport`, Übernahme mit Vorkommens-Zählung und Nachweis, Retry-Backoff, Shutdown-Härtung |
+| `src\TrafficViewContext.cs` | Übernahme beim Start anfordern |
+| `tests\TrafficView.SmokeTests.cs` | sieben neue Tests (Neustart, Idempotenz, Sperre, ungültige Zeilen, Rettung nicht schreibbar, Worker-Timeout, Export während Flush) |
+| `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, Korrektur des §14.6-Hinweises |

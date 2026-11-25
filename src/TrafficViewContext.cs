@@ -63,6 +63,7 @@ namespace TrafficView
             this.settings = MonitorSettings.Load();
             this.PersistCurrentSettings(false);
             this.trafficUsageLog = new TrafficUsageLog();
+            this.trafficUsageLog.RequestRescueImport();
             UiLanguage.Initialize(this.settings.LanguageCode);
             this.popupForm = new TrafficPopupForm(this.settings);
             this.popupForm.RatesUpdated += this.PopupForm_RatesUpdated;

@@ -66,6 +66,8 @@ namespace TrafficView
         private const int FlushWorkerPollIntervalMs = 1000;
         private const int FlushRetryBaseDelayMs = 5000;
         private const int FlushRetryMaxDelayMs = 60000;
+        private const int RescueImportInitialRetryDelayMs = 2000;
+        private const int RescueImportMaxRetryDelayMs = 60000;
         private readonly object syncRoot = new object();
         private readonly object operationGate = new object();
         private readonly object workerSync = new object();
@@ -75,6 +77,9 @@ namespace TrafficView
         private DateTime lastSuccessfulFlushUtc = DateTime.MinValue;
         private DateTime nextFlushAttemptUtc = DateTime.MinValue;
         private int consecutiveFlushFailures;
+        private bool rescueImportPending;
+        private int rescueImportAttempts;
+        private DateTime nextRescueImportAttemptUtc = DateTime.MinValue;
         private Thread flushWorker;
         private bool shutdownRequested;
 
@@ -143,6 +148,27 @@ namespace TrafficView
         }
 
         /// <summary>
+        /// Fordert die Uebernahme einer Rettungsdatei aus einem frueheren Lauf an.
+        /// Die Arbeit laeuft im Hintergrund; der Aufruf blockiert nicht.
+        /// </summary>
+        public void RequestRescueImport()
+        {
+            lock (this.workerSync)
+            {
+                if (this.shutdownRequested)
+                {
+                    return;
+                }
+
+                this.rescueImportPending = true;
+                this.nextRescueImportAttemptUtc = DateTime.MinValue;
+            }
+
+            this.EnsureFlushWorkerStarted();
+            this.flushSignal.Set();
+        }
+
+        /// <summary>
         /// Beendet den Hintergrundauftrag und speichert ausstehende Daten im Rahmen der
         /// angegebenen Frist. Gibt false zurueck, wenn Daten nicht gespeichert werden konnten.
         /// </summary>
@@ -150,6 +176,7 @@ namespace TrafficView
         {
             DateTime deadline = DateTime.UtcNow + timeout;
             Thread worker;
+            bool workerStopped = true;
 
             lock (this.workerSync)
             {
@@ -162,12 +189,28 @@ namespace TrafficView
                 this.flushSignal.Set();
 
                 TimeSpan remaining = deadline - DateTime.UtcNow;
-                if (remaining > TimeSpan.Zero && !worker.Join(remaining))
+                if (remaining < TimeSpan.Zero)
+                {
+                    remaining = TimeSpan.Zero;
+                }
+
+                workerStopped = worker.Join(remaining);
+                if (!workerStopped)
                 {
                     AppLog.WarnOnce(
                         "traffic-usage-flush-worker-stop-timeout",
                         "Der Hintergrund-Schreibvorgang fuer Verbrauchsdaten wurde nicht rechtzeitig beendet.");
                 }
+            }
+
+            if (!workerStopped)
+            {
+                // Solange der Hintergrundauftrag laeuft, darf weder erfolgreich gemeldet
+                // noch parallel gerettet werden: das koennte Zeilen doppelt schreiben.
+                AppLog.WarnOnce(
+                    "traffic-usage-shutdown-incomplete",
+                    "Verbrauchsdaten konnten beim Beenden nicht sicher gespeichert werden, weil der Hintergrund-Schreibvorgang noch aktiv ist.");
+                return false;
             }
 
             bool flushed = this.TryFlushPendingUntil(deadline);
@@ -372,7 +415,7 @@ namespace TrafficView
             {
                 try
                 {
-                    int waitMilliseconds = this.PendingRecordCount > 0
+                    int waitMilliseconds = (this.PendingRecordCount > 0 || this.IsRescueImportPending())
                         ? FlushWorkerPollIntervalMs
                         : Timeout.Infinite;
                     this.flushSignal.WaitOne(waitMilliseconds);
@@ -385,6 +428,14 @@ namespace TrafficView
                         }
 
                         return;
+                    }
+
+                    if (this.IsRescueImportDue())
+                    {
+                        lock (this.operationGate)
+                        {
+                            this.ImportRescueFileLocked();
+                        }
                     }
 
                     if (!this.IsFlushDue())
@@ -433,6 +484,245 @@ namespace TrafficView
                 }
 
                 return (DateTime.UtcNow - this.lastSuccessfulFlushUtc).TotalSeconds >= FlushIntervalSeconds;
+            }
+        }
+
+        private bool IsRescueImportPending()
+        {
+            lock (this.workerSync)
+            {
+                return this.rescueImportPending;
+            }
+        }
+
+        private bool IsRescueImportDue()
+        {
+            lock (this.workerSync)
+            {
+                return this.rescueImportPending &&
+                    (this.nextRescueImportAttemptUtc == DateTime.MinValue ||
+                    DateTime.UtcNow >= this.nextRescueImportAttemptUtc);
+            }
+        }
+
+        private void RegisterRescueImportResult(bool succeeded)
+        {
+            lock (this.workerSync)
+            {
+                if (succeeded)
+                {
+                    this.rescueImportPending = false;
+                    this.rescueImportAttempts = 0;
+                    this.nextRescueImportAttemptUtc = DateTime.MinValue;
+                    return;
+                }
+
+                this.rescueImportAttempts++;
+                int delayMilliseconds = RescueImportInitialRetryDelayMs << Math.Min(this.rescueImportAttempts - 1, 5);
+                if (delayMilliseconds > RescueImportMaxRetryDelayMs)
+                {
+                    delayMilliseconds = RescueImportMaxRetryDelayMs;
+                }
+
+                this.nextRescueImportAttemptUtc = DateTime.UtcNow.AddMilliseconds(delayMilliseconds);
+            }
+        }
+
+        /// <summary>
+        /// Uebernimmt die Rettungsdatei aus einem frueheren Lauf. Die Uebernahme ist
+        /// idempotent: bereits vorhandene Zeilen werden nicht erneut angehaengt. Die
+        /// Rettungsdatei wird erst geloescht, nachdem alle gueltigen Zeilen in der
+        /// Verbrauchsdatei nachgewiesen wurden.
+        /// </summary>
+        private bool ImportRescueFileLocked()
+        {
+            string rescuePath = GetUsageRescueFilePath();
+
+            try
+            {
+                if (!File.Exists(rescuePath))
+                {
+                    this.RegisterRescueImportResult(true);
+                    return true;
+                }
+
+                List<string> rescueLines = ReadAllTrimmedUsageLines(rescuePath);
+                List<string> validLines = new List<string>();
+                List<string> invalidLines = new List<string>();
+
+                for (int i = 0; i < rescueLines.Count; i++)
+                {
+                    TrafficUsageRecord record;
+                    if (TryParseRecord(rescueLines[i], out record))
+                    {
+                        validLines.Add(rescueLines[i]);
+                    }
+                    else
+                    {
+                        invalidLines.Add(rescueLines[i]);
+                    }
+                }
+
+                if (validLines.Count == 0 && invalidLines.Count == 0)
+                {
+                    DeleteIfExists(rescuePath);
+                    this.RegisterRescueImportResult(true);
+                    return true;
+                }
+
+                string usagePath = GetUsageFilePath();
+
+                if (validLines.Count > 0)
+                {
+                    // Vorkommen zaehlen statt Mengen vergleichen: identische Zeilen (gleicher
+                    // Zeitstempel, gleicher Adapter, gleiche Bytes) sind echte Datensaetze und
+                    // duerfen nicht zusammengefasst werden.
+                    Dictionary<string, int> remaining = CountUsageLines(validLines);
+                    RemoveFoundUsageLines(usagePath, remaining);
+
+                    List<string> missingLines = new List<string>();
+                    if (remaining.Count > 0)
+                    {
+                        for (int i = 0; i < validLines.Count; i++)
+                        {
+                            string line = validLines[i];
+                            int count;
+                            if (!remaining.TryGetValue(line, out count) || count <= 0)
+                            {
+                                continue;
+                            }
+
+                            missingLines.Add(line);
+                            if (count == 1)
+                            {
+                                remaining.Remove(line);
+                            }
+                            else
+                            {
+                                remaining[line] = count - 1;
+                            }
+                        }
+                    }
+
+                    if (missingLines.Count > 0)
+                    {
+                        EnsureUsageDirectoryExists();
+                        AtomicAppendAllLines(usagePath, missingLines);
+                    }
+
+                    Dictionary<string, int> stillMissing = CountUsageLines(validLines);
+                    RemoveFoundUsageLines(usagePath, stillMissing);
+
+                    if (stillMissing.Count > 0)
+                    {
+                        AppLog.WarnOnce(
+                            "traffic-usage-rescue-verify-failed",
+                            "Uebernommene Verbrauchsdaten konnten in der Verbrauchsdatei nicht nachgewiesen werden; die Rettungsdatei bleibt erhalten.");
+                        this.RegisterRescueImportResult(false);
+                        return false;
+                    }
+                }
+
+                if (invalidLines.Count == 0)
+                {
+                    DeleteIfExists(rescuePath);
+                }
+                else
+                {
+                    // Unlesbare Zeilen bleiben erhalten, damit nichts stillschweigend verschwindet.
+                    AtomicWriteAllLines(rescuePath, invalidLines);
+                    AppLog.WarnOnce(
+                        "traffic-usage-rescue-invalid-lines",
+                        string.Format(
+                            "{0} unlesbare Zeilen bleiben in der Rettungsdatei '{1}' erhalten.",
+                            invalidLines.Count,
+                            rescuePath));
+                }
+
+                this.RegisterRescueImportResult(true);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                this.RegisterRescueImportResult(false);
+                AppLog.WarnOnce(
+                    "traffic-usage-rescue-import-failed",
+                    string.Format(
+                        "Die Rettungsdatei '{0}' konnte nicht uebernommen werden; sie bleibt fuer einen weiteren Versuch erhalten.",
+                        rescuePath),
+                    ex);
+                return false;
+            }
+        }
+
+        private static List<string> ReadAllTrimmedUsageLines(string path)
+        {
+            List<string> lines = new List<string>();
+
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (StreamReader reader = new StreamReader(stream, new UTF8Encoding(false), true))
+            {
+                string line;
+                while ((line = reader.ReadLine()) != null)
+                {
+                    string trimmedLine = line.Trim();
+                    if (trimmedLine.Length > 0)
+                    {
+                        lines.Add(trimmedLine);
+                    }
+                }
+            }
+
+            return lines;
+        }
+
+        private static Dictionary<string, int> CountUsageLines(List<string> lines)
+        {
+            Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string line = lines[i];
+                int count;
+                counts[line] = counts.TryGetValue(line, out count) ? count + 1 : 1;
+            }
+
+            return counts;
+        }
+
+        /// <summary>
+        /// Zieht bereits vorhandene Vorkommen von der erwarteten Anzahl ab. Bleibt ein
+        /// Eintrag uebrig, fehlt mindestens ein Datensatz in der Zieldatei.
+        /// </summary>
+        private static void RemoveFoundUsageLines(string path, Dictionary<string, int> remaining)
+        {
+            if (remaining.Count == 0 || !File.Exists(path))
+            {
+                return;
+            }
+
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (StreamReader reader = new StreamReader(stream, new UTF8Encoding(false), true))
+            {
+                string line;
+                while (remaining.Count > 0 && (line = reader.ReadLine()) != null)
+                {
+                    string trimmedLine = line.Trim();
+                    int count;
+                    if (!remaining.TryGetValue(trimmedLine, out count))
+                    {
+                        continue;
+                    }
+
+                    if (count <= 1)
+                    {
+                        remaining.Remove(trimmedLine);
+                    }
+                    else
+                    {
+                        remaining[trimmedLine] = count - 1;
+                    }
+                }
             }
         }
 

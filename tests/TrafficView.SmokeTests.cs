@@ -58,6 +58,13 @@ namespace TrafficView
                 TestTrafficUsageClearAllWaitsForBackgroundFlush();
                 TestTrafficUsageShutdownFlushesPendingRecords();
                 TestTrafficUsageShutdownKeepsPendingDataWhenFileIsLocked();
+                TestTrafficUsageRescueFileIsImportedOnStartup();
+                TestTrafficUsageRescueImportIsIdempotent();
+                TestTrafficUsageRescueImportKeepsDataWhenTargetIsLocked();
+                TestTrafficUsageRescueImportPreservesInvalidLines();
+                TestTrafficUsageShutdownReportsFailureWhenRescueIsNotWritable();
+                TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded();
+                TestTrafficUsageExportDuringBackgroundFlush();
                 TestTrafficUsageLogRoundTrip();
                 TestTrafficUsageLogCsvInjectionPrevention();
                 TestTrafficUsageLogExportBlocksCompressedArchiveTarget();
@@ -850,6 +857,348 @@ namespace TrafficView
             }
 
             return log.PendingRecordCount == 0;
+        }
+
+        private static void TestTrafficUsageRescueFileIsImportedOnStartup()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-rescue-start",
+                "Rescue Start Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            // Drei identische Zeilen: echte Datensaetze mit gleichem Zeitstempel duerfen
+            // nicht zu einem Eintrag zusammengefasst werden.
+            string repeatedLine = CreateRescueLine("adapter-rescue-start", 100L, 50L, 2);
+            WriteRescueFile(
+                repeatedLine,
+                repeatedLine,
+                repeatedLine,
+                CreateRescueLine("adapter-rescue-start", 100L, 50L, 4),
+                CreateRescueLine("adapter-rescue-start", 100L, 50L, 1));
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            log.RequestRescueImport();
+
+            AssertTrue(
+                WaitForFileRemoved(TrafficUsageLog.GetUsageRescueFilePath(), 15000),
+                "The rescue file should be imported and removed by the background worker.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+            AssertEqual(500L, summaries.Daily.DownloadBytes, "Rescued download bytes should appear in the daily summary.");
+            AssertEqual(250L, summaries.Daily.UploadBytes, "Rescued upload bytes should appear in the daily summary.");
+
+            string[] storedLines = File.ReadAllLines(TrafficUsageLog.GetUsageFilePath());
+            AssertEqual(5, storedLines.Length, "Every rescued record should be stored exactly once.");
+            AssertEqual(3, storedLines.Count(line => line == repeatedLine), "Identical rescued records must be imported one by one.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the rescue import.");
+        }
+
+        private static void TestTrafficUsageRescueImportIsIdempotent()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-rescue-repeat",
+                "Rescue Repeat Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            string[] rescuedLines = new string[]
+            {
+                CreateRescueLine("adapter-rescue-repeat", 100L, 50L, 3),
+                CreateRescueLine("adapter-rescue-repeat", 100L, 50L, 2),
+                CreateRescueLine("adapter-rescue-repeat", 100L, 50L, 1)
+            };
+
+            // Simuliert einen Abbruch nach dem Anhaengen, aber vor dem Loeschen der Rettungsdatei.
+            File.WriteAllLines(TrafficUsageLog.GetUsageFilePath(), rescuedLines);
+            WriteRescueFile(rescuedLines);
+
+            TrafficUsageLog firstLog = new TrafficUsageLog();
+            firstLog.RequestRescueImport();
+            AssertTrue(
+                WaitForFileRemoved(TrafficUsageLog.GetUsageRescueFilePath(), 15000),
+                "The already imported rescue file should be removed without appending duplicates.");
+            AssertEqual(3, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "Rescued records must not be appended twice.");
+
+            // Simuliert einen weiteren Neustart ohne Rettungsdatei.
+            TrafficUsageLog secondLog = new TrafficUsageLog();
+            secondLog.RequestRescueImport();
+            Thread.Sleep(1500);
+
+            TrafficUsageSummaries summaries = secondLog.GetSummaries(settings);
+            AssertEqual(300L, summaries.Daily.DownloadBytes, "Repeated restarts must not duplicate rescued download bytes.");
+            AssertEqual(150L, summaries.Daily.UploadBytes, "Repeated restarts must not duplicate rescued upload bytes.");
+            AssertEqual(3, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "Repeated restarts must keep exactly one copy of each rescued record.");
+
+            AssertTrue(firstLog.Shutdown(TimeSpan.FromSeconds(5)), "First log should shut down cleanly.");
+            AssertTrue(secondLog.Shutdown(TimeSpan.FromSeconds(5)), "Second log should shut down cleanly.");
+        }
+
+        private static void TestTrafficUsageRescueImportKeepsDataWhenTargetIsLocked()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-rescue-locked",
+                "Rescue Locked Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            WriteRescueFile(
+                CreateRescueLine("adapter-rescue-locked", 10L, 5L, 3),
+                CreateRescueLine("adapter-rescue-locked", 10L, 5L, 2),
+                CreateRescueLine("adapter-rescue-locked", 10L, 5L, 1));
+
+            TrafficUsageLog log = new TrafficUsageLog();
+
+            using (FileStream lockStream = new FileStream(
+                TrafficUsageLog.GetUsageFilePath(),
+                FileMode.Create,
+                FileAccess.ReadWrite,
+                FileShare.None))
+            {
+                log.RequestRescueImport();
+                Thread.Sleep(3000);
+
+                AssertTrue(
+                    File.Exists(TrafficUsageLog.GetUsageRescueFilePath()),
+                    "A failed rescue import must keep the rescue file.");
+            }
+
+            AssertTrue(
+                WaitForFileRemoved(TrafficUsageLog.GetUsageRescueFilePath(), 20000),
+                "The rescue file should be imported after the usage file is writable again.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+            AssertEqual(30L, summaries.Daily.DownloadBytes, "Rescued bytes should be imported exactly once after the lock is released.");
+            AssertEqual(15L, summaries.Daily.UploadBytes, "Rescued bytes should be imported exactly once after the lock is released.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the delayed rescue import.");
+        }
+
+        private static void TestTrafficUsageRescueImportPreservesInvalidLines()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-rescue-invalid",
+                "Rescue Invalid Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            WriteRescueFile(
+                CreateRescueLine("adapter-rescue-invalid", 20L, 10L, 3),
+                "abgeschnittene-zeile-ohne-format",
+                CreateRescueLine("adapter-rescue-invalid", 20L, 10L, 2),
+                CreateRescueLine("adapter-rescue-invalid", 20L, 10L, 1));
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            log.RequestRescueImport();
+
+            bool invalidLineKept = WaitForCondition(delegate()
+            {
+                if (!File.Exists(TrafficUsageLog.GetUsageRescueFilePath()))
+                {
+                    return false;
+                }
+
+                string[] remainingLines = File.ReadAllLines(TrafficUsageLog.GetUsageRescueFilePath());
+                return remainingLines.Length == 1 && remainingLines[0] == "abgeschnittene-zeile-ohne-format";
+            }, 15000);
+
+            AssertTrue(invalidLineKept, "Unreadable rescue lines should stay in the rescue file.");
+            AssertEqual(3, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "Valid rescue lines should be imported exactly once.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+            AssertEqual(60L, summaries.Daily.DownloadBytes, "Valid rescued bytes should be counted.");
+            AssertEqual(30L, summaries.Daily.UploadBytes, "Valid rescued bytes should be counted.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after importing valid rescue lines.");
+        }
+
+        private static void TestTrafficUsageShutdownReportsFailureWhenRescueIsNotWritable()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-rescue-blocked",
+                "Rescue Blocked Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            for (int i = 0; i < 3; i++)
+            {
+                AssertTrue(log.QueueUsage(settings, 40L, 20L), "Blocked rescue test sample should be queued.");
+            }
+
+            File.WriteAllText(TrafficUsageLog.GetUsageRescueFilePath(), string.Empty);
+            bool shutdownResult;
+
+            using (FileStream usageLock = new FileStream(
+                TrafficUsageLog.GetUsageFilePath(),
+                FileMode.Create,
+                FileAccess.ReadWrite,
+                FileShare.None))
+            using (FileStream rescueLock = new FileStream(
+                TrafficUsageLog.GetUsageRescueFilePath(),
+                FileMode.Open,
+                FileAccess.ReadWrite,
+                FileShare.None))
+            {
+                shutdownResult = log.Shutdown(TimeSpan.FromSeconds(2));
+            }
+
+            AssertTrue(
+                !shutdownResult,
+                "Shutdown must not report success when neither the usage file nor the rescue file can be written.");
+            AssertEqual(3, log.PendingRecordCount, "Unstored records must stay pending when the rescue file is not writable.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed once the files are writable again.");
+            AssertEqual(0, log.PendingRecordCount, "Pending records should be stored after the retry.");
+        }
+
+        private static void TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-shutdown-timeout",
+                "Shutdown Timeout Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            for (int i = 0; i < 100; i++)
+            {
+                AssertTrue(log.QueueUsage(settings, 3L, 2L), "Timeout test sample should be queued.");
+            }
+
+            bool immediateShutdownResult;
+
+            using (FileStream lockStream = new FileStream(
+                TrafficUsageLog.GetUsageFilePath(),
+                FileMode.Create,
+                FileAccess.ReadWrite,
+                FileShare.None))
+            {
+                log.RequestFlush();
+                Thread.Sleep(200);
+
+                // Der Hintergrundauftrag haengt in der Wiederholung auf der gesperrten Datei.
+                immediateShutdownResult = log.Shutdown(TimeSpan.Zero);
+            }
+
+            AssertTrue(
+                !immediateShutdownResult,
+                "Shutdown must not report success while the background worker is still running.");
+
+            AssertTrue(
+                log.Shutdown(TimeSpan.FromSeconds(10)),
+                "A second shutdown after the lock is released should store the pending records.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+            AssertEqual(300L, summaries.Daily.DownloadBytes, "Records touched by a worker timeout must still be stored exactly once.");
+            AssertEqual(200L, summaries.Daily.UploadBytes, "Records touched by a worker timeout must still be stored exactly once.");
+            AssertEqual(100, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "No duplicate records may be written after a worker timeout.");
+        }
+
+        private static void TestTrafficUsageExportDuringBackgroundFlush()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            string exportPath = Path.Combine(BaseDirectory, "usage-export-background.csv");
+            CleanupFile(exportPath);
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-export-flush",
+                "Export Flush Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            for (int i = 0; i < 500; i++)
+            {
+                AssertTrue(log.QueueUsage(settings, 10L, 5L), "Export test sample should be queued.");
+            }
+
+            log.RequestFlush();
+            AssertTrue(log.ExportCsv(settings, "Export Flush Adapter", exportPath), "CSV export should succeed while a background flush is running.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(10)), "Shutdown should flush the export test samples.");
+
+            string[] csvLines = File.ReadAllLines(exportPath);
+            AssertEqual(501, csvLines.Length, "CSV export during a background flush must contain every record exactly once.");
+
+            long exportDownloadBytes = 0L;
+            long exportUploadBytes = 0L;
+            for (int i = 1; i < csvLines.Length; i++)
+            {
+                string[] columns = csvLines[i].Split(';');
+                exportDownloadBytes += long.Parse(columns[3], System.Globalization.CultureInfo.InvariantCulture);
+                exportUploadBytes += long.Parse(columns[4], System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            AssertEqual(5000L, exportDownloadBytes, "Exported download bytes must match the queued samples.");
+            AssertEqual(2500L, exportUploadBytes, "Exported upload bytes must match the queued samples.");
+
+            CleanupFile(exportPath);
+        }
+
+        private static void WriteRescueFile(params string[] lines)
+        {
+            File.WriteAllLines(TrafficUsageLog.GetUsageRescueFilePath(), lines);
+        }
+
+        private static string CreateRescueLine(string adapterKey, long downloadBytes, long uploadBytes, int secondsAgo)
+        {
+            return string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "{0}|{1}|{2}|{3}",
+                DateTime.UtcNow.AddSeconds(-secondsAgo).ToString("o", System.Globalization.CultureInfo.InvariantCulture),
+                adapterKey,
+                downloadBytes,
+                uploadBytes);
+        }
+
+        private static bool WaitForFileRemoved(string path, int timeoutMilliseconds)
+        {
+            return WaitForCondition(delegate() { return !File.Exists(path); }, timeoutMilliseconds);
+        }
+
+        private static bool WaitForCondition(Func<bool> condition, int timeoutMilliseconds)
+        {
+            Stopwatch elapsed = Stopwatch.StartNew();
+            while (elapsed.ElapsedMilliseconds < timeoutMilliseconds)
+            {
+                if (condition())
+                {
+                    return true;
+                }
+
+                Thread.Sleep(50);
+            }
+
+            return condition();
         }
 
         private static void TestAppLogRotatesLargeLogFile()
