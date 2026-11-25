@@ -300,6 +300,7 @@ $scriptsToParse = @(
     "Create-PortableRelease.ps1",
     "portable-release.ps1",
     "build.ps1",
+    "tests\Run-BuildUserDataTests.ps1",
     "tests\Run-AllTests.ps1",
     "tests\Run-ReleaseScriptTests.ps1",
     "tests\Run-SmokeTests.ps1"

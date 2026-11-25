@@ -113,34 +113,6 @@ $invalidSkinFolderCharacters = [System.IO.Path]::GetInvalidFileNameChars()
 
 Add-Type -AssemblyName System.Drawing
 
-function Read-ExistingTextFile {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Path
-    )
-
-    if (-not (Test-Path $Path)) {
-        return $null
-    }
-
-    return Get-Content -LiteralPath $Path
-}
-
-function Restore-TextFileIfAvailable {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Path,
-
-        [string[]]$Lines
-    )
-
-    if ($null -eq $Lines) {
-        return
-    }
-
-    Set-Content -LiteralPath $Path -Value $Lines -Encoding UTF8
-}
-
 function Get-RelativePath {
     param(
         [Parameter(Mandatory = $true)]
@@ -645,58 +617,35 @@ $buildBackupTargets = @(
     $usageArchiveBackupOutputFile
 )
 
+# Nutzerdaten im Ausgabeordner (Einstellungen, Verbrauchsdaten, komprimierte
+# Archive) werden vom Build weder verschoben noch geloescht noch neu
+# geschrieben. Hier werden ausschliesslich verwaiste Sicherungen aus frueheren
+# Builds zurueckgeholt; vorhandene Dateien und jede Sicherung bleiben
+# unveraendert, insbesondere wird keine Sicherung ueberschrieben oder entfernt.
 foreach ($target in $buildBackupTargets) {
     $backupPath = $target + ".build_backup"
-    if (Test-Path $backupPath) {
-        if (Test-Path $target) {
-            Write-Host "[Warnung] Backup und Original existieren: $target"
-        }
-        else {
-            Write-Host "[Wiederherstellung] $target aus .build_backup"
-            Copy-Item -LiteralPath $backupPath -Destination $target -Force
-        }
+
+    if (-not (Test-Path -LiteralPath $backupPath)) {
+        continue
     }
+
+    if (Test-Path -LiteralPath $target) {
+        Write-Host "[Hinweis] Sicherung und Original existieren, beide bleiben unveraendert: $target"
+        continue
+    }
+
+    $backupLength = (Get-Item -LiteralPath $backupPath).Length
+    if ($backupLength -le 0) {
+        Write-Warning "[Sicherung] Leere Sicherung wird nicht wiederhergestellt: $backupPath"
+        continue
+    }
+
+    Copy-Item -LiteralPath $backupPath -Destination $target
+    Write-Host "[Wiederherstellung] $target aus .build_backup (Sicherung bleibt erhalten)"
 }
 
 New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
 New-Item -ItemType Directory -Force -Path $buildStagingDirectory | Out-Null
-
-$preservedSettingsLines = Read-ExistingTextFile -Path $settingsOutputFile
-$preservedSettingsBackupLines = Read-ExistingTextFile -Path $settingsBackupOutputFile
-$preservedUsageLines = Read-ExistingTextFile -Path $usageOutputFile
-$preservedUsageBackupLines = Read-ExistingTextFile -Path $usageBackupOutputFile
-$preservedUsageArchiveLines = Read-ExistingTextFile -Path $usageArchiveOutputFile
-$preservedUsageArchiveBackupLines = Read-ExistingTextFile -Path $usageArchiveBackupOutputFile
-
-if (Test-Path $settingsOutputFile) {
-    Copy-Item -LiteralPath $settingsOutputFile -Destination ($settingsOutputFile + ".build_backup") -Force
-    Remove-Item -LiteralPath $settingsOutputFile -Force
-}
-
-if (Test-Path $settingsBackupOutputFile) {
-    Copy-Item -LiteralPath $settingsBackupOutputFile -Destination ($settingsBackupOutputFile + ".build_backup") -Force
-    Remove-Item -LiteralPath $settingsBackupOutputFile -Force
-}
-
-if (Test-Path $usageOutputFile) {
-    Copy-Item -LiteralPath $usageOutputFile -Destination ($usageOutputFile + ".build_backup") -Force
-    Remove-Item -LiteralPath $usageOutputFile -Force
-}
-
-if (Test-Path $usageBackupOutputFile) {
-    Copy-Item -LiteralPath $usageBackupOutputFile -Destination ($usageBackupOutputFile + ".build_backup") -Force
-    Remove-Item -LiteralPath $usageBackupOutputFile -Force
-}
-
-if (Test-Path $usageArchiveOutputFile) {
-    Copy-Item -LiteralPath $usageArchiveOutputFile -Destination ($usageArchiveOutputFile + ".build_backup") -Force
-    Remove-Item -LiteralPath $usageArchiveOutputFile -Force
-}
-
-if (Test-Path $usageArchiveBackupOutputFile) {
-    Copy-Item -LiteralPath $usageArchiveBackupOutputFile -Destination ($usageArchiveBackupOutputFile + ".build_backup") -Force
-    Remove-Item -LiteralPath $usageArchiveBackupOutputFile -Force
-}
 
 Remove-DirectoryIfAvailable -Path $runtimeLogOutputDirectory -Description "Runtime-Logordner"
 Remove-DirectoryIfAvailable -Path $legacyLogOutputDirectory -Description "Legacy-Logordner"
@@ -810,20 +759,6 @@ foreach ($menuAssetFile in $menuAssetFiles) {
         Copy-Item $menuAssetSourceFile $menuAssetOutputFile -Force
     }
 }
-
-Restore-TextFileIfAvailable -Path $settingsOutputFile -Lines $preservedSettingsLines
-Restore-TextFileIfAvailable -Path $settingsBackupOutputFile -Lines $preservedSettingsBackupLines
-Restore-TextFileIfAvailable -Path $usageOutputFile -Lines $preservedUsageLines
-Restore-TextFileIfAvailable -Path $usageBackupOutputFile -Lines $preservedUsageBackupLines
-Restore-TextFileIfAvailable -Path $usageArchiveOutputFile -Lines $preservedUsageArchiveLines
-Restore-TextFileIfAvailable -Path $usageArchiveBackupOutputFile -Lines $preservedUsageArchiveBackupLines
-
-Remove-Item -LiteralPath ($settingsOutputFile + ".build_backup") -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath ($settingsBackupOutputFile + ".build_backup") -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath ($usageOutputFile + ".build_backup") -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath ($usageBackupOutputFile + ".build_backup") -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath ($usageArchiveOutputFile + ".build_backup") -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath ($usageArchiveBackupOutputFile + ".build_backup") -Force -ErrorAction SilentlyContinue
 
 Write-Host ""
 Write-Host "Fertig:" $outputFile

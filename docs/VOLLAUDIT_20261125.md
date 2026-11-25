@@ -156,6 +156,7 @@ Remove-Item -LiteralPath ($settingsOutputFile + ".build_backup") -Force -ErrorAc
 - **Auswirkung:** Nach zwei fehlgeschlagenen Builds sind Einstellungen und Verbrauchsdaten unwiederbringlich ersetzt. Der Pfad ist auf dieser Maschine bereits eingetreten: der Testlauf protokollierte `[Wiederherstellung] … TrafficView.settings.ini aus .build_backup` **und** `[Warnung] Backup und Original existieren`.
 - **Nachweis:** Codepfad 671 → 785 → 814; Aufräumen der Backups ausschließlich in 821-826 (Erfolgsfall).
 - **Vorschlag:** `try/finally` um den gesamten Build, Restore im `finally`; vorhandenes Backup niemals mit `-Force` überschreiben, solange das Original fehlt.
+- **Status 2026-11-25:** **behoben** durch TV-FIX-001 (siehe §12) — der Build fasst Nutzerdaten überhaupt nicht mehr an; der Fehlerpfad ist damit konstruktiv beseitigt statt nur abgesichert.
 
 #### H-03 — Bei Schreibfehlern blockiert der Verbrauchs-Flush jede Sekunde ~0,5 s auf dem UI-Thread und der Puffer wächst unbegrenzt
 **Datei:** `src\TrafficUsageLog.cs:108-152`, `src\FileRetry.cs:9-14,57`, `src\TrafficViewContext.Popup.cs:116-124` **[V][M]**
@@ -581,3 +582,46 @@ Dieser Bericht ist die **einzige** Änderung. Kein Produktcode, keine UI, keine 
 | `docs\VOLLAUDIT_20261125.md` | neu | 1 – Ende (gesamte Datei) |
 
 Branch: `main` · Ausgangscommit: `e25673fce75dabaf57a1e18f33deae0a3d7cb6ee` · genau **ein** lokaler Commit, ausschließlich mit dieser Datei; der Commit-SHA steht im Abschlussbericht der Sitzung.
+
+---
+
+## 12. Nachtrag TV-FIX-001 (2026-11-25): H-02 behoben
+
+Der Befund H-02 wurde in einem eigenen Auftrag behoben. Die Bewertung in §10 bezieht sich auf den Auditstand **vor** dieser Korrektur und bleibt als Momentaufnahme unverändert.
+
+### 12.1 Ursache und neues Verhalten
+
+`build.ps1` hat sechs Nutzerdatendateien im Ausgabeordner vor dem Kompilieren weggeschoben und nach dem Build per `Get-Content`/`Set-Content -Encoding UTF8` zurückgeschrieben. Das war doppelt schädlich:
+
+1. Bei Abbruch zwischen Wegschreiben und Rückschreiben blieben nur `.build_backup`-Kopien; ein späterer Build überschrieb diese Kopie mit einer inzwischen neu erzeugten Datei.
+2. Selbst ein **erfolgreicher** Build veränderte die Dateien: `Set-Content -Encoding UTF8` ergänzt ein BOM, und eine leere Datei (`Get-Content` → `$null`) wurde gar nicht wiederhergestellt — sie verschwand.
+
+Neu: Der Build liest, verschiebt, löscht oder schreibt diese Dateien **nicht mehr**. Die Blöcke „einlesen", „wegschieben" und „zurückschreiben" samt der beiden Hilfsfunktionen `Read-ExistingTextFile` und `Restore-TextFileIfAvailable` sind entfernt. Erhalten bleibt ausschließlich die Rettung **verwaister** Sicherungen aus früheren Builds:
+
+- Original vorhanden → nichts tun, Sicherung und Original bleiben unverändert (Hinweis im Protokoll).
+- Original fehlt, Sicherung nicht leer → Sicherung zurückkopieren, Sicherung **bleibt** erhalten.
+- Original fehlt, Sicherung leer → Warnung, keine leere Nutzerdatei anlegen.
+- Es wird nie eine Sicherung überschrieben oder gelöscht.
+
+### 12.2 Nachweis
+
+| Prüfung | Ergebnis |
+|---|---|
+| Reproduktion mit dem alten Stand (isolierte Sandbox) | `TrafficView.settings.ini`, `…ini_`, `Verbrauch.txt`, `Verbrauch.archiv.txt` mit geänderter SHA-256; `Verbrauch.txt_` (leer) **fehlte** nach dem Build |
+| Szenario erfolgreicher Build + Wiederholung | Nutzerdaten byteidentisch, keine `.build_backup` angelegt |
+| Szenario Compilerfehler | Build bricht ab, Nutzerdaten byteidentisch, keine `.build_backup` angelegt |
+| Szenario widersprüchliche Sicherung (Original + Sicherung) | beide byteidentisch, Sicherung erhalten |
+| Szenario verwaiste Sicherung (Original fehlt) | Original aus Sicherung wiederhergestellt, Sicherung byteidentisch erhalten |
+| Szenario leere verwaiste Sicherung | keine leere Nutzerdatei erzeugt, Sicherung erhalten |
+| Szenario gesperrte Datei (`FileShare.None`) | Build erfolgreich, Datei byteidentisch |
+| Echter Repo-Lauf (`Run-AllTests.ps1`) | `dist`-Nutzerdaten (4 Dateien inkl. `.gz`-Archiv) vor/nach byteidentisch, 0 `.build_backup` |
+
+### 12.3 Geänderte Dateien
+
+| Datei | Änderung |
+|---|---|
+| `build.ps1` | Verschiebe-/Lösch-/Rückschreibblock und zwei Hilfsfunktionen entfernt; Rettung verwaister Sicherungen gehärtet (keine Überschreibung, keine Löschung, leere Sicherungen übersprungen) |
+| `tests\Run-BuildUserDataTests.ps1` | neu: sechs Sandbox-Szenarien mit SHA-256-Vergleich |
+| `tests\Run-AllTests.ps1` | neuer Testschritt „Build user data tests" |
+| `tests\Run-ToolingScriptTests.ps1` | neues Testskript in die Syntaxprüfung aufgenommen |
+| `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, Statusvermerk bei H-02 |
