@@ -212,6 +212,7 @@ Remove-Item -LiteralPath ($settingsOutputFile + ".build_backup") -Force -ErrorAc
 - **Auswirkung:** Schlägt der Build fehl, läuft das Release mit dem **alten** `dist\TrafficView.exe` weiter. `Assert-ReleaseExeVersion` (`:446`) fängt das nur, wenn die Version erhöht wurde — bei gleicher Version entsteht ein „aktuelles" ZIP mit altem Code, ohne dass Tests liefen.
 - **Nachweis:** `grep LASTEXITCODE` → nur `Create-PortableRelease.ps1:154`, `portable-release.ps1:125`, `build.ps1:785`.
 - **Vorschlag:** Nach beiden Aufrufen `if ($LASTEXITCODE -ne 0) { throw … }`; zusätzlich `Assert-ReleaseExeVersion` immer gegen den Build-Zeitstempel prüfen.
+- **Status 2026-11-25:** **behoben** durch TV-FIX-002 (siehe §13) — beide Aufrufe laufen jetzt über `Invoke-RequiredBuildStep`, das den Exit-Code unmittelbar prüft und den Lauf vor jeder Änderung am Ausgabeordner abbricht.
 
 ---
 
@@ -622,6 +623,59 @@ Neu: Der Build liest, verschiebt, löscht oder schreibt diese Dateien **nicht me
 |---|---|
 | `build.ps1` | Verschiebe-/Lösch-/Rückschreibblock und zwei Hilfsfunktionen entfernt; Rettung verwaister Sicherungen gehärtet (keine Überschreibung, keine Löschung, leere Sicherungen übersprungen) |
 | `tests\Run-BuildUserDataTests.ps1` | neu: sechs Sandbox-Szenarien mit SHA-256-Vergleich |
-| `tests\Run-AllTests.ps1` | neuer Testschritt „Build user data tests" |
+| `tests\Run-AllTests.ps1` | neuer Testschritt "Build user data tests" |
 | `tests\Run-ToolingScriptTests.ps1` | neues Testskript in die Syntaxprüfung aufgenommen |
 | `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, Statusvermerk bei H-02 |
+
+---
+
+## 13. Nachtrag TV-FIX-002 (2026-11-25): H-05 behoben
+
+### 13.1 Ursache
+
+`Create-PortableRelease.ps1` startete Asset-Build und Programm-Build als Kindprozesse, ohne deren Exit-Code zu prüfen. `$ErrorActionPreference = "Stop"` greift bei nativen Prozessen nicht; ein `throw` im Kindprozess beendet nur das Kind. Der Lauf führte danach unverändert fort: vorhandenes ZIP löschen, `dist` einlesen, neues ZIP erzeugen — aus dem **alten** `dist\TrafficView.exe`.
+
+### 13.2 Reproduktion (isolierte Sandbox, alter Stand)
+
+Sandbox mit `Create-PortableRelease.ps1`, gültigem `dist`, einem absichtlich scheiternden Asset-Build-Stub und einem vorhandenen gültigen Alt-Paket:
+
+| Messgröße | vor der Korrektur | nach der Korrektur |
+|---|---|---|
+| Exit-Code | **0** (Erfolg gemeldet) | **1** |
+| SHA-256 des Alt-ZIP | `5FBC8E87…BC031E` → `5942CC8B…83118F` | `372BA44D…C8D8E4FA` → unverändert |
+| Alt-Paket ersetzt | **ja**, neues Manifest mit Version 1.4.40 aus altem EXE | nein, Manifest `{"version":"alt"}` unverändert |
+
+### 13.3 Korrektur
+
+Neue Funktion `Invoke-RequiredBuildStep` in `Create-PortableRelease.ps1`: führt das Skript aus, liest `$LASTEXITCODE` **unmittelbar** danach und wirft bei != 0 eine Meldung mit Exit-Code. Beide Pflichtschritte (Asset-Build, Programm-Build) laufen darüber. Der Abbruch erfolgt **vor** jedem Zugriff auf den Ausgabeordner — vorhandene Pakete werden dadurch nicht angefasst.
+
+Rollen der beiden Release-Skripte (geprüft, kein weiterer Handlungsbedarf):
+
+| Skript | Funktion | Externe Pflichtprozesse | Befund |
+|---|---|---|---|
+| `Create-PortableRelease.ps1` | baut Assets + EXE, prüft, paketiert | `Build-DisplayModeAssets.ps1`, `build.ps1` | **war lückenhaft, jetzt geprüft** |
+| `portable-release.ps1` | paketiert den vorhandenen `dist`-Stand, baut nichts | keine (nur optional `git` für Manifest-Metadaten, `$LASTEXITCODE` bereits geprüft) | kein Exit-Code-Loch; Paketierung erfolgt erst nach `Test-PortableStage` |
+
+### 13.4 Nachweis
+
+| Szenario | Ergebnis |
+|---|---|
+| Asset-Build scheitert, Alt-Paket vorhanden | Exit 1, Alt-ZIP/`.sha256`/Alt-Verzeichnis byteidentisch, `dist`-EXE unverändert |
+| Programm-Build scheitert, Alt-Paket vorhanden | Exit 1, Alt-Paket byteidentisch |
+| Beide Schritte erfolgreich | Exit 0, gültiges ZIP mit Manifest/EXE/Sprachdatei/Assets, `.sha256` stimmt |
+| `portable-release.ps1` mit fehlender Pflichtdatei | Exit 1, kein Paket erzeugt, Alt-Paket byteidentisch |
+| Vollständiger Testlauf | `All tests passed.`, Exit 0 |
+
+### 13.5 Abgrenzung
+
+Nicht Gegenstand dieses Auftrags und weiterhin offen: Fehler **nach** einem erfolgreichen Build (z. B. spätere Versionsprüfung oder ZIP-Verifikation) löschen das alte Paket weiterhin vor dem Neuschreiben (Auditbefund N-40). Die hier geprüften Build-Fehler brechen davor ab.
+
+### 13.6 Geänderte Dateien
+
+| Datei | Änderung |
+|---|---|
+| `Create-PortableRelease.ps1` | `Invoke-RequiredBuildStep` ergänzt, beide Pflichtaufrufe mit Exit-Code-Prüfung |
+| `tests\Run-ReleaseFailureTests.ps1` | neu: vier Sandbox-Szenarien mit SHA-256-Vergleich |
+| `tests\Run-AllTests.ps1` | neuer Testschritt "Release failure tests" |
+| `tests\Run-ToolingScriptTests.ps1` | neues Testskript in die Syntaxprüfung aufgenommen |
+| `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, Statusvermerk bei H-05 |

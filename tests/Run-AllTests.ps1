@@ -28,6 +28,7 @@ Invoke-CheckedScript -Name "Smoke tests" -ScriptPath (Join-Path $PSScriptRoot "R
 Invoke-CheckedScript -Name "Build user data tests" -ScriptPath (Join-Path $PSScriptRoot "Run-BuildUserDataTests.ps1")
 Invoke-CheckedScript -Name "Tooling script tests" -ScriptPath (Join-Path $PSScriptRoot "Run-ToolingScriptTests.ps1")
 Invoke-CheckedScript -Name "Release script tests" -ScriptPath (Join-Path $PSScriptRoot "Run-ReleaseScriptTests.ps1")
+Invoke-CheckedScript -Name "Release failure tests" -ScriptPath (Join-Path $PSScriptRoot "Run-ReleaseFailureTests.ps1")
 
 Write-Host ""
 Write-Host "All tests passed."

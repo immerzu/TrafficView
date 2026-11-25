@@ -379,6 +379,23 @@ function Copy-ReleaseItem {
     Copy-Item -LiteralPath $sourcePath -Destination $targetPath -Recurse -Force
 }
 
+function Invoke-RequiredBuildStep {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Description,
+
+        [Parameter(Mandatory = $true)]
+        [string]$ScriptPath
+    )
+
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $ScriptPath
+    $exitCode = $LASTEXITCODE
+
+    if ($exitCode -ne 0) {
+        throw "$Description ist mit Exit-Code $exitCode fehlgeschlagen. Die Portable-Ausgabe wurde nicht erstellt; vorhandene Pakete bleiben unveraendert."
+    }
+}
+
 if (-not $SkipBuild) {
     if (-not (Test-Path -LiteralPath $buildAssetsScript)) {
         throw "Asset-Build-Skript nicht gefunden: $buildAssetsScript"
@@ -388,8 +405,8 @@ if (-not $SkipBuild) {
         throw "Build-Skript nicht gefunden: $buildScript"
     }
 
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $buildAssetsScript
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $buildScript
+    Invoke-RequiredBuildStep -Description "Der Asset-Build (Build-DisplayModeAssets.ps1)" -ScriptPath $buildAssetsScript
+    Invoke-RequiredBuildStep -Description "Der Programm-Build (build.ps1)" -ScriptPath $buildScript
 }
 
 if (-not (Test-Path -LiteralPath $distDirectory)) {
