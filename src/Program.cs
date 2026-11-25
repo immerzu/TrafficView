@@ -5,7 +5,8 @@ namespace TrafficView
 {
     internal static class Program
     {
-        private const string SingleInstanceMutexName = @"Local\TrafficView.SingleInstance";
+        private const string SingleInstanceMutexName = @"Global\TrafficView.SingleInstance";
+        private const string SingleInstanceFallbackMutexName = @"Local\TrafficView.SingleInstance";
 
         [STAThread]
         private static void Main()
@@ -17,7 +18,7 @@ namespace TrafficView
 
             try
             {
-                singleInstanceMutex = new System.Threading.Mutex(false, SingleInstanceMutexName);
+                singleInstanceMutex = CreateSingleInstanceMutex();
 
                 try
                 {
@@ -77,6 +78,24 @@ namespace TrafficView
 
                     singleInstanceMutex.Dispose();
                 }
+            }
+        }
+
+        private static System.Threading.Mutex CreateSingleInstanceMutex()
+        {
+            try
+            {
+                // Global: verhindert zwei Instanzen aus verschiedenen Windows-Sitzungen,
+                // die sonst in dieselben portablen Dateien schreiben.
+                return new System.Threading.Mutex(false, SingleInstanceMutexName);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                AppLog.WarnOnce(
+                    "single-instance-global-mutex-failed",
+                    "Der sitzungsuebergreifende Instanzschutz ist nicht verfuegbar; es wird der sitzungslokale Schutz verwendet.",
+                    ex);
+                return new System.Threading.Mutex(false, SingleInstanceFallbackMutexName);
             }
         }
 

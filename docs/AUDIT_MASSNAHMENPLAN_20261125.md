@@ -33,10 +33,10 @@ Damit gilt: **93 eigenständige Befunde** (Stand nach TV-P-01).
 
 | Status | Anzahl | IDs |
 |---|---|---|
-| behoben | 31 | H-01…H-05, M-01, M-02, M-09, M-13, M-18, M-19, M-21, M-22, M-23, M-24, M-25, M-26, N-01, N-11, N-12, N-13, N-14, N-38, N-39, N-40, N-41, N-42, N-44, N-45, N-46, N-64 |
+| behoben | 34 | H-01…H-05, M-01, M-02, M-09, M-13, M-18, M-19, M-20, M-21, M-22, M-23, M-24, M-25, M-26, N-01, N-02, N-11, N-12, N-13, N-14, N-31, N-38, N-39, N-40, N-41, N-42, N-44, N-45, N-46, N-64 |
 | teilweise behoben | 4 | N-43, R-05, R-07, R-08 |
-| offen | 56 | siehe Abschnitt 3 |
-| widerlegt | 1 | N-03 |
+| offen | 52 | siehe Abschnitt 3 |
+| widerlegt | 2 | N-03, N-15 |
 | nicht relevant | 1 | N-06 |
 | **Summe** | **93** | |
 
@@ -271,13 +271,13 @@ Grundsätze: ein Paket = ein überprüfbarer Commit-Bereich, keine Überschneidu
 **Abhängigkeiten:** keine (nur bei Bedarf nach Messung).
 **Prüfkriterien:** GDI-Zähler stabil, CPU im Leerlauf unverändert, Optik unverändert.
 
-### P-12 — Pfade und Diagnose (P2, S)
+### P-12 — Pfade und Diagnose — **erledigt (TV-GROSS-001/D), N-15 widerlegt**
 
 **Befunde:** M-20, N-02, N-15, N-31
-**Ziel:** Keine Schreibvorgänge außerhalb erlaubter Pfade, korrekte Diagnose.
-**Inhalt:** Diagnose-ZIP: Zielprüfung wie beim Verbrauchsexport (M-20); Popup-Koordinaten beim Laden klemmen (N-02); Wurzelverzeichnis-Pfadprüfung (N-15); Mutex-Namensraum bewerten (N-31).
-**Abhängigkeiten:** P-07 (MonitorSettings).
-**Prüfkriterien:** ZIP auf `Verbrauch.txt` wird abgelehnt; editierte INI kann das Overlay nicht offscreen setzen.
+**Stand 2026-11-25:** Diagnose-ZIP und `.txt`-Export blockieren interne Ziele (M-20); Popup-Koordinaten werden im Konstruktor geklemmt, also auch beim Laden (N-02); der Mutex liegt in `Global\` mit `Local\`-Rückfall (N-31). N-15 ist widerlegt: `NormalizePath("F:\")` ergibt `F:`, aber `StartsWith("F:" + "\")` bleibt für alle Pfade unter dem Laufwerk wahr (nachgemessen).
+**Abhängigkeiten:** P-07 (erledigt).
+**Prüfkriterien erfüllt:** ZIP auf `Verbrauch.txt` wird abgelehnt; editierte INI kann das Overlay nicht mehr offscreen setzen (Klemmen auf ±32000).
+**Restproblem:** Das Klemmen auf ±32000 verhindert keine Position auf einem nicht angeschlossenen Monitor; die bestehende Fensterlogik bleibt zuständig.
 
 ### P-13 — Aufräumen und Dokumentation (P3, S)
 
@@ -337,6 +337,7 @@ Hinweis: **P-12 muss vor P-09 laufen** — beide ändern `MonitorSettings` (Popu
 | N-20 | Mittel | P2 (unverändert) | Barrierefreiheit bleibt offen, kein Regressionsrisiko. |
 | M-21 | Mittel | P3 | Ursache (Build-Backups) ist beseitigt; Restrisiko nur für Altdateien. |
 | N-03 | Niedrig | widerlegt | Messung: kein GDI-Wachstum, Font hat Finalizer. |
+| N-15 | Niedrig | widerlegt | Nachgemessen: `NormalizePath("F:\")` ergibt `F:`, `StartsWith("F:" + "\")` bleibt dennoch für alle Pfade unter dem Laufwerk wahr. |
 | N-06 | Niedrig | nicht relevant | Äußeres `finally` stellt den Zustand wieder her. |
 
 ---

@@ -15,6 +15,12 @@ namespace TrafficView
                 throw new ArgumentException("Diagnose-Zielpfad ist leer.", "targetPath");
             }
 
+            if (IsProtectedTargetPath(targetPath))
+            {
+                throw new InvalidOperationException(
+                    "Der Diagnosebericht darf keine interne Programmdatei ersetzen: " + targetPath);
+            }
+
             string tempPath = targetPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
@@ -71,6 +77,46 @@ namespace TrafficView
             finally
             {
                 TryDeleteFile(tempPath);
+            }
+        }
+
+        /// <summary>
+        /// Prueft, ob ein Diagnose-Ziel eine interne Datei ist, die nicht ueberschrieben
+        /// werden darf (Verbrauch, Rettungsdateien, Einstellungen samt Sicherung).
+        /// </summary>
+        public static bool IsProtectedTargetPath(string targetPath)
+        {
+            if (string.IsNullOrWhiteSpace(targetPath))
+            {
+                return false;
+            }
+
+            if (TrafficUsageLog.IsInternalUsagePath(targetPath))
+            {
+                return true;
+            }
+
+            return AreSamePath(targetPath, MonitorSettings.GetCurrentSettingsPath()) ||
+                AreSamePath(targetPath, MonitorSettings.GetCurrentSettingsBackupPath());
+        }
+
+        private static bool AreSamePath(string left, string right)
+        {
+            if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+            {
+                return false;
+            }
+
+            try
+            {
+                return string.Equals(
+                    Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                    Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                    StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 

@@ -43,8 +43,8 @@ namespace TrafficView
             this.TransparencyPercent = ClampTransparencyPercent(transparencyPercent);
             this.LanguageCode = UiLanguage.NormalizeLanguageCode(languageCode);
             this.HasSavedPopupLocation = hasSavedPopupLocation;
-            this.PopupLocationX = popupLocationX;
-            this.PopupLocationY = popupLocationY;
+            this.PopupLocationX = ClampInt(popupLocationX, -32000, 32000);
+            this.PopupLocationY = ClampInt(popupLocationY, -32000, 32000);
             this.PopupScalePercent = NormalizePopupScalePercent(popupScalePercent);
             this.PanelSkinId = NormalizePanelSkinId(panelSkinId);
             this.PopupDisplayMode = NormalizePopupDisplayMode(popupDisplayMode);
@@ -657,6 +657,11 @@ namespace TrafficView
         public static string GetCurrentSettingsPath()
         {
             return GetSettingsPath();
+        }
+
+        public static string GetCurrentSettingsBackupPath()
+        {
+            return GetSettingsBackupPath();
         }
 
         public static bool HasStoredLanguageSetting()

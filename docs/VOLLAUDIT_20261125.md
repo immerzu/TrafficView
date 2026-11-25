@@ -333,6 +333,7 @@ Aktualisiert werden nur die H1-Zeilen beider READMEs und `AssemblyInfo.cs`. Ausw
 #### M-20 — Diagnose-ZIP kann beliebige Zieldateien ersetzen (auch Verbrauch/Einstellungen)
 **Datei:** `src\DiagnosticsExport.cs:60-66` **[S]**
 Kein `EnsurePortablePathAllowed`, keine Kollisionsprüfung; `File.Replace` ersetzt hart. Auswirkung: Ziel `Verbrauch.txt` oder `TrafficView.settings.ini` → Datei ist danach ein ZIP. Vorschlag: gleiche Schutzprüfung wie im Verbrauchs-Export.
+**Status 2026-11-25:** **behoben** durch TV-GROSS-001/D — `DiagnosticsExport.IsProtectedTargetPath` prüft Verbrauch, Rettungsdateien, komprimierte Archive und Einstellungen samt Sicherung; `WriteZip` wirft, der Dialog blockiert beide Zielzweige. Nachweis: `TestDiagnosticsExportProtectsInternalFiles`.
 
 #### M-21 — Release-Pfad kann private `.build_backup`-Kopien in das Portable-ZIP packen
 **Datei:** `portable-release.ps1:213-238`; Erzeugung `build.ps1:649` **[S]**
@@ -370,7 +371,7 @@ Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:**
 | ID | Befund | Datei:Zeile | Beleg/Kurzfassung |
 |---|---|---|---|
 | N-01 | `AdapterId` mit `\|` macht jede Log-Zeile ungültig (4-Feld-Format, kein Escaping) | `TrafficUsageLog.cs:91-98`, `:384-388` | [S] Datensätze werden still verworfen; `AdapterId` ist aus der INI editierbar — **behoben (TV-GROSS-001/B)**: Trennzeichen wird beim Schreiben und Lesen ersetzt
-| N-02 | Popup-Koordinaten werden beim **Laden** nicht geklemmt (nur beim Speichern) | `MonitorSettings.cs:837-856` vs. `1544-1545` | [V][M] INI `PopupLocationX=999999` → `Load()` liefert 999999; Fenster kann außerhalb liegen |
+| N-02 | Popup-Koordinaten werden beim **Laden** nicht geklemmt (nur beim Speichern) | `MonitorSettings.cs:837-856` vs. `1544-1545` | [V][M] INI `PopupLocationX=999999` → `Load()` liefert 999999; Fenster kann außerhalb liegen — **behoben (TV-GROSS-001/D)**: Konstruktor klemmt auf ±32000 |
 | N-03 | Font-Objekte in `UsageSummaryForm` (6 pro Öffnung) und Branding (1–2) werden nie disposed | `UsageSummaryForm.cs:139-144`, `TrafficViewContext.Branding.cs:129-133,245-249` | [V][M] Code bestätigt; **GDI-Leak widerlegt**: `Font` hat einen eigenen Finalizer, GDI-Zähler blieb bei 600 gezeichneten Fonts konstant bei 3 |
 | N-04 | Trim-Logo-Klon wird nie freigegeben; Trimmen läuft pixelweise über 1024×1024 | `TrafficViewContext.Branding.cs:304-317`, `:347` | [V] 1 048 576 `GetPixel` im Konstruktor; `Clone()` ohne Dispose, kein `Disposed`-Handler |
 | N-05 | AnimationTimer stoppt korrekt bei `!Visible` — **Altbefund behoben** | `TrafficPopupForm.MonitoringAnimations.cs:187-202` | [V] `shouldAnimate = this.Visible && …` |
@@ -383,7 +384,7 @@ Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:**
 | N-12 | `FormatAmount` nutzt `CurrentCulture` → Dezimalkomma im CSV | `TrafficUsageFormatter.cs:19-25` | [V][M] `1536` → `1,5 KB` unter de-DE — **behoben (TV-GROSS-001/C)**: Export nutzt InvariantCulture, Anzeige bleibt lokal |
 | N-13 | Lesefehler beim Archiv-Enumeration setzt alle Summen auf 0 | `TrafficUsageLog.cs:222-244` | [S] wirkt wie Datenverlust, nur Logzeile — **behoben (TV-GROSS-001/B)**: pro Quelle getrennt gelesen, `IsIncomplete` in Fenster und Diagnose
 | N-14 | Ungültige Zeilen werden nie entfernt (bleiben dauerhaft im Bestand) | `TrafficUsageLog.cs:505-511`, `:592-598` | [S] vergrößern die Datei und halten H-04 am Leben — **behoben (TV-GROSS-001/B)**: wandern beim Rotieren ins Archiv
-| N-15 | Pfad-Enthaltensein bricht bei Installation im Laufwerkswurzelverzeichnis (`F:\` → `F:`) | `AppStorage.cs:230-246` | [S] `EnsurePortablePathAllowed` wird wirkungslos |
+| N-15 | Pfad-Enthaltensein bricht bei Installation im Laufwerkswurzelverzeichnis (`F:\` → `F:`) | `AppStorage.cs:230-246` | [S] `EnsurePortablePathAllowed` wird wirkungslos — **widerlegt (TV-GROSS-001/D)**: `TrimEnd` erzeugt `F:`, `StartsWith("F:" + "\")` bleibt korrekt (nachgemessen) |
 | N-16 | Kalibrierungs-Timer wird nie disposed | `CalibrationForm.cs:324-326`, `:364-380` | [S] Stop nur in `OnFormClosing` |
 | N-17 | `SelectedSettings` wird ohne „Speichern" gesetzt (Bestätigung nach 30 s) | `CalibrationForm.cs:912-956` | [S] bei Nicht-Nutzer-Schließen werden Messwerte bestätigt |
 | N-18 | „Verbrauchsdaten löschen" ohne Rückfrage | `UsageSummaryForm.cs:430-443` | [S] ein Klick löscht aktive Datei, Archiv und alle `.gz` |
@@ -399,7 +400,7 @@ Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:**
 | N-28 | Tote Pfade: Passiv-Overlay (`return false`), `HTTRANSPARENT`, Nicht-Vertikal-Platzierung, ungenutzte P/Invokes | `LifecycleWindowMode.cs:22-31`, `TaskbarPlacement.cs:129-132`, `Native.cs:48-106` | [S] Wartungsrisiko |
 | N-29 | Vorzeitige `return`s überspringen die Pending-Refresh-Abarbeitung | `TrafficPopupForm.Taskbar.cs:138-144` vs. `:265-284` | [S] Flags können über Zyklen „kleben" |
 | N-30 | Kein lokales `try/catch` in `WndProc` (nur globaler Handler) | `TrafficPopupForm.LifecycleMessages.cs:24-43`, `Program.cs:83-96` | [S] Exception wird geloggt, Nachricht bleibt unbearbeitet |
-| N-31 | Single-Instance-Mutex nur sitzungslokal (`Local\`) | `Program.cs:8` | [S] zwei Windows-Sitzungen schreiben in dieselben Dateien |
+| N-31 | Single-Instance-Mutex nur sitzungslokal (`Local\`) | `Program.cs:8` | [S] zwei Windows-Sitzungen schreiben in dieselben Dateien — **behoben (TV-GROSS-001/D)**: `Global\`-Mutex mit `Local\`-Rückfall |
 | N-32 | `.gitignore` deckt `dist/Verbrauch.archiv.txt`, `dist/*.txt_`, `dist/*.build_backup` nicht ab | `.gitignore:15-16` | [S][V] aktuell keine privaten Dateien getrackt; Schutz hängt an den Mustern |
 | N-33 | „Geschützter Skin" = Default-oder-erster Skin → falsche Sperre ohne Standardskin | `PanelSkinCatalog.cs:106-125` | [S] im Auslieferungsstand (kein `Skins\`) immer wahr |
 | N-34 | `Skins\` ist leer, `dist\` enthält kein `Skins\` → Skin-Menü ohne Einträge | Verzeichnisprüfung | [V] Skin-Auswahl/Löschung im ausgelieferten Stand funktionslos |
@@ -1207,3 +1208,29 @@ Behandelt das Paket P-07: M-01, M-02, M-09, M-19, M-26, N-12, N-64.
 
 - Der M-19-Hinweis ist ein modaler Dialog. Er erscheint nur beim ersten Fehlschlag je Sitzung, kann aber eine laufende Bedienung unterbrechen.
 - `WriteLinesAtomically` fällt auf Dateisystemen ohne `File.Replace` auf Copy zurück; dort ist der Austausch nicht atomar, aber weiterhin vollständig.
+---
+
+## 24. Nachtrag TV-GROSS-001/D (2026-11-25): Pfade, Diagnose und Instanzschutz
+
+Behandelt das Paket P-12: M-20, N-02, N-15, N-31.
+
+### 24.1 Diagnose-Ziel (M-20)
+
+`DiagnosticsExport.IsProtectedTargetPath` lehnt Verbrauchsdatei, Archiv, Rettungsdateien, Transaktionen, komprimierte Archive sowie Einstellungen und deren Sicherung ab. `WriteZip` prueft selbst und wirft; der Dialog prueft zusaetzlich vor beiden Zweigen (`.txt` und ZIP). Nachweis: `TestDiagnosticsExportProtectsInternalFiles` (ZIP auf `Verbrauch.txt` wird abgelehnt, regulaeres ZIP entsteht).
+
+### 24.2 Popup-Koordinaten (N-02)
+
+Der Konstruktor klemmt `PopupLocationX`/`PopupLocationY` auf -32000..32000. Damit gilt die Grenze auch fuer Werte aus einer bearbeiteten INI, nicht nur beim Speichern. Nachweis: `TestMonitorSettingsClampsStoredPopupLocation`.
+
+### 24.3 Wurzelverzeichnis (N-15, widerlegt)
+
+Gemessen: `NormalizePath("F:\")` liefert `F:`; `IsPathWithinBaseDirectory` vergleicht mit `F:` + `\` = `F:\` und trifft weiterhin alle Pfade unter dem Laufwerk. Die behauptete Luecke besteht nicht; keine Aenderung. Nachweis: `TestStoragePathContainment` und ein separates Messkript (`F:\x` → true, `C:\x` bei Basis `F:\a` → false).
+
+### 24.4 Instanzschutz (N-31)
+
+Der Mutex heisst jetzt `Global\TrafficView.SingleInstance`; bei fehlenden Rechten faellt `CreateSingleInstanceMutex` auf `Local\` zurueck und protokolliert das einmalig. Damit teilen sich Instanzen aus zwei Windows-Sitzungen denselben Schutz, solange der globale Namensraum verfuegbar ist.
+
+### 24.5 Restproblem
+
+- Das Klemmen auf ±32000 verhindert keine Fensterposition auf einem nicht angeschlossenen Monitor; die bestehende Fensterlogik bleibt zustaendig.
+- `Global\`-Mutexe koennen in eingeschraenkten Umgebungen (Terminal Services, restriktive Richtlinien) verweigert werden; dann gilt wieder der sitzungslokale Schutz.

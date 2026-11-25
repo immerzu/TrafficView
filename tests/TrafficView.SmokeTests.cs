@@ -64,6 +64,9 @@ namespace TrafficView
                 TestMonitorSettingsSaveReportsFailureAndKeepsZeroTransparency();
                 TestTrafficUsageFormatterCsvSafety();
                 TestTrafficUsageExportTargetProtectionAndAtomicWrite();
+                TestMonitorSettingsClampsStoredPopupLocation();
+                TestDiagnosticsExportProtectsInternalFiles();
+                TestStoragePathContainment();
                 TestOverlayMouseUpPolicy();
                 TestTrafficUsageShutdownUsesNewGenerationWhenRescueFileIsLocked();
                 TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded();
@@ -2047,6 +2050,80 @@ namespace TrafficView
             AssertEqual("neu", File.ReadAllLines(ExportPath)[0], "The atomic write must replace existing content.");
 
             CleanupFile(ExportPath);
+        }
+
+        private static void TestMonitorSettingsClampsStoredPopupLocation()
+        {
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-clamp",
+                "Clamp Adapter",
+                0D,
+                hasSavedPopupLocation: true,
+                popupLocationX: 999999,
+                popupLocationY: -999999);
+
+            AssertEqual(32000, settings.PopupLocationX, "Stored popup coordinates must be clamped on construction.");
+            AssertEqual(-32000, settings.PopupLocationY, "Stored popup coordinates must be clamped on construction.");
+        }
+
+        private static void TestDiagnosticsExportProtectsInternalFiles()
+        {
+            string zipPath = Path.Combine(BaseDirectory, "diagnose-test.zip");
+            CleanupFile(zipPath);
+
+            try
+            {
+                AssertTrue(
+                    DiagnosticsExport.IsProtectedTargetPath(TrafficUsageLog.GetUsageFilePath()),
+                    "The usage file must be a protected diagnostics target.");
+                AssertTrue(
+                    DiagnosticsExport.IsProtectedTargetPath(MonitorSettings.GetCurrentSettingsPath()),
+                    "The settings file must be a protected diagnostics target.");
+                AssertTrue(
+                    !DiagnosticsExport.IsProtectedTargetPath(zipPath),
+                    "A regular diagnostics path must not be blocked.");
+
+                bool threw = false;
+                try
+                {
+                    DiagnosticsExport.WriteZip(TrafficUsageLog.GetUsageFilePath(), "diagnose");
+                }
+                catch (InvalidOperationException)
+                {
+                    threw = true;
+                }
+
+                AssertTrue(threw, "Writing a diagnostics ZIP over the usage file must be refused.");
+
+                DiagnosticsExport.WriteZip(zipPath, "diagnose");
+                AssertTrue(File.Exists(zipPath), "A regular diagnostics ZIP must still be written.");
+            }
+            finally
+            {
+                CleanupFile(zipPath);
+            }
+        }
+
+        private static void TestStoragePathContainment()
+        {
+            AssertTrue(
+                AppStorage.IsPathWithinBaseDirectory(BaseDirectory),
+                "The base directory itself must count as inside.");
+            AssertTrue(
+                AppStorage.IsPathWithinBaseDirectory(Path.Combine(BaseDirectory, "unterordner", "datei.txt")),
+                "A file below the base directory must count as inside.");
+
+            string root = Path.GetPathRoot(BaseDirectory);
+            if (!string.IsNullOrWhiteSpace(root) &&
+                !string.Equals(
+                    root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                    BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                AssertTrue(
+                    !AppStorage.IsPathWithinBaseDirectory(Path.Combine(root, "trafficview-ausserhalb.txt")),
+                    "A path outside the base directory must not count as inside.");
+            }
         }
 
         private static void TestOverlayMouseUpPolicy()

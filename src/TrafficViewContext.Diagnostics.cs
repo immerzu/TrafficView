@@ -320,6 +320,16 @@ namespace TrafficView
                         return;
                     }
 
+                    if (DiagnosticsExport.IsProtectedTargetPath(dialog.FileName))
+                    {
+                        MessageBox.Show(
+                            "Dieser Zielpfad ist eine interne Programmdatei und kann nicht überschrieben werden.",
+                            "TrafficView",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+                        return;
+                    }
+
                     if (string.Equals(Path.GetExtension(dialog.FileName), ".txt", StringComparison.OrdinalIgnoreCase))
                     {
                         File.WriteAllText(dialog.FileName, diagnosticsText, new UTF8Encoding(true));
