@@ -120,6 +120,10 @@ namespace TrafficView
                     {
                         usageSummaryForm.ShowDialog(this.popupForm);
                     }
+                    else if (this.HasUsablePopupForm())
+                    {
+                        usageSummaryForm.ShowDialog(this.popupForm);
+                    }
                     else
                     {
                         usageSummaryForm.ShowDialog();

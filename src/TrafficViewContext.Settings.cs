@@ -24,7 +24,7 @@ namespace TrafficView
 
                 try
                 {
-                    result = transparencyForm.ShowDialog();
+                    result = transparencyForm.ShowDialog(this.HasUsablePopupForm() ? (IWin32Window)this.popupForm : null);
                 }
                 finally
                 {

@@ -33,9 +33,9 @@ Damit gilt: **93 eigenständige Befunde** (Stand nach TV-P-01).
 
 | Status | Anzahl | IDs |
 |---|---|---|
-| behoben | 34 | H-01…H-05, M-01, M-02, M-09, M-13, M-18, M-19, M-20, M-21, M-22, M-23, M-24, M-25, M-26, N-01, N-02, N-11, N-12, N-13, N-14, N-31, N-38, N-39, N-40, N-41, N-42, N-44, N-45, N-46, N-64 |
+| behoben | 45 | H-01…H-05, M-01, M-02, M-03, M-04, M-09, M-13, M-18, M-19, M-20, M-21, M-22, M-23, M-24, M-25, M-26, N-01, N-02, N-11, N-12, N-13, N-14, N-16, N-17, N-18, N-19, N-20, N-22, N-23, N-31, N-38, N-39, N-40, N-41, N-42, N-44, N-45, N-46, N-55, N-64, R-06 |
 | teilweise behoben | 4 | N-43, R-05, R-07, R-08 |
-| offen | 52 | siehe Abschnitt 3 |
+| offen | 41 | siehe Abschnitt 3 (u. a. N-21, N-43) |
 | widerlegt | 2 | N-03, N-15 |
 | nicht relevant | 1 | N-06 |
 | **Summe** | **93** | |
@@ -170,7 +170,7 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 | R-03 | Release-Filter deckten `*.meta`/Rettungsdateien nicht ab | `portable-release.ps1`, `Create-PortableRelease.ps1` | P2 | **behoben (TV-P-02)** |
 | R-04 | `build.ps1` löschte die Laufzeit-Logordner | `build.ps1` | P3 | **behoben (TV-P-02)** |
 | R-05 | Ein hartes Prozessende (Task-Manager, Stromausfall) verliert den kompletten Pending-Puffer; die Rettung greift nur im regulären `Shutdown`. | `TrafficUsageLog.Shutdown`; kein Signal-Handler | P2 | **teilweise behoben (TV-GROSS-001/B)** — `ProcessExit`-Hook; hartes Beenden bleibt Restrisiko |
-| R-06 | `ExitThreadCore` zeigt bei fehlgeschlagenem Speichern eine **modale** MessageBox. Ein unbeaufsichtigter Rechner kann beim Beenden hängen bleiben. | `TrafficViewContext.cs:227-252` | P3 | P-09 |
+| R-06 | Modale Exit-Meldung konnte das Beenden blockieren | `TrafficViewContext.cs` | P3 | **behoben (TV-GROSS-001/E)**: BalloonTip statt MessageBox |
 | R-07 | Solange eine Rettungstransaktion offen ist, wird die Wartung ausgesetzt. Bleibt die Übernahme dauerhaft gescheitert, wächst die aktive Datei unbegrenzt. | `TrafficUsageLog.RunMaintenanceIfNeeded` | P3 | **teilweise behoben (TV-GROSS-001/B)** — Warnung + Diagnose, Sperre bleibt |
 | R-08 | Mehrere Rettungsgenerationen können sich ansammeln (eine Datei je fehlgeschlagenem Shutdown, keine Obergrenze, keine Diagnose). | `TrafficUsageLog.CreateUniqueRescueFilePath` | P3 | **teilweise behoben (TV-GROSS-001/B)** — Diagnose/Warnung, keine Löschgrenze |
 
@@ -247,13 +247,13 @@ Grundsätze: ein Paket = ein überprüfbarer Commit-Bereich, keine Überschneidu
 **Abhängigkeiten:** keine.
 **Prüfkriterien:** Schlüsselabgleich DE/EN/RU/ZH leer; Parser-Test mit Kommentar-Section.
 
-### P-09 — Dialoge, Layout und Barrierefreiheit (P2, M)
+### P-09 — Dialoge, Layout und Barrierefreiheit — **erledigt (TV-GROSS-001/E), N-21 offen**
 
 **Befunde:** M-03, M-04, N-16, N-17, N-18, N-19, N-20, N-21, N-22, N-23, N-55, R-06
-**Ziel:** Dialoge skalieren, speichern nur auf Wunsch, sind bedienbar und barrierefrei.
-**Inhalt:** Kalibrierung: Speicherfehler melden (M-03), Größe an realen Texten messen (M-04), Timer freigeben (N-16), Bestätigung nur bei „Speichern" (N-17); Löschen mit Rückfrage (N-18); Owner/TopMost (N-19); `AccessibleName`/`AccessibleRole`/`TabIndex` (N-20); AutoScale (N-21); Branding-Kopf (N-22); Layout nach Skin-/Moduswechsel (N-23); `MaximumSize`-Reihenfolge (N-55); Exit-Meldung nicht blockierend (R-06).
-**Abhängigkeiten:** P-07 (MonitorSettings), P-12 (MonitorSettings-Clamp).
-**Prüfkriterien:** 125/150/200 % ohne Überlauf; Esc/Cancel ohne Wirkung; Screenreader-Namen vorhanden.
+**Stand 2026-11-25:** Kalibrierung meldet Speicherfehler (M-03), bemisst alle realen Texte (M-04), gibt den Timer frei (N-16) und übernimmt Messwerte erst mit „Speichern" (N-17); Löschen fragt nach (N-18); Dialoge sind nicht mehr `TopMost` und haben einen Owner (N-19); `AccessibleName`/`AccessibleRole` sind gesetzt (N-20); Branding-Kopf skaliert mit der Schrift (N-22); Skin-/Moduswechsel lösen das Layout neu aus (N-23); Grenzen werden vor `ClientSize` aufgehoben (N-55); der Exit-Hinweis ist ein BalloonTip (R-06).
+**Abhängigkeiten:** P-07, P-12 (erledigt).
+**Prüfkriterien teilweise erfüllt:** Screenreader-Namen vorhanden (drei Dialoge im Smoke-Test instanziiert); die DPI-Prüfung bei 125/150/200 % steht aus.
+**Restproblem:** N-21 (doppelte DPI-Skalierung) ist nicht bestätigt und bleibt ohne Änderung offen; die praktische Bedienprüfung von Kalibrierung und Verbrauchsfenster ist manuell.
 
 ### P-10 — Skin-System (P2, M)
 

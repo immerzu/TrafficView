@@ -85,14 +85,17 @@ namespace TrafficView
             }
 
             Image trimmedLogoImage = TrimMenuLogoImage(logoImage);
+            int logoHeight = Math.Max(48, (int)Math.Round(this.sharedMenu.Font.Height * 4.8D));
+            int logoColumnWidth = Math.Max(56, (int)Math.Round(this.sharedMenu.Font.Height * 5.5D));
+            int panelWidth = Math.Max(200, (int)Math.Round(this.sharedMenu.Font.Height * 19.1D));
             TableLayoutPanel panel = new TableLayoutPanel();
-            panel.Size = new Size(286, 72);
+            panel.Size = new Size(panelWidth, logoHeight);
             panel.Margin = Padding.Empty;
             panel.Padding = Padding.Empty;
             panel.BackColor = SystemColors.Menu;
             panel.ColumnCount = 2;
             panel.RowCount = 1;
-            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 82F));
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, logoColumnWidth));
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
@@ -104,10 +107,10 @@ namespace TrafficView
             logoPanel.Cursor = Cursors.Hand;
             logoPanel.Click += this.CompanyLogo_Click;
 
-            int logoWidth = Math.Min(82, Math.Max(1, (int)Math.Round(72D * trimmedLogoImage.Width / trimmedLogoImage.Height)));
+            int logoWidth = Math.Min(logoColumnWidth, Math.Max(1, (int)Math.Round(logoHeight * (double)trimmedLogoImage.Width / trimmedLogoImage.Height)));
             PictureBox pictureBox = new PictureBox();
             pictureBox.Location = new Point(0, 0);
-            pictureBox.Size = new Size(logoWidth, 72);
+            pictureBox.Size = new Size(logoWidth, logoHeight);
             pictureBox.Margin = Padding.Empty;
             pictureBox.Padding = Padding.Empty;
             pictureBox.TabStop = false;

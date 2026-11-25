@@ -158,7 +158,9 @@ namespace TrafficView
             this.MinimizeBox = false;
             this.AutoScaleMode = AutoScaleMode.Dpi;
             this.Font = baseFont;
-            this.TopMost = true;
+            this.TopMost = false;
+            this.AccessibleName = this.Text;
+            this.AccessibleRole = AccessibleRole.Dialog;
             int sectionSpacing = Math.Max(10, this.Font.Height - 2);
             int compactSpacing = Math.Max(8, this.Font.Height / 2);
             int buttonSpacing = Math.Max(8, compactSpacing);
@@ -338,6 +340,8 @@ namespace TrafficView
             this.exportButton = new Button();
             this.exportButton.Text = UiLanguage.Get("UsageWindow.ExportCsv", "CSV exportieren...");
             this.exportButton.AutoSize = false;
+            this.exportButton.AccessibleName = this.exportButton.Text;
+            this.exportButton.AccessibleRole = AccessibleRole.PushButton;
             this.exportButton.FlatStyle = FlatStyle.System;
             Size exportButtonTextSize = TextRenderer.MeasureText(
                 this.exportButton.Text,
@@ -361,6 +365,8 @@ namespace TrafficView
             this.clearButton = new Button();
             this.clearButton.Text = UiLanguage.Get("UsageWindow.ClearAll", "Verbrauchsdaten löschen");
             this.clearButton.AutoSize = false;
+            this.clearButton.AccessibleName = this.clearButton.Text;
+            this.clearButton.AccessibleRole = AccessibleRole.PushButton;
             this.clearButton.FlatStyle = FlatStyle.System;
             Size clearButtonTextSize = TextRenderer.MeasureText(
                 this.clearButton.Text,
@@ -386,6 +392,8 @@ namespace TrafficView
             this.okButton.DialogResult = DialogResult.OK;
             this.okButton.Font = this.Font;
             this.okButton.AutoSize = false;
+            this.okButton.AccessibleName = this.okButton.Text;
+            this.okButton.AccessibleRole = AccessibleRole.PushButton;
             this.okButton.FlatStyle = FlatStyle.System;
             Size okButtonTextSize = TextRenderer.MeasureText(
                 this.okButton.Text,
@@ -437,6 +445,21 @@ namespace TrafficView
 
         private void ClearButton_Click(object sender, EventArgs e)
         {
+            DialogResult confirmResult = MessageBox.Show(
+                this,
+                UiLanguage.Get(
+                    "UsageWindow.ClearConfirm",
+                    "Alle aufgezeichneten Verbrauchsdaten dauerhaft löschen? Aktive Datei, Archiv und komprimierte Archive werden entfernt."),
+                this.Text,
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2);
+
+            if (confirmResult != DialogResult.Yes)
+            {
+                return;
+            }
+
             if (!this.clearUsageData())
             {
                 MessageBox.Show(

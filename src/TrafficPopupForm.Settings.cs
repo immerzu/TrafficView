@@ -68,6 +68,11 @@ namespace TrafficView
             bool sectionModeChanged = this.settings.PopupSectionMode != newSettings.PopupSectionMode ||
                 this.settings.TaskbarPopupSectionMode != newSettings.TaskbarPopupSectionMode;
             bool taskbarIntegrationChanged = this.settings.TaskbarIntegrationEnabled != newSettings.TaskbarIntegrationEnabled;
+            bool skinChanged = !string.Equals(
+                this.settings.PanelSkinId,
+                newSettings.PanelSkinId,
+                StringComparison.OrdinalIgnoreCase);
+            bool displayModeChanged = this.settings.PopupDisplayMode != newSettings.PopupDisplayMode;
             Rectangle previousBounds = new Rectangle(this.Location, this.Size);
             this.settings = newSettings.Clone();
             this.ApplyWindowZOrderMode();
@@ -90,7 +95,7 @@ namespace TrafficView
                 this.ClearTaskbarIntegrationRefreshDebounce();
             }
 
-            if (popupScaleChanged || sectionModeChanged || taskbarIntegrationChanged)
+            if (popupScaleChanged || sectionModeChanged || taskbarIntegrationChanged || skinChanged || displayModeChanged)
             {
                 this.ApplyDpiLayout(this.currentDpi, false);
 

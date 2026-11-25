@@ -40,6 +40,10 @@ namespace TrafficView
                 this.GetDisplayModeAdjustedBaseClientSize(baseClientSize),
                 this.GetEffectivePopupSectionMode());
             Size clientSize = this.ScaleSkinSize(baseClientSize);
+            // Alte Grenzen zuerst aufheben, sonst klemmt das Setzen von ClientSize an
+            // einem kleineren MaximumSize aus dem vorherigen Skin.
+            this.MinimumSize = Size.Empty;
+            this.MaximumSize = Size.Empty;
             this.ClientSize = clientSize;
             this.MinimumSize = clientSize;
             this.MaximumSize = clientSize;

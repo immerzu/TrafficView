@@ -92,7 +92,9 @@ namespace TrafficView
             this.ControlBox = false;
             this.AutoScaleMode = AutoScaleMode.Font;
             this.Font = SystemFonts.MessageBoxFont;
-            this.TopMost = true;
+            this.TopMost = false;
+            this.AccessibleName = this.Text;
+            this.AccessibleRole = AccessibleRole.Dialog;
             this.AutoScroll = false;
             int sectionSpacing = Math.Max(6, this.Font.Height - 6);
             int compactSpacing = Math.Max(4, this.Font.Height / 3);
@@ -173,6 +175,8 @@ namespace TrafficView
 
             this.adapterComboBox = new ComboBox();
             this.adapterComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            this.adapterComboBox.AccessibleName = UiLanguage.Get("Calibration.AdapterLabel", "Internetverbindung");
+            this.adapterComboBox.AccessibleRole = AccessibleRole.ComboBox;
             this.adapterComboBox.Dock = DockStyle.Top;
             this.adapterComboBox.IntegralHeight = false;
             this.adapterComboBox.Margin = new Padding(0);
@@ -334,6 +338,11 @@ namespace TrafficView
         public MonitorSettings SelectedSettings { get; private set; }
         public MonitorSettings SavedAdapterSettings { get; private set; }
 
+        /// <summary>
+        /// Ergebnis der letzten Messung. Wird erst mit "Speichern" zu <see cref="SelectedSettings"/>.
+        /// </summary>
+        private MonitorSettings calibratedSettings;
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (!this.allowClose && e.CloseReason == CloseReason.UserClosing)
@@ -374,6 +383,13 @@ namespace TrafficView
                 }
 
                 this.calibrationCaptureCancellation.Dispose();
+
+                if (this.calibrationTimer != null)
+                {
+                    this.calibrationTimer.Stop();
+                    this.calibrationTimer.Tick -= this.CalibrationTimer_Tick;
+                    this.calibrationTimer.Dispose();
+                }
             }
 
             base.Dispose(disposing);
@@ -387,7 +403,6 @@ namespace TrafficView
 
         private void CalibrationForm_Shown(object sender, EventArgs e)
         {
-            SetWindowPos(this.Handle, CalibrationHwndTopMost, this.Left, this.Top, this.Width, this.Height, CalibrationSwpShowWindow);
             this.BringToFront();
             this.Activate();
             this.ActiveControl = this.startButton;
@@ -399,6 +414,8 @@ namespace TrafficView
             int compactButtonHeight = this.GetCalibrationButtonHeight();
             button.AutoSize = false;
             button.Dock = DockStyle.Fill;
+            button.AccessibleName = button.Text;
+            button.AccessibleRole = AccessibleRole.PushButton;
             button.Padding = new Padding(
                 this.calibrationButtonHorizontalPadding,
                 this.calibrationButtonVerticalPadding,
@@ -590,6 +607,7 @@ namespace TrafficView
             this.peakUploadBytesPerSecond = 0D;
             this.elapsedSeconds = 0;
             this.SelectedSettings = null;
+            this.calibratedSettings = null;
             this.allowClose = false;
             this.progressBar.Value = 0;
             this.statusLabel.Text = UiLanguage.Get("Calibration.RunningInitial", "Kalibration läuft... 0 / 30 s");
@@ -616,7 +634,10 @@ namespace TrafficView
                 this.currentSettings.CalibrationUploadPeakBytesPerSecond);
             try
             {
-                this.currentSettings.Save();
+                if (!this.currentSettings.Save())
+                {
+                    throw new IOException("Speichern der Adapter-Auswahl fehlgeschlagen.");
+                }
             }
             catch (Exception ex)
             {
@@ -648,6 +669,7 @@ namespace TrafficView
             }
 
             this.SelectedSettings = this.currentSettings.Clone();
+            this.calibratedSettings = null;
             this.allowClose = false;
             this.statusLabel.Text = UiLanguage.Format(
                 "Calibration.AdapterSavedStatus",
@@ -663,6 +685,7 @@ namespace TrafficView
         private void CancelButton_Click(object sender, EventArgs e)
         {
             this.SelectedSettings = null;
+            this.calibratedSettings = null;
             this.allowClose = true;
             this.DialogResult = DialogResult.Cancel;
             this.Close();
@@ -670,6 +693,11 @@ namespace TrafficView
 
         private void SaveButton_Click(object sender, EventArgs e)
         {
+            if (this.calibratedSettings != null)
+            {
+                this.SelectedSettings = this.calibratedSettings;
+            }
+
             if (this.SelectedSettings == null)
             {
                 return;
@@ -909,7 +937,7 @@ namespace TrafficView
                 IsUsefulCalibrationPeak(storedDownloadPeak) ||
                 IsUsefulCalibrationPeak(storedUploadPeak);
 
-            this.SelectedSettings = new MonitorSettings(
+            this.calibratedSettings = new MonitorSettings(
                 this.activeSettings != null ? this.activeSettings.AdapterId : this.currentSettings.AdapterId,
                 this.activeSettings != null ? this.activeSettings.AdapterName : this.currentSettings.AdapterName,
                 storedPeak,
@@ -1185,7 +1213,19 @@ namespace TrafficView
                     "Calibration.CompletedStatus",
                     "Kalibration abgeschlossen. DL {0} | UL {1}. Mit 'Speichern' bestätigen.",
                     "999,9 MB/s",
-                    "999,9 MB/s")
+                    "999,9 MB/s"),
+                UiLanguage.Get(
+                    "Calibration.CompletedWithoutUsefulTrafficStatus",
+                    "Kalibration abgeschlossen, aber ohne ausreichend messbaren Datenverkehr. Bitte Speedtest starten und neu messen."),
+                UiLanguage.Get(
+                    "Calibration.CloseHintDone",
+                    "Kalibration abgeschlossen. Bitte mit 'Speichern' bestätigen oder mit 'Abbrechen' schließen."),
+                UiLanguage.Get(
+                    "Calibration.CloseHintWaiting",
+                    "Bitte 'Abbrechen' verwenden oder die Kalibration abschließen und mit 'Speichern' bestätigen."),
+                UiLanguage.Format(
+                    "Calibration.SaveAdapterFailed",
+                    "Die Internetverbindung konnte nicht gespeichert werden. Bitte erneut versuchen.")
             };
 
             string longest = samples[0];

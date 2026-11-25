@@ -67,6 +67,7 @@ namespace TrafficView
                 TestMonitorSettingsClampsStoredPopupLocation();
                 TestDiagnosticsExportProtectsInternalFiles();
                 TestStoragePathContainment();
+                TestDialogsAreNotTopMostAndAccessible();
                 TestOverlayMouseUpPolicy();
                 TestTrafficUsageShutdownUsesNewGenerationWhenRescueFileIsLocked();
                 TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded();
@@ -2123,6 +2124,45 @@ namespace TrafficView
                 AssertTrue(
                     !AppStorage.IsPathWithinBaseDirectory(Path.Combine(root, "trafficview-ausserhalb.txt")),
                     "A path outside the base directory must not count as inside.");
+            }
+        }
+
+        private static void TestDialogsAreNotTopMostAndAccessible()
+        {
+            using (TransparencyForm transparencyForm = new TransparencyForm(50, null))
+            {
+                AssertTrue(!transparencyForm.TopMost, "The transparency dialog must not be top most.");
+                AssertTrue(
+                    !string.IsNullOrWhiteSpace(transparencyForm.AccessibleName),
+                    "The transparency dialog must expose an accessible name.");
+                AssertEqual(System.Windows.Forms.AccessibleRole.Dialog, transparencyForm.AccessibleRole, "The transparency dialog must expose the dialog role.");
+            }
+
+            using (UsageSummaryForm usageForm = new UsageSummaryForm(
+                new Func<UsageWindowData>(delegate
+                {
+                    return new UsageWindowData(
+                        "Adapter",
+                        new TrafficUsageSummary(),
+                        new TrafficUsageSummary(),
+                        new TrafficUsageSummary());
+                }),
+                new Func<bool>(delegate { return true; }),
+                new Func<long, string>(delegate(long bytes) { return bytes.ToString(); }),
+                new Func<string, bool>(delegate(string path) { return true; })))
+            {
+                AssertTrue(!usageForm.TopMost, "The usage window must not be top most.");
+                AssertEqual(System.Windows.Forms.AccessibleRole.Dialog, usageForm.AccessibleRole, "The usage window must expose the dialog role.");
+            }
+
+            using (CalibrationForm calibrationForm = new CalibrationForm(new MonitorSettings(
+                "adapter-dialog",
+                "Dialog Adapter",
+                0D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId)))
+            {
+                AssertTrue(!calibrationForm.TopMost, "The calibration dialog must not be top most.");
+                AssertEqual(System.Windows.Forms.AccessibleRole.Dialog, calibrationForm.AccessibleRole, "The calibration dialog must expose the dialog role.");
             }
         }
 

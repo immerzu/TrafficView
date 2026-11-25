@@ -21,7 +21,9 @@ namespace TrafficView
             this.ControlBox = false;
             this.AutoScaleMode = AutoScaleMode.Dpi;
             this.Font = SystemFonts.MessageBoxFont;
-            this.TopMost = true;
+            this.TopMost = false;
+            this.AccessibleName = this.Text;
+            this.AccessibleRole = AccessibleRole.Dialog;
             int compactSpacing = Math.Max(8, this.Font.Height / 2);
             int sectionSpacing = Math.Max(12, this.Font.Height - 1);
             int contentTop = Math.Max(14, this.Font.Height);
@@ -85,6 +87,8 @@ namespace TrafficView
 
             this.languageComboBox = new ComboBox();
             this.languageComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            this.languageComboBox.AccessibleName = UiLanguage.Get("StartupLanguage.Title", "Programmsprache");
+            this.languageComboBox.AccessibleRole = AccessibleRole.ComboBox;
             int comboBoxTop = languageLabel.Bottom + compactSpacing;
             int comboBoxHeight = Math.Max(comboBoxMinimumHeight, this.languageComboBox.PreferredHeight + 6);
             this.languageComboBox.SetBounds(contentLeft, comboBoxTop, contentWidth, comboBoxHeight);
@@ -109,6 +113,8 @@ namespace TrafficView
             this.saveButton.AutoSize = true;
             this.saveButton.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             this.saveButton.Text = UiLanguage.Get("StartupLanguage.Save", "Speichern");
+            this.saveButton.AccessibleName = this.saveButton.Text;
+            this.saveButton.AccessibleRole = AccessibleRole.PushButton;
             this.saveButton.Padding = new Padding(
                 saveButtonHorizontalPadding,
                 saveButtonVerticalPadding,
@@ -211,7 +217,9 @@ namespace TrafficView
             this.StartPosition = FormStartPosition.CenterScreen;
             this.AutoScaleMode = AutoScaleMode.Dpi;
             this.Font = SystemFonts.MessageBoxFont;
-            this.TopMost = true;
+            this.TopMost = false;
+            this.AccessibleName = this.Text;
+            this.AccessibleRole = AccessibleRole.Dialog;
             int compactSpacing = Math.Max(4, this.Font.Height / 3);
             int sectionSpacing = Math.Max(8, compactSpacing * 2);
             int horizontalPadding = Math.Max(16, this.Font.Height + 4);
@@ -283,6 +291,8 @@ namespace TrafficView
             this.valueLabel.SetBounds(contentRight - valueLabelWidth, valueLabelTop, valueLabelWidth, valueLabelHeight);
 
             this.transparencyTrackBar = new TrackBar();
+            this.transparencyTrackBar.AccessibleName = UiLanguage.Get("Transparency.Title", "Transparenzeinstellung");
+            this.transparencyTrackBar.AccessibleRole = AccessibleRole.Slider;
             this.transparencyTrackBar.Minimum = 0;
             this.transparencyTrackBar.Maximum = 100;
             this.transparencyTrackBar.TickFrequency = 10;
@@ -296,6 +306,8 @@ namespace TrafficView
 
             Button saveButton = new Button();
             saveButton.Text = UiLanguage.Get("Transparency.Save", "Speichern");
+            saveButton.AccessibleName = saveButton.Text;
+            saveButton.AccessibleRole = AccessibleRole.PushButton;
             saveButton.DialogResult = DialogResult.OK;
             saveButton.Padding = new Padding(buttonHorizontalPadding, buttonVerticalPadding, buttonHorizontalPadding, buttonVerticalPadding);
             saveButton.MinimumSize = new Size(minimumButtonWidth, minimumButtonHeight);
@@ -315,6 +327,8 @@ namespace TrafficView
 
             Button cancelButton = new Button();
             cancelButton.Text = UiLanguage.Get("Transparency.Close", "Schließen");
+            cancelButton.AccessibleName = cancelButton.Text;
+            cancelButton.AccessibleRole = AccessibleRole.PushButton;
             cancelButton.DialogResult = DialogResult.Cancel;
             cancelButton.Padding = new Padding(buttonHorizontalPadding, buttonVerticalPadding, buttonHorizontalPadding, buttonVerticalPadding);
             cancelButton.MinimumSize = new Size(minimumButtonWidth, minimumButtonHeight);

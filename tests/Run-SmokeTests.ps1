@@ -38,6 +38,9 @@ $sourceFiles = @(
     (Join-Path $sourceDir "NetworkSnapshot.cs"),
     (Join-Path $sourceDir "TrafficUsageLog.cs"),
     (Join-Path $sourceDir "TrafficUsageFormatter.cs"),
+    (Join-Path $sourceDir "DialogForms.cs"),
+    (Join-Path $sourceDir "UsageSummaryForm.cs"),
+    (Join-Path $sourceDir "CalibrationForm.cs"),
     $testSourcePath
 )
 
@@ -52,6 +55,7 @@ $sourceFiles = @(
     /reference:System.Drawing.dll `
     /reference:System.IO.Compression.dll `
     /reference:System.IO.Compression.FileSystem.dll `
+    /reference:System.Windows.Forms.dll `
     $sourceFiles
 
 if ($LASTEXITCODE -ne 0) {

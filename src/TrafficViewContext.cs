@@ -233,13 +233,14 @@ namespace TrafficView
                 string message = TrafficUsageLog.DescribeUnstoredUsage(this.trafficUsageLog.PendingRecordCount);
                 AppLog.Error(message, null);
 
+                // Bewusst nicht modal: ein unbeaufsichtigter Rechner darf beim Beenden
+                // nicht auf einen Klick warten. Der Hinweis bleibt zusaetzlich im Log.
                 try
                 {
-                    MessageBox.Show(
-                        message,
-                        "TrafficView",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning);
+                    this.notifyIcon.BalloonTipTitle = "TrafficView";
+                    this.notifyIcon.BalloonTipText = message;
+                    this.notifyIcon.BalloonTipIcon = ToolTipIcon.Warning;
+                    this.notifyIcon.ShowBalloonTip(10000);
                 }
                 catch (Exception ex)
                 {

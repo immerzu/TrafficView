@@ -239,10 +239,12 @@ Der Vorschau-Callback ist `ApplyTransparencySetting`, der `settings.Save()` aufr
 #### M-03 — Kalibrierung meldet Erfolg, obwohl das Speichern fehlgeschlagen ist
 **Datei:** `src\CalibrationForm.cs:617-631`, `src\MonitorSettings.cs:513-534` **[V]**
 `MonitorSettings.Save()` fängt alle Schreibfehler und kehrt normal zurück; der `catch` im Dialog ist damit unerreichbar. Bei schreibgeschütztem Ordner erscheint „Internetverbindung gespeichert: …" und der Dialog schließt. Auswirkung: stiller Verlust der Kalibrierung. Vorschlag: `bool Save()` zurückgeben und auswerten.
+**Status 2026-11-25:** **behoben** durch TV-GROSS-001/E — `Save()` liefert `bool`; `SaveAdapterButton_Click` wirft bei `false` in den vorhandenen Fehlerpfad.
 
 #### M-04 — Kalibrierungsdialog fixiert seine Größe an vier Beispieltexten; längere Statusmeldungen laufen heraus
 **Datei:** `src\CalibrationForm.cs:1169-1189`, `:494-506`, `:342-344`, `:944-946` **[S]**
 Bemessen wird gegen vier Beispieltexte, danach `MaximumSize = fixedSize`, `AutoScroll = false`. `Calibration.CloseHint*` und `Calibration.CompletedWithoutUsefulTrafficStatus` (länger, fehlt zudem in der INI, siehe M-10) sind nicht enthalten. Auswirkung: umgebrochener, abgeschnittener Statustext ohne Scrollmöglichkeit. Vorschlag: alle realen Texte bemessen oder Statuslabel mehrzeilig mit fester Höhenreserve.
+**Status 2026-11-25:** **behoben** durch TV-GROSS-001/E — die Bemessung nimmt zusätzlich `CompletedWithoutUsefulTrafficStatus`, beide `CloseHint`-Texte und `SaveAdapterFailed` auf; der Statuslabel bleibt mehrzeilig (`MaximumSize` = Umbruchbreite).
 
 #### M-05 — Skin-Fehlermeldungen sind hart deutsch (alle Sprachen betroffen)
 **Datei:** `src\PanelSkinCatalog.cs:133-148, 231-265, 861-1012, 1172`; Anzeige `TrafficViewContext.Skins.cs:134-141` **[S]**
@@ -385,14 +387,14 @@ Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:**
 | N-13 | Lesefehler beim Archiv-Enumeration setzt alle Summen auf 0 | `TrafficUsageLog.cs:222-244` | [S] wirkt wie Datenverlust, nur Logzeile — **behoben (TV-GROSS-001/B)**: pro Quelle getrennt gelesen, `IsIncomplete` in Fenster und Diagnose
 | N-14 | Ungültige Zeilen werden nie entfernt (bleiben dauerhaft im Bestand) | `TrafficUsageLog.cs:505-511`, `:592-598` | [S] vergrößern die Datei und halten H-04 am Leben — **behoben (TV-GROSS-001/B)**: wandern beim Rotieren ins Archiv
 | N-15 | Pfad-Enthaltensein bricht bei Installation im Laufwerkswurzelverzeichnis (`F:\` → `F:`) | `AppStorage.cs:230-246` | [S] `EnsurePortablePathAllowed` wird wirkungslos — **widerlegt (TV-GROSS-001/D)**: `TrimEnd` erzeugt `F:`, `StartsWith("F:" + "\")` bleibt korrekt (nachgemessen) |
-| N-16 | Kalibrierungs-Timer wird nie disposed | `CalibrationForm.cs:324-326`, `:364-380` | [S] Stop nur in `OnFormClosing` |
-| N-17 | `SelectedSettings` wird ohne „Speichern" gesetzt (Bestätigung nach 30 s) | `CalibrationForm.cs:912-956` | [S] bei Nicht-Nutzer-Schließen werden Messwerte bestätigt |
-| N-18 | „Verbrauchsdaten löschen" ohne Rückfrage | `UsageSummaryForm.cs:430-443` | [S] ein Klick löscht aktive Datei, Archiv und alle `.gz` |
-| N-19 | Dialoge sind `TopMost` und teils ohne Owner modal | `DialogForms.cs:22-24`, `CalibrationForm.cs:92-95` | [S] widerspricht der Design-Entscheidung „lokale Z-Order" |
-| N-20 | Keine Barrierefreiheits-Attribute (`AccessibleName`/`Role`/`TabIndex`) in `src\` | `grep` → 0 Treffer | [S] Screenreader erhalten nur Typ + Text |
-| N-21 | Gemischte `AutoScaleMode` ohne `AutoScaleDimensions` (Font vs. Dpi) | `CalibrationForm.cs:93`, `UsageSummaryForm.cs:151` | [S][Vermutung] doppelte DPI-Skalierung bei 125/150 % |
-| N-22 | Branding-Kopfzeile mit festen Pixelmaßen (286/72/82) neben fontabhängigen Elementen | `TrafficViewContext.Branding.cs:88-114` | [S] abgeschnittene Kopfzeile bei höherer DPI |
-| N-23 | Layout/Fonts werden bei Skin- oder Anzeigemoduswechsel nicht neu berechnet | `TrafficPopupForm.Settings.cs:93-95` | [V] `ApplyDpiLayout` nur bei Skalierung/Sektion/Taskbar; Skin-`ClientSize` und `SimpleValueFontSize` bleiben alt (Modusgröße selbst ist ein No-op, `Layout.cs:160-163`) |
+| N-16 | Kalibrierungs-Timer wird nie disposed | `CalibrationForm.cs:324-326`, `:364-380` | [S] Stop nur in `OnFormClosing` — **behoben (TV-GROSS-001/E)**: `Dispose` stoppt, entkoppelt und disposed den Timer |
+| N-17 | `SelectedSettings` wird ohne „Speichern" gesetzt (Bestätigung nach 30 s) | `CalibrationForm.cs:912-956` | [S] bei Nicht-Nutzer-Schließen werden Messwerte bestätigt — **behoben (TV-GROSS-001/E)**: `calibratedSettings` wird erst mit „Speichern" zu `SelectedSettings` |
+| N-18 | „Verbrauchsdaten löschen" ohne Rückfrage | `UsageSummaryForm.cs:430-443` | [S] ein Klick löscht aktive Datei, Archiv und alle `.gz` — **behoben (TV-GROSS-001/E)**: Rückfrage (Ja/Nein, Vorgabe Nein) |
+| N-19 | Dialoge sind `TopMost` und teils ohne Owner modal | `DialogForms.cs:22-24`, `CalibrationForm.cs:92-95` | [S] widerspricht der Design-Entscheidung „lokale Z-Order" | — **behoben (TV-GROSS-001/E)**: `TopMost = false`, Owner gesetzt |
+| N-20 | Keine Barrierefreiheits-Attribute (`AccessibleName`/`Role`/`TabIndex`) in `src\` | `grep` → 0 Treffer | [S] Screenreader erhalten nur Typ + Text — **behoben (TV-GROSS-001/E)**: `AccessibleName`/`AccessibleRole` in den Dialogen |
+| N-21 | Gemischte `AutoScaleMode` ohne `AutoScaleDimensions` (Font vs. Dpi) | `CalibrationForm.cs:93`, `UsageSummaryForm.cs:151` | [S][Vermutung] doppelte DPI-Skalierung bei 125/150 % — **nicht bestätigt (TV-GROSS-001/E)**: keine Änderung ohne Messung; Restrisiko bleibt |
+| N-22 | Branding-Kopfzeile mit festen Pixelmaßen (286/72/82) neben fontabhängigen Elementen | `TrafficViewContext.Branding.cs:88-114` | [S] abgeschnittene Kopfzeile bei höherer DPI — **behoben (TV-GROSS-001/E)**: Maße folgen der Menüschrift |
+| N-23 | Layout/Fonts werden bei Skin- oder Anzeigemoduswechsel nicht neu berechnet | `TrafficPopupForm.Settings.cs:93-95` | [V] `ApplyDpiLayout` nur bei Skalierung/Sektion/Taskbar; Skin-`ClientSize` und `SimpleValueFontSize` bleiben alt (Modusgröße selbst ist ein No-op, `Layout.cs:160-163`) — **behoben (TV-GROSS-001/E)**: Skin- und Moduswechsel lösen `ApplyDpiLayout` aus |
 | N-24 | `ScaleValue` erzwingt Minimum 1 → Nullkoordinaten verschieben sich um 1 px | `TrafficPopupForm.LayoutHelpers.cs:9-16` | [S] 1-px-Versätze bei 125/150 % |
 | N-25 | Z-Order-Reparatur bleibt dauerhaft „pending", wenn kein Vorgängerfenster existiert | `TrafficPopupForm.TaskbarZOrder.cs:59-63`, `:76-84` | [S] sinnlose Aufrufe alle 350 ms, kein Erfolgsnachweis |
 | N-26 | `manualDragMoveTimer` wird nie gestartet (15-ms-Drosselung wirkungslos) | `TrafficPopupForm.cs:92-95`, `InputDrag.cs:96-97` | [V] `grep .Start` → 0; jede `MouseMove` ruft direkt `SetWindowPos` |
@@ -424,7 +426,7 @@ Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:**
 | N-52 | `InflateRectangle` klemmt die Größe, nicht den Ursprung | `TrafficPopupForm.RenderingHelpers.cs:156-163` | [S] versetzter Innenring bei sehr kleinen Größen |
 | N-53 | Arrow-Bob-Animation an der Wanduhr (`TimeOfDay`) statt an der Animationszeit | `TrafficPopupForm.Arrows.cs:18` | [S] Phasensprung um Mitternacht/nach Pause |
 | N-54 | NaN in der Füllrate wird nicht abgefangen (`Math.Max/Min` mit NaN) | `TrafficPopupForm.RingSegments.cs:68-71` | [S] still leere Ringe, kein Absturz |
-| N-55 | `ClientSize` wird gesetzt, während noch das alte `MaximumSize` gilt | `TrafficPopupForm.Layout.cs:42-45` | [S][Vermutung] Klemmen bei größeren Skin-Größen |
+| N-55 | `ClientSize` wird gesetzt, während noch das alte `MaximumSize` gilt | `TrafficPopupForm.Layout.cs:42-45` | [S][Vermutung] Klemmen bei größeren Skin-Größen — **behoben (TV-GROSS-001/E)**: Grenzen werden vor `ClientSize` aufgehoben |
 | N-56 | `OnPaintBackground` rendert die komplette Oberfläche in einen bei `WS_EX_LAYERED` verworfenen Fenster-DC | `TrafficPopupForm.Rendering.cs:10-13`, `LifecycleWindowMode.cs:12` | [V] kein `Control.Invalidate`/`Control.Refresh` im Projekt (einziger Treffer: `Process.Refresh()` in `RuntimeDiagnostics.cs:30`); Last nur bei `WM_PAINT` |
 | N-57 | Asset-Cache versucht ein fehlgeschlagenes Laden nie erneut | `TrafficPopupForm.AssetsPanelBackground.cs:30-35` | [S] nachträglich erzeugte Panels werden bis Neustart ignoriert |
 | N-58 | Statischer Bitmap-Cache wird beim Pfadwechsel disposed, während Aufrufer zeichnen kann | `TrafficPopupForm.Assets.cs:98-107` | [S][Vermutung] nur bei zwei Popup-Instanzen |
@@ -1234,3 +1236,43 @@ Der Mutex heisst jetzt `Global\TrafficView.SingleInstance`; bei fehlenden Rechte
 
 - Das Klemmen auf ±32000 verhindert keine Fensterposition auf einem nicht angeschlossenen Monitor; die bestehende Fensterlogik bleibt zustaendig.
 - `Global\`-Mutexe koennen in eingeschraenkten Umgebungen (Terminal Services, restriktive Richtlinien) verweigert werden; dann gilt wieder der sitzungslokale Schutz.
+---
+
+## 25. Nachtrag TV-GROSS-001/E (2026-11-25): Dialoge und Bedienbarkeit
+
+Behandelt das Paket P-09: M-03, M-04, N-16..N-23, N-55, R-06.
+
+### 25.1 Kalibrierung (M-03, M-04, N-16, N-17)
+
+- Der Adapter-Speicherpfad wertet `Save()` aus und landet bei `false` im vorhandenen Fehlerpfad (Meldung, Dialog bleibt offen).
+- Die Groessenbemessung nimmt die fehlenden realen Texte auf (`CompletedWithoutUsefulTrafficStatus`, `CloseHintDone`, `CloseHintWaiting`, `SaveAdapterFailed`); der Statuslabel bricht weiterhin mehrzeilig um.
+- `Dispose` stoppt, entkoppelt und gibt den Kalibrierungs-Timer frei.
+- Das Messergebnis landet in `calibratedSettings` und wird erst mit "Speichern" zu `SelectedSettings`; Schliessen uebernimmt keine unbetaetigten Messwerte mehr.
+
+### 25.2 Dialoge (N-18, N-19, N-20, R-06)
+
+- "Verbrauchsdaten loeschen" fragt vorher nach (Ja/Nein, Vorgabe Nein).
+- Alle Dialoge sind nicht mehr `TopMost`; Calibrierung, Transparenz und Verbrauchsfenster bekommen das Popup als Owner, wenn es ein Handle hat.
+- Sprache, Transparenz, Verbrauchsfenster und Kalibrierung setzen `AccessibleName`/`AccessibleRole`; Kalibrierungs-Buttons erhalten sie zentral in `ConfigureDialogButton`.
+- Der Exit-Hinweis bei nicht gespeicherten Verbrauchsdaten ist ein BalloonTip statt einer modalen MessageBox; der Fehler bleibt im Log.
+
+### 25.3 Layout (N-22, N-23, N-55)
+
+- Der Branding-Kopf skaliert Hoehe, Logospalte und Panelbreite mit der Menueschrift (bei 100 % weiterhin 72/82/286).
+- `ApplySettings` loest `ApplyDpiLayout` auch bei Skin- und Anzeigemoduswechsel aus.
+- `ApplyDpiLayout` hebt `MinimumSize`/`MaximumSize` vor dem Setzen von `ClientSize` auf, damit ein kleinerer Vorgaenger-Skin die neue Groesse nicht klemmt.
+
+### 25.4 Nachweise
+
+| Test | Ergebnis |
+|---|---|
+| `TransparencyForm` | `TopMost` = `false`, `AccessibleName` gesetzt, Rolle Dialog |
+| `UsageSummaryForm` | `TopMost` = `false`, Rolle Dialog |
+| `CalibrationForm` | `TopMost` = `false`, Rolle Dialog |
+
+Die Dialoge werden im Smoke-Test instanziiert und wieder freigegeben; die uebrigen Punkte sind Code-Belege.
+
+### 25.5 Restproblem
+
+- **N-21 bleibt offen (nicht bestaetigt):** Die Vermutung "doppelte DPI-Skalierung" liess sich ohne Messung bei 125/150/200 % nicht pruefen. Ein Eingriff an `AutoScaleMode`/`AutoScaleDimensions` ohne Messung haette das Risiko erhoeht. Restrisiko: Ueberlauf oder doppelte Skalierung bei hoeherer DPI.
+- Die praktische Pruefung von Kalibrierung und Verbrauchsfenster (Klicken, Speichern, Loeschen) ist manuell und in diesem Lauf nicht erfolgt.
