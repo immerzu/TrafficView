@@ -62,6 +62,8 @@ namespace TrafficView
         private const string CompressedArchiveFileNameSuffix = ".txt.gz";
         private const long MaxActiveUsageFileBytes = 2L * 1024L * 1024L;
         private const string UsageRescueFileName = "Verbrauch.notgespeichert.txt";
+        private const string UsageRescueFilePattern = "Verbrauch.notgespeichert*.txt";
+        private const string UsageRescueTransactionSuffix = ".meta";
         private const int FlushPendingRecordThreshold = 8;
         private const int FlushIntervalSeconds = 15;
         private const int FlushWorkerPollIntervalMs = 1000;
@@ -360,31 +362,37 @@ namespace TrafficView
                 {
                     EnsureUsageDirectoryExists();
 
-                    // Eine vorhandene Rettungsdatei zuerst abschliessen, damit nicht zwei
-                    // Generationen in einer Transaktion vermischt werden.
-                    if (File.Exists(rescuePath) && !this.ImportRescueFileLocked() && File.Exists(rescuePath))
+                    // Offene Transaktionen zuerst abschliessen. Bleibt eine offen, werden die
+                    // neuen Daten in eine eigene Datei geschrieben - niemals in eine laufende
+                    // Transaktion hinein (sonst waere der Positionsnachweis wertlos).
+                    bool openTransactionRemains = false;
+                    if (EnumerateRescueFilePaths().Count > 0)
                     {
-                        AppLog.WarnOnce(
-                            "traffic-usage-rescue-merge-ambiguous",
-                            "Vorhandene Rettungsdaten konnten beim Beenden nicht abgeschlossen werden; sie werden in dieselbe Rettungsdatei uebernommen. Eine Doppelbuchung ist moeglich.");
+                        this.ImportRescueFilesLocked();
+                        openTransactionRemains = EnumerateRescueFilePaths().Count > 0;
                     }
 
-                    List<string> rescueLines = File.Exists(rescuePath)
-                        ? ReadAllTrimmedUsageLines(rescuePath)
-                        : new List<string>();
-                    rescueLines.AddRange(linesToWrite);
+                    if (openTransactionRemains)
+                    {
+                        rescuePath = CreateUniqueRescueFilePath();
+                        transactionPath = rescuePath + UsageRescueTransactionSuffix;
+
+                        AppLog.WarnOnce(
+                            "traffic-usage-rescue-new-generation",
+                            "Offene Rettungsdaten konnten nicht abgeschlossen werden; die neuen Daten werden in einer eigenen Rettungsdatei gesichert.");
+                    }
 
                     List<string> validLines = new List<string>();
-                    for (int i = 0; i < rescueLines.Count; i++)
+                    for (int i = 0; i < linesToWrite.Count; i++)
                     {
                         TrafficUsageRecord record;
-                        if (TryParseRecord(rescueLines[i], out record))
+                        if (TryParseRecord(linesToWrite[i], out record))
                         {
-                            validLines.Add(rescueLines[i]);
+                            validLines.Add(linesToWrite[i]);
                         }
                     }
 
-                    AtomicWriteAllLines(rescuePath, rescueLines);
+                    AtomicWriteAllLines(rescuePath, linesToWrite);
 
                     if (validLines.Count > 0)
                     {
@@ -398,7 +406,7 @@ namespace TrafficView
                     }
                     else
                     {
-                        DeleteIfExists(transactionPath);
+                        TryDeleteFile(transactionPath);
                     }
                 }
 
@@ -477,7 +485,7 @@ namespace TrafficView
                     {
                         lock (this.operationGate)
                         {
-                            this.ImportRescueFileLocked();
+                            this.ImportRescueFilesLocked();
                         }
                     }
 
@@ -572,22 +580,41 @@ namespace TrafficView
         }
 
         /// <summary>
-        /// Uebernimmt die Rettungsdatei aus einem frueheren Lauf. Ob eine Uebernahme
-        /// bereits stattgefunden hat, wird ueber eine Transaktionsdatei mit der exakten
-        /// Byteposition des Anhangs nachgewiesen - nicht ueber die Gleichheit von Zeilen.
-        /// Dadurch bleiben unabhaengig entstandene, inhaltlich identische Datensaetze erhalten.
+        /// Uebernimmt alle offenen Rettungsdateien. Jede Datei ist eine eigene Transaktion;
+        /// offene Transaktionen werden nicht zusammengefuehrt.
         /// </summary>
-        private bool ImportRescueFileLocked()
+        private bool ImportRescueFilesLocked()
         {
-            string rescuePath = GetUsageRescueFilePath();
-            string transactionPath = GetUsageRescueTransactionFilePath();
+            List<string> rescuePaths = EnumerateRescueFilePaths();
+            bool allSucceeded = true;
+
+            for (int i = 0; i < rescuePaths.Count; i++)
+            {
+                if (!this.ImportSingleRescueFileLocked(rescuePaths[i]))
+                {
+                    allSucceeded = false;
+                }
+            }
+
+            this.RegisterRescueImportResult(allSucceeded);
+            return allSucceeded;
+        }
+
+        /// <summary>
+        /// Uebernimmt eine Rettungsdatei. Ob eine Uebernahme bereits stattgefunden hat, wird
+        /// ueber eine Transaktionsdatei mit der exakten Byteposition des Anhangs nachgewiesen -
+        /// nicht ueber die Gleichheit von Zeilen. Dadurch bleiben unabhaengig entstandene,
+        /// inhaltlich identische Datensaetze erhalten.
+        /// </summary>
+        private bool ImportSingleRescueFileLocked(string rescuePath)
+        {
+            string transactionPath = rescuePath + UsageRescueTransactionSuffix;
 
             try
             {
                 if (!File.Exists(rescuePath))
                 {
-                    DeleteIfExists(transactionPath);
-                    this.RegisterRescueImportResult(true);
+                    TryDeleteFile(transactionPath);
                     return true;
                 }
 
@@ -611,11 +638,11 @@ namespace TrafficView
                 if (validLines.Count == 0)
                 {
                     // Nichts Uebernehmbares: unlesbare Zeilen bleiben erhalten, keine Transaktion noetig.
-                    DeleteIfExists(transactionPath);
+                    TryDeleteFile(transactionPath);
 
                     if (invalidLines.Count == 0)
                     {
-                        DeleteIfExists(rescuePath);
+                        TryDeleteFile(rescuePath);
                     }
                     else
                     {
@@ -627,7 +654,6 @@ namespace TrafficView
                                 rescuePath));
                     }
 
-                    this.RegisterRescueImportResult(true);
                     return true;
                 }
 
@@ -645,8 +671,7 @@ namespace TrafficView
                         IsPayloadPresentAtOffset(usagePath, transaction.TargetOffset, payload, payloadHash))
                     {
                         // Der Anhang dieser Transaktion ist nachweislich vorhanden.
-                        this.CompleteRescueImport(rescuePath, transactionPath, invalidLines);
-                        return true;
+                        return this.CompleteRescueImport(rescuePath, transactionPath, invalidLines);
                     }
                 }
                 else
@@ -674,16 +699,13 @@ namespace TrafficView
                     AppLog.WarnOnce(
                         "traffic-usage-rescue-verify-failed",
                         "Uebernommene Verbrauchsdaten konnten in der Verbrauchsdatei nicht nachgewiesen werden; die Rettungsdatei bleibt erhalten.");
-                    this.RegisterRescueImportResult(false);
                     return false;
                 }
 
-                this.CompleteRescueImport(rescuePath, transactionPath, invalidLines);
-                return true;
+                return this.CompleteRescueImport(rescuePath, transactionPath, invalidLines);
             }
             catch (Exception ex)
             {
-                this.RegisterRescueImportResult(false);
                 AppLog.WarnOnce(
                     "traffic-usage-rescue-import-failed",
                     string.Format(
@@ -694,11 +716,21 @@ namespace TrafficView
             }
         }
 
-        private void CompleteRescueImport(string rescuePath, string transactionPath, List<string> invalidLines)
+        private bool CompleteRescueImport(string rescuePath, string transactionPath, List<string> invalidLines)
         {
             if (invalidLines.Count == 0)
             {
-                DeleteIfExists(rescuePath);
+                if (!TryDeleteFile(rescuePath))
+                {
+                    // Die Rettungsdatei ist noch gesperrt: Die Transaktionsdatei bleibt als
+                    // Nachweis erhalten, damit ein spaeterer Versuch nicht doppelt anhaengt.
+                    AppLog.WarnOnce(
+                        "traffic-usage-rescue-delete-failed",
+                        string.Format(
+                            "Die Rettungsdatei '{0}' konnte nach der Uebernahme nicht entfernt werden; die Transaktionsinformation bleibt erhalten.",
+                            rescuePath));
+                    return false;
+                }
             }
             else
             {
@@ -712,8 +744,63 @@ namespace TrafficView
                         rescuePath));
             }
 
-            DeleteIfExists(transactionPath);
-            this.RegisterRescueImportResult(true);
+            TryDeleteFile(transactionPath);
+            return true;
+        }
+
+        /// <summary>
+        /// Loescht eine Datei und meldet, ob sie danach wirklich weg ist.
+        /// </summary>
+        private static bool TryDeleteFile(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return true;
+            }
+
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+
+                return !File.Exists(path);
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "traffic-usage-file-delete-failed",
+                    string.Format("Datei konnte nicht geloescht werden: '{0}'.", path),
+                    ex);
+                return false;
+            }
+        }
+
+        private static string CreateUniqueRescueFilePath()
+        {
+            string directoryPath = GetUsageBaseDirectory();
+            string baseName = Path.GetFileNameWithoutExtension(UsageRescueFileName);
+            string extension = Path.GetExtension(UsageRescueFileName);
+
+            for (int attempt = 0; attempt < 100; attempt++)
+            {
+                string candidatePath = Path.Combine(
+                    directoryPath,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0}.{1}{2}",
+                        baseName,
+                        Guid.NewGuid().ToString("N").Substring(0, 12),
+                        extension));
+
+                if (!File.Exists(candidatePath))
+                {
+                    return candidatePath;
+                }
+            }
+
+            throw new IOException("Es konnte kein freier Dateiname fuer die Rettungsdatei gefunden werden.");
         }
 
         private static byte[] BuildRescuePayload(List<string> lines)
@@ -988,8 +1075,13 @@ namespace TrafficView
                 {
                     MoveToDeleteBackupIfExists(activePath, deleteBackups);
                     MoveToDeleteBackupIfExists(archivePath, deleteBackups);
-                    MoveToDeleteBackupIfExists(GetUsageRescueFilePath(), deleteBackups);
-                    MoveToDeleteBackupIfExists(GetUsageRescueTransactionFilePath(), deleteBackups);
+
+                    foreach (string rescueFilePath in EnumerateRescueFilePaths())
+                    {
+                        MoveToDeleteBackupIfExists(rescueFilePath, deleteBackups);
+                        MoveToDeleteBackupIfExists(rescueFilePath + UsageRescueTransactionSuffix, deleteBackups);
+                    }
+
                     foreach (string compressedArchivePath in EnumerateCompressedArchiveFilePaths())
                     {
                         MoveToDeleteBackupIfExists(compressedArchivePath, deleteBackups);
@@ -1211,7 +1303,52 @@ namespace TrafficView
 
         public static string GetUsageRescueTransactionFilePath()
         {
-            return GetUsageRescueFilePath() + ".meta";
+            return GetUsageRescueFilePath() + UsageRescueTransactionSuffix;
+        }
+
+        /// <summary>
+        /// Liefert alle noch offenen Rettungsdateien (aeltere und neue Generationen).
+        /// </summary>
+        public static List<string> EnumerateRescueFilePaths()
+        {
+            List<string> rescuePaths = new List<string>();
+            string directoryPath = GetUsageBaseDirectory();
+
+            if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
+            {
+                return rescuePaths;
+            }
+
+            string[] foundPaths = Directory.GetFiles(
+                directoryPath,
+                UsageRescueFilePattern,
+                SearchOption.TopDirectoryOnly);
+            Array.Sort(foundPaths, StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < foundPaths.Length; i++)
+            {
+                if (!foundPaths[i].EndsWith(UsageRescueTransactionSuffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    rescuePaths.Add(foundPaths[i]);
+                }
+            }
+
+            return rescuePaths;
+        }
+
+        /// <summary>
+        /// Beschreibt den Datenverlust, wenn beim Beenden nicht gespeichert werden konnte.
+        /// </summary>
+        public static string DescribeUnstoredUsage(int pendingRecords)
+        {
+            if (pendingRecords > 0)
+            {
+                return string.Format(
+                    "{0} Verbrauchssaetze konnten beim Beenden nicht gespeichert werden und gehen verloren.",
+                    pendingRecords);
+            }
+
+            return "Die Verbrauchsdaten konnten beim Beenden nicht sicher gespeichert werden.";
         }
 
         public static string GetAdapterKey(MonitorSettings settings)

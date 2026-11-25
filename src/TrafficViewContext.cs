@@ -227,7 +227,29 @@ namespace TrafficView
         protected override void ExitThreadCore()
         {
             this.PersistCurrentSettings(true);
-            this.trafficUsageLog.Shutdown(TimeSpan.FromSeconds(5));
+
+            if (!this.trafficUsageLog.Shutdown(TimeSpan.FromSeconds(5)))
+            {
+                string message = TrafficUsageLog.DescribeUnstoredUsage(this.trafficUsageLog.PendingRecordCount);
+                AppLog.Error(message, null);
+
+                try
+                {
+                    MessageBox.Show(
+                        message,
+                        "TrafficView",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.WarnOnce(
+                        "traffic-usage-exit-message-failed",
+                        "Der Hinweis auf nicht gespeicherte Verbrauchsdaten konnte nicht angezeigt werden.",
+                        ex);
+                }
+            }
+
             this.notifyIcon.Visible = false;
             this.notifyIcon.Dispose();
             this.sharedMenu.Dispose();

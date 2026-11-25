@@ -855,7 +855,7 @@ Ablauf beim Start (im Hintergrundauftrag, unter dem Vorgangs-Lock):
 ### 16.4 Rotation und erneute Rettung
 
 - Solange eine Transaktionsdatei existiert, wird die Wartung (`RunMaintenanceIfNeeded`) übersprungen: Eine Rotation würde die aufgezeichnete Byteposition verschieben und den Nachweis entwerten.
-- Beim Beenden wird eine vorhandene Rettungsdatei zuerst abgeschlossen. Gelingt das nicht, werden die neuen Zeilen in dieselbe Datei übernommen und die Metadaten auf „unbekannt" gesetzt; der Fall wird als mögliche Doppelbuchung protokolliert (Daten bleiben erhalten, nichts wird stillschweigend verworfen).
+- Beim Beenden wird eine vorhandene Rettungsdatei zuerst abgeschlossen. Gelingt das nicht, werden die neuen Zeilen in eine **eigene** Rettungsdatei geschrieben (eigene Transaktion); offene Transaktionen werden nicht zusammengeführt (siehe §17).
 - `ClearAll` löscht Rettungsdatei und Metadaten.
 
 ### 16.5 Nachweise (isolierte Läufe)
@@ -877,3 +877,49 @@ Ablauf beim Start (im Hintergrundauftrag, unter dem Vorgangs-Lock):
 | `src\TrafficUsageLog.cs` | Transaktionsmetadaten, Positions-/Prüfsummennachweis, atomarer Anhang mit exakter Position, Wartungssperre bei offener Transaktion, Zusammenführung beim Beenden |
 | `tests\TrafficView.SmokeTests.cs` | vier neue Tests (identische Datensätze, unterbrochener Anhang, Rotation, erneute Rettung); bestehende Rettungstests auf Transaktionen umgestellt |
 | `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, §15.2/§15.3 als überholt markiert |
+
+---
+
+## 17. Nachtrag TV-FIX-003C (2026-11-25): Offene Transaktionen bleiben getrennt
+
+### 17.1 Bestätigter Fehler
+
+Beim Beenden wurden neue Rettungsdaten in eine **vorhandene** Rettungsdatei übernommen und die Metadaten auf „Position unbekannt" zurückgesetzt. War die darin beschriebene Transaktion bereits angehängt (nur das Aufräumen stand aus), verlor der nächste Import den Nachweis und buchte die alten Zeilen erneut.
+
+**Reproduktion** (gleicher Ausgangszustand für beide Stände: `Verbrauch.txt` enthält Datensatz A, Rettungsdatei enthält A mit `targetOffset=0`; danach wird A's Datei gesperrt und ein neuer Datensatz B gerettet):
+
+| Stand | Rettungsdateien | Zeilen in `Verbrauch.txt` | Download/Upload |
+|---|---|---|---|
+| vorher `b7a9849` | 1 (A+B zusammengeführt) | **3** (erwartet 2) | **160/80** (erwartet 110/55) |
+| nachher | 2 (je eine Transaktion) | **2** | **110/55** |
+
+A wurde also doppelt gebucht. Zusätzlich konnte ein fehlgeschlagenes Löschen der Rettungsdatei unbemerkt die Transaktionsinformation vernichten (`DeleteIfExists` schluckte den Fehler), was denselben Effekt beim nächsten Start hatte.
+
+### 17.2 Korrektur
+
+1. **Keine Zusammenführung:** Ist nach dem Abschlussversuch noch eine Rettungsdatei offen, werden die neuen Zeilen in eine eigene Datei `Verbrauch.notgespeichert.<id>.txt` mit eigener Metadatei geschrieben. Der Import verarbeitet **alle** Rettungsdateien (`Verbrauch.notgespeichert*.txt`), jede mit eigenem Positions-/Prüfsummennachweis.
+2. **Löschfehler nicht mehr verschluckt:** `CompleteRescueImport` prüft, ob die Rettungsdatei wirklich entfernt wurde. Bleibt sie gesperrt, bleibt die Metadatei als Nachweis erhalten und der Import wird erneut versucht — kein zweiter Anhang.
+3. **`ClearAll`** löscht alle Rettungsgenerationen samt Metadaten.
+
+### 17.3 Fehlgeschlagener Shutdown im Anwendungscontroller
+
+`TrafficViewContext.ExitThreadCore()` ignorierte das Ergebnis von `Shutdown()` — nicht gespeicherte Daten verschwanden stillschweigend (nur eine Logzeile). Jetzt wird bei `false` zusätzlich eine Warnmeldung angezeigt (`TrafficUsageLog.DescribeUnstoredUsage`), mit Anzahl der verlorenen Sätze oder einem allgemeinen Hinweis, wenn die Anzahl unbekannt ist. Die Meldungstexte sind über eine statische, testbare Funktion gekapselt.
+
+### 17.4 Nachweise
+
+| Fall | Ergebnis |
+|---|---|
+| Offene Transaktion + neuer Shutdown | 2 getrennte Rettungsdateien, danach 2 Zeilen/110/55 (vorher 3/160/80) |
+| Löschen der Rettungsdatei gesperrt | Datei und Metadaten bleiben, kein zweiter Anhang (1 Zeile/70/35); nach Freigabe Aufräumen ohne Doppelbuchung |
+| Feste Rettungsdatei gesperrt | neue Generation wird geschrieben, 3 Sätze erhalten, nach Import 3 Zeilen/120/60 |
+| Zwei Shutdowns | zwei Transaktionen, nach Import 2 Zeilen/100/50 |
+| Meldungstext | enthält die Anzahl bzw. den allgemeinen Hinweis |
+
+### 17.5 Geänderte Dateien
+
+| Datei | Änderung |
+|---|---|
+| `src\TrafficUsageLog.cs` | Rettungsdateien je Transaktion, Import über alle Dateien, Löschprüfung mit Metadaten-Erhalt, `DescribeUnstoredUsage`, `ClearAll` über alle Generationen |
+| `src\TrafficViewContext.cs` | fehlgeschlagenes `Shutdown()` wird protokolliert und gemeldet |
+| `tests\TrafficView.SmokeTests.cs` | drei neue Tests (offene Transaktion, Löschsperre, Meldung), zwei bestehende an die Getrennt-Strategie angepasst |
+| `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, §16.4 korrigiert |

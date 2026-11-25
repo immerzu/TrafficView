@@ -66,7 +66,10 @@ namespace TrafficView
                 TestTrafficUsageRescueImportResumesAfterInterruptedAppend();
                 TestTrafficUsageRescueImportBlocksRotation();
                 TestTrafficUsageRescueMergeOnRepeatedShutdown();
-                TestTrafficUsageShutdownReportsFailureWhenRescueIsNotWritable();
+                TestTrafficUsageShutdownKeepsOpenTransactionSeparate();
+                TestTrafficUsageRescueDeleteFailureKeepsTransaction();
+                TestTrafficUsageUnstoredUsageMessage();
+                TestTrafficUsageShutdownUsesNewGenerationWhenRescueFileIsLocked();
                 TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded();
                 TestTrafficUsageExportDuringBackgroundFlush();
                 TestTrafficUsageLogRoundTrip();
@@ -1064,7 +1067,7 @@ namespace TrafficView
             AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after importing valid rescue lines.");
         }
 
-        private static void TestTrafficUsageShutdownReportsFailureWhenRescueIsNotWritable()
+        private static void TestTrafficUsageShutdownUsesNewGenerationWhenRescueFileIsLocked()
         {
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
@@ -1101,12 +1104,23 @@ namespace TrafficView
             }
 
             AssertTrue(
-                !shutdownResult,
-                "Shutdown must not report success when neither the usage file nor the rescue file can be written.");
-            AssertEqual(3, log.PendingRecordCount, "Unstored records must stay pending when the rescue file is not writable.");
+                shutdownResult,
+                "Shutdown should rescue the records into a new generation when the fixed rescue file is locked.");
+            AssertEqual(0, log.PendingRecordCount, "Rescued records should no longer be pending.");
+            AssertEqual(3, CountRescueLines(), "All pending records must be preserved in a rescue file.");
 
-            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed once the files are writable again.");
-            AssertEqual(0, log.PendingRecordCount, "Pending records should be stored after the retry.");
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "A second shutdown should succeed after the files are writable again.");
+
+            TrafficUsageLog importLog = new TrafficUsageLog();
+            importLog.RequestRescueImport();
+            AssertTrue(WaitForRescueFilesRemoved(15000), "All rescue generations should be imported.");
+
+            AssertEqual(3, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "Every rescued record should be stored exactly once.");
+            TrafficUsageSummaries summaries = importLog.GetSummaries(settings);
+            AssertEqual(120L, summaries.Daily.DownloadBytes, "Rescued download bytes should be counted.");
+            AssertEqual(60L, summaries.Daily.UploadBytes, "Rescued upload bytes should be counted.");
+
+            AssertTrue(importLog.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the import.");
         }
 
         private static void TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded()
@@ -1379,21 +1393,153 @@ namespace TrafficView
                 AssertTrue(secondLog.Shutdown(TimeSpan.FromSeconds(2)), "Second shutdown should rescue the sample as well.");
             }
 
-            AssertEqual(2, File.ReadAllLines(TrafficUsageLog.GetUsageRescueFilePath()).Length, "Both rescue generations must be kept.");
+            AssertEqual(2, TrafficUsageLog.EnumerateRescueFilePaths().Count, "Each rescue generation must keep its own transaction file.");
+            AssertEqual(2, CountRescueLines(), "Both rescue generations must be kept.");
 
             TrafficUsageLog importLog = new TrafficUsageLog();
             importLog.RequestRescueImport();
             AssertTrue(
-                WaitForFileRemoved(TrafficUsageLog.GetUsageRescueFilePath(), 15000),
-                "Merged rescue data should be imported.");
+                WaitForRescueFilesRemoved(15000),
+                "All rescue generations should be imported.");
 
             AssertEqual(2, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "Both rescued records should be stored exactly once.");
 
             TrafficUsageSummaries summaries = importLog.GetSummaries(settings);
-            AssertEqual(100L, summaries.Daily.DownloadBytes, "Merged rescued bytes must be counted.");
-            AssertEqual(50L, summaries.Daily.UploadBytes, "Merged rescued bytes must be counted.");
+            AssertEqual(100L, summaries.Daily.DownloadBytes, "Rescued bytes must be counted exactly once.");
+            AssertEqual(50L, summaries.Daily.UploadBytes, "Rescued bytes must be counted exactly once.");
 
-            AssertTrue(importLog.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the merge test.");
+            AssertTrue(importLog.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the rescue test.");
+        }
+
+        private static void TestTrafficUsageShutdownKeepsOpenTransactionSeparate()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-open-tx",
+                "Open Transaction Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            // Zustand: Die erste Transaktion wurde bereits angehaengt, das Aufraeumen steht aus.
+            string firstLine = CreateRescueLine("adapter-open-tx", 50L, 25L, 5);
+            File.WriteAllLines(TrafficUsageLog.GetUsageFilePath(), new string[] { firstLine });
+            WriteRescueFile(firstLine);
+            WriteRescueTransactionFile(1, BuildRescuePayload(firstLine), 0L);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            bool rescueResult;
+
+            using (FileStream lockStream = new FileStream(
+                TrafficUsageLog.GetUsageFilePath(),
+                FileMode.Open,
+                FileAccess.ReadWrite,
+                FileShare.None))
+            {
+                AssertTrue(log.QueueUsage(settings, 60L, 30L), "New sample should be queued while a transaction is open.");
+                rescueResult = log.Shutdown(TimeSpan.FromSeconds(2));
+            }
+
+            AssertTrue(rescueResult, "New data must be rescued even while a transaction is open.");
+            AssertEqual(0, log.PendingRecordCount, "Rescued records should no longer be pending.");
+            AssertEqual(2, TrafficUsageLog.EnumerateRescueFilePaths().Count, "The open transaction must stay separate from the new generation.");
+            AssertEqual(2, CountRescueLines(), "Both the open and the newly rescued records must be present.");
+            AssertEqual(1, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "The locked usage file must stay unchanged.");
+
+            TrafficUsageLog importLog = new TrafficUsageLog();
+            importLog.RequestRescueImport();
+            AssertTrue(WaitForRescueFilesRemoved(20000), "Both rescue transactions should be imported.");
+
+            AssertEqual(2, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "Open and new records must be stored exactly once.");
+
+            TrafficUsageSummaries summaries = importLog.GetSummaries(settings);
+            AssertEqual(110L, summaries.Daily.DownloadBytes, "The open transaction must not be booked twice.");
+            AssertEqual(55L, summaries.Daily.UploadBytes, "The open transaction must not be booked twice.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "First log should shut down cleanly.");
+            AssertTrue(importLog.Shutdown(TimeSpan.FromSeconds(5)), "Import log should shut down cleanly.");
+        }
+
+        private static void TestTrafficUsageRescueDeleteFailureKeepsTransaction()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-delete",
+                "Delete Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            string line = CreateRescueLine("adapter-delete", 70L, 35L, 3);
+            File.WriteAllLines(TrafficUsageLog.GetUsageFilePath(), new string[] { line });
+            WriteRescueFile(line);
+            WriteRescueTransactionFile(1, BuildRescuePayload(line), 0L);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            using (FileStream readLock = new FileStream(
+                TrafficUsageLog.GetUsageRescueFilePath(),
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read))
+            {
+                log.RequestRescueImport();
+                Thread.Sleep(3000);
+
+                AssertTrue(File.Exists(TrafficUsageLog.GetUsageRescueFilePath()), "The locked rescue file must stay.");
+                AssertTrue(
+                    File.Exists(TrafficUsageLog.GetUsageRescueTransactionFilePath()),
+                    "The transaction proof must stay while the rescue file cannot be removed.");
+                AssertEqual(1, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "The import must not append twice.");
+            }
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Log should shut down cleanly.");
+
+            TrafficUsageLog cleanupLog = new TrafficUsageLog();
+            cleanupLog.RequestRescueImport();
+            AssertTrue(WaitForRescueFilesRemoved(20000), "The rescue file should be cleaned up after the lock is released.");
+
+            AssertEqual(1, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "Cleanup must not append the record again.");
+
+            TrafficUsageSummaries summaries = cleanupLog.GetSummaries(settings);
+            AssertEqual(70L, summaries.Daily.DownloadBytes, "The record must be counted exactly once.");
+            AssertEqual(35L, summaries.Daily.UploadBytes, "The record must be counted exactly once.");
+
+            AssertTrue(cleanupLog.Shutdown(TimeSpan.FromSeconds(5)), "Cleanup log should shut down cleanly.");
+        }
+
+        private static void TestTrafficUsageUnstoredUsageMessage()
+        {
+            string withCount = TrafficUsageLog.DescribeUnstoredUsage(7);
+            AssertTrue(withCount.Length > 0, "The unstored-usage message must not be empty.");
+            AssertTrue(withCount.Contains("7"), "The message must name the number of unstored records.");
+
+            string withoutCount = TrafficUsageLog.DescribeUnstoredUsage(0);
+            AssertTrue(withoutCount.Length > 0, "The unstored-usage message must not be empty.");
+            AssertTrue(withoutCount != withCount, "The message must distinguish known and unknown record counts.");
+        }
+
+        private static int CountRescueLines()
+        {
+            int total = 0;
+            foreach (string path in TrafficUsageLog.EnumerateRescueFilePaths())
+            {
+                total += File.ReadAllLines(path).Length;
+            }
+
+            return total;
+        }
+
+        private static bool WaitForRescueFilesRemoved(int timeoutMilliseconds)
+        {
+            return WaitForCondition(
+                delegate() { return TrafficUsageLog.EnumerateRescueFilePaths().Count == 0; },
+                timeoutMilliseconds);
         }
 
         private static byte[] BuildRescuePayload(params string[] lines)
