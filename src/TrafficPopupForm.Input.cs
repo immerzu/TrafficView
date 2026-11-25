@@ -10,6 +10,7 @@ namespace TrafficView
             control.MouseDown += this.Control_MouseDown;
             control.MouseMove += this.Control_MouseMove;
             control.MouseUp += this.Control_MouseUp;
+            control.MouseCaptureChanged += this.Control_MouseCaptureChanged;
         }
 
         private void SuppressOverlayContextMenus()

@@ -25,6 +25,7 @@ $sourceFiles = @(
     (Join-Path $sourceDir "DiagnosticsExport.cs"),
     (Join-Path $sourceDir "UiLanguage.cs"),
     (Join-Path $sourceDir "MonitorSettings.cs"),
+    (Join-Path $sourceDir "OverlayMouseUpPolicy.cs"),
     (Join-Path $sourceDir "PanelSkinDefinition.cs"),
     (Join-Path $sourceDir "PanelSkinCatalog.cs"),
     (Join-Path $sourceDir "RuntimeDiagnostics.cs"),

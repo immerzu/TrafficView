@@ -130,6 +130,7 @@ Legende Schweregrad: **Hoch** = Funktion für alle Nutzer defekt / Datenverlust 
 - **Ursache:** Bei Rechtshänder-Einstellung sind „Menü-Taste" und „Zieh-Taste" beide `Left`. Das linke `MouseUp` läuft immer in den Menü-Zweig, der mit `return` endet. Der Commit-Zweig ist nur bei gespiegelten Maustasten (`MouseButtonsSwapped == true`) erreichbar.
 - **Auswirkung:** (a) `PopupForm_OverlayLocationCommitted` wird nach einem Ziehen nicht ausgelöst → sofortiges Speichern der Position und `TryGetAutomaticTaskbarIntegrationStateChange` (automatische Taskleisten-Integration beim Ablegen auf der Taskleiste) entfallen; (b) `TryToggleTaskbarSectionModeFromLeftDrag` (`TaskbarRefreshState.cs:84-152`) hat damit **keinen** erreichbaren Aufrufer mehr — die in `README.md` beschriebene Funktion „weiteres Ziehen nach links wechselt zwischen beide Teile / nur rechts" ist wirkungslos. Die Position geht beim normalen Beenden nicht verloren, weil `PersistSettingsOnExit` sie nachzieht (`TrafficViewContext.cs:252-258`).
 - **Nachweis:** Kontrollfluss oben; `grep OnOverlayLocationCommitted` → nur `InputDrag.cs:180` aus der Mauslogik; `grep TryToggleTaskbarSectionModeFromLeftDrag` → nur `InputDrag.cs:169`.
+- **Status 2026-11-25:** **behoben** durch TV-FIX-005 (siehe §19) — die Entscheidung liegt jetzt in `OverlayMouseUpPolicy`: Klick → Menü, abgeschlossenes Ziehen → Commit, unabhängig von der Maustastenbelegung.
 - **Vorschlag:** Reihenfolge umdrehen (zuerst `leftMousePressed`/`dragMoved` prüfen, Menü nur wenn nicht gezogen) oder die Menü-Taste auf `Right` festlegen. Regressionstest über eine extrahierte Zustandslogik.
 
 #### H-02 — Fehlgeschlagener Build kann Nutzereinstellungen und Verbrauchsdaten dauerhaft zerstören
@@ -295,6 +296,7 @@ Der Aufrufer kennt den echten Taskleisten-Monitor, übergibt ihn aber nicht. Aus
 #### M-13 — Unterbrochener Maus-Capture friert die Anzeige dauerhaft ein
 **Datei:** `src\TrafficPopupForm.InputDrag.cs:185-201` **[V][S]**
 `leftMousePressed` wird ausschließlich in `Control_MouseUp` zurückgesetzt; es gibt keinen `MouseCaptureChanged`/`WM_CANCELMODE`-Handler. Escape während des Ziehens, Alt-Tab oder Fokusverlust verhindern das MouseUp → `IsOverlayDragInProgress()` bleibt wahr (`TaskbarFocus.cs:152`), Refresh-, Animations- und Taskbar-Timer kehren sofort zurück (`Monitoring.cs:17-20,32-35`, `Taskbar.cs:43-46`). Auswirkung: Anzeige steht still, bis der Nutzer erneut klickt. Vorschlag: Capture-Verlust behandeln.
+**Status 2026-11-25:** **behoben** durch TV-FIX-005 (§19): `MouseCaptureChanged` schließt einen unterbrochenen Ziehvorgang ab (Position übernehmen, kein Menü) und setzt den Zustand zurück.
 
 #### M-14 — Modaler „Kein Platz"-Dialog im automatischen Timer-Pfad, Text hart deutsch
 **Datei:** `src\TrafficPopupForm.TaskbarWindowState.cs:111-145`, Cooldown `Constants.cs:55` **[V]**
@@ -975,3 +977,51 @@ Summen und Datensatzanzahl sind in beiden Läufen identisch (120 030 Zeilen, 150
 | `src\TrafficUsageLog.cs` | Wartungsbedarf über erste Zeile/Größe/Archivgröße, `ForceMaintenanceSoon` entfernt, Rotationszähler, Wartungsanforderung nach Übernahme alter Datensätze |
 | `tests\TrafficView.SmokeTests.cs` | vier neue Wartungstests |
 | `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, H-04-Status auf behoben |
+
+---
+
+## 19. Nachtrag TV-FIX-005 (2026-11-25): H-01 behoben
+
+### 19.1 Ursache
+
+`Control_MouseUp` prüfte zuerst die Menü-Taste und kehrte dort zurück. Bei Standardbelegung ist die Menü-Taste `Left` — also dieselbe Taste, die den Ziehvorgang startet. Ein abgeschlossenes Ziehen landete damit im Menüzweig: kein `OnOverlayLocationCommitted`, kein `TryToggleTaskbarSectionModeFromLeftDrag`.
+
+### 19.2 Korrektur
+
+Die Entscheidung liegt in `OverlayMouseUpPolicy.Resolve` (neu, ohne WinForms-Abhängigkeit):
+
+| isDragButton | isMenuButton | dragMoved | unterdrückt | Aktion |
+|---|---|---|---|---|
+| ja | ja | nein | nein | Menü |
+| ja | ja | **ja** | egal | **Position übernehmen** |
+| ja | ja | nein | ja | keine |
+| ja | nein (gespiegelt) | nein | nein | keine |
+| ja | nein (gespiegelt) | ja | egal | Position übernehmen |
+| nein | ja (gespiegelt) | nein | nein | Menü |
+
+`Control_MouseUp` führt nur noch die zurückgegebene Aktion aus. Im Commit-Pfad werden zuerst der ausstehende Versatz angewendet und die Taskleisten-Umschaltung ausgewertet (sie braucht den laufenden Ziehzustand), dann wird zurückgesetzt, neu gezeichnet und **genau einmal** `OnOverlayLocationCommitted()` ausgelöst.
+
+Zusätzlich ist ein `MouseCaptureChanged`-Handler verdrahtet: Geht der Capture während eines Ziehens verloren (Alt-Tab, Escape, Fokusverlust), wird die Position übernommen, der Zustand zurückgesetzt und kein Menü geöffnet. Damit bleibt die Anzeige nicht mehr stehen (Auditbefund M-13).
+
+### 19.3 Nachweis
+
+| Prüfung | Ergebnis |
+|---|---|
+| `TestOverlayMouseUpPolicy` | sieben Fälle: Klick → Menü, Ziehen → Commit (auch bei identischer Taste), gespiegelte Tasten, unterdrücktes Menü, Ziehen öffnet nie ein Menü |
+| Live-Test (neue Assembly, temporäre Portable-Kopie, simulierte Fensternachrichten) | Ziehen: Fenster (2363,1216) → (2381,1251), `HasSavedPopupLocation=1`, gespeicherte Position **2381/1251** = Fensterposition |
+| Live-Test Klick/Rechtsklick | Prozessfenster 2 → 4 (Kontextmenü geöffnet), keine Positionsspeicherung |
+| Live-Test Taskleiste | Overlay auf der Taskleiste, Linksziehen 150 px: `TaskbarPopupSectionMode` **RightOnly → Both** |
+
+Hinweis zur Reproduktion: Das Testsystem läuft mit **gespiegelten Maustasten** (`SwapMouseButtons=1`), dort ist die Menü-Taste `Right` — der alte Fehlerpfad war lokal also nicht erreichbar. Der Fehler gilt für die Standardbelegung; er ist über den Kontrollfluss im Altcode und die Richtlinientests beider Belegungen belegt.
+
+### 19.4 Geänderte Dateien
+
+| Datei | Änderung |
+|---|---|
+| `src\OverlayMouseUpPolicy.cs` | neu: Aktionsentscheidung für das Loslassen der Maustaste |
+| `src\TrafficPopupForm.InputDrag.cs` | `Control_MouseUp` über die Richtlinie, `Control_MouseCaptureChanged` für abgebrochene Ziehvorgänge |
+| `src\TrafficPopupForm.Input.cs` | Capture-Änderung verdrahtet |
+| `TrafficView.csproj` | neue Quelldatei eingetragen |
+| `tests\Run-SmokeTests.ps1` | Richtlinienquelle in die Testkompilierung aufgenommen |
+| `tests\TrafficView.SmokeTests.cs` | neuer Richtlinientest |
+| `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, H-01 und M-13 auf behoben |

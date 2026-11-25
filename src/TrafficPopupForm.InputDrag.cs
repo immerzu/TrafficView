@@ -143,42 +143,72 @@ namespace TrafficView
 
         private void Control_MouseUp(object sender, MouseEventArgs e)
         {
-            if (e.Button == GetOverlayMenuMouseButton())
+            bool isDragButton = e.Button == GetOverlayDragMouseButton();
+            bool isMenuButton = e.Button == GetOverlayMenuMouseButton();
+
+            if (!isDragButton && !isMenuButton)
             {
-                bool shouldShowMenu = !this.dragMoved && DateTime.UtcNow >= this.suppressMenuUntilUtc;
-                this.ResetOverlayDragState();
-
-                if (shouldShowMenu)
-                {
-                    this.OnOverlayMenuRequested();
-                }
-
                 return;
             }
 
-            if (e.Button == GetOverlayDragMouseButton())
+            OverlayMouseUpAction action = OverlayMouseUpPolicy.Resolve(
+                isDragButton,
+                isMenuButton,
+                this.dragMoved,
+                DateTime.UtcNow < this.suppressMenuUntilUtc);
+
+            if (action == OverlayMouseUpAction.CommitLocation)
             {
-                bool shouldCommitLocation = this.dragMoved;
-                if (shouldCommitLocation)
-                {
-                    this.ApplyPendingManualDragMove();
-                }
-
-                if (shouldCommitLocation)
-                {
-                    this.TryToggleTaskbarSectionModeFromLeftDrag();
-                }
-
+                // Der Zustand wird erst nach dem Umschalten zurueckgesetzt, weil die
+                // Taskleisten-Umschaltung den laufenden Ziehvorgang auswertet.
+                this.ApplyPendingManualDragMove();
+                this.TryToggleTaskbarSectionModeFromLeftDrag();
                 this.ResetOverlayDragState();
+
                 if (this.Visible && !this.IsDisposed)
                 {
                     this.RefreshVisualSurface();
                 }
 
-                if (shouldCommitLocation)
-                {
-                    this.OnOverlayLocationCommitted();
-                }
+                this.OnOverlayLocationCommitted();
+                return;
+            }
+
+            this.ResetOverlayDragState();
+
+            if (action == OverlayMouseUpAction.ShowMenu)
+            {
+                this.OnOverlayMenuRequested();
+            }
+        }
+
+        private void Control_MouseCaptureChanged(object sender, EventArgs e)
+        {
+            if (!this.leftMousePressed)
+            {
+                return;
+            }
+
+            Control control = sender as Control;
+            if (control != null && control.Capture)
+            {
+                return;
+            }
+
+            // Unterbrochener Ziehvorgang (z. B. Alt-Tab, Escape): Position uebernehmen,
+            // aber kein Menue oeffnen.
+            bool dragMoved = this.dragMoved;
+            if (dragMoved)
+            {
+                this.ApplyPendingManualDragMove();
+            }
+
+            this.ResetOverlayDragState();
+
+            if (dragMoved && this.Visible && !this.IsDisposed)
+            {
+                this.RefreshVisualSurface();
+                this.OnOverlayLocationCommitted();
             }
         }
 

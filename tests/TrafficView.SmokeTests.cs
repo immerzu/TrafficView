@@ -73,6 +73,7 @@ namespace TrafficView
                 TestTrafficUsageMaintenanceScansLargeFileOnlyOnce();
                 TestTrafficUsageMaintenanceRotatesRecordsOlderThanRetention();
                 TestTrafficUsageMaintenanceRunsAfterRescueImportOfOldRecords();
+                TestOverlayMouseUpPolicy();
                 TestTrafficUsageShutdownUsesNewGenerationWhenRescueFileIsLocked();
                 TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded();
                 TestTrafficUsageExportDuringBackgroundFlush();
@@ -1776,6 +1777,38 @@ namespace TrafficView
             AssertEqual(10L, summaries.Daily.DownloadBytes, "Only the recent record must count for the day.");
 
             AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the import/rotation test.");
+        }
+
+        private static void TestOverlayMouseUpPolicy()
+        {
+            AssertEqual(
+                OverlayMouseUpAction.ShowMenu,
+                OverlayMouseUpPolicy.Resolve(true, true, false, false),
+                "A simple left click must open the menu.");
+            AssertEqual(
+                OverlayMouseUpAction.CommitLocation,
+                OverlayMouseUpPolicy.Resolve(true, true, true, false),
+                "A completed left drag must commit the location even though left is also the menu button.");
+            AssertEqual(
+                OverlayMouseUpAction.None,
+                OverlayMouseUpPolicy.Resolve(true, true, false, true),
+                "A suppressed click must not open the menu.");
+            AssertEqual(
+                OverlayMouseUpAction.None,
+                OverlayMouseUpPolicy.Resolve(true, false, false, false),
+                "With swapped buttons a plain left click must not open the menu.");
+            AssertEqual(
+                OverlayMouseUpAction.CommitLocation,
+                OverlayMouseUpPolicy.Resolve(true, false, true, false),
+                "With swapped buttons a left drag must still commit the location.");
+            AssertEqual(
+                OverlayMouseUpAction.ShowMenu,
+                OverlayMouseUpPolicy.Resolve(false, true, false, false),
+                "With swapped buttons the right click must open the menu.");
+            AssertEqual(
+                OverlayMouseUpAction.None,
+                OverlayMouseUpPolicy.Resolve(false, true, true, false),
+                "A drag must never open the menu.");
         }
 
         private static void TestAppLogRotatesLargeLogFile()
