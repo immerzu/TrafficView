@@ -223,7 +223,7 @@ try {
     Set-StubExitCodes -AssetBuild 1 -ProgramBuild 0
 
     $exitCode = Invoke-SandboxReleaseScript -ScriptName "Create-PortableRelease.ps1" -LogPrefix (Join-Path $tempRoot "asset-fail") `
-        -Arguments @("-OutputRoot", $sandboxOutput, "-ReleaseName", $releaseName)
+        -Arguments @("-SkipTests", "-OutputRoot", $sandboxOutput, "-ReleaseName", $releaseName)
 
     if ($exitCode -eq 0) {
         throw "Szenario 'Asset-Build fehlgeschlagen': Create-PortableRelease.ps1 hat Exit-Code 0 geliefert."
@@ -239,7 +239,7 @@ try {
     Set-StubExitCodes -AssetBuild 0 -ProgramBuild 1
 
     $exitCode = Invoke-SandboxReleaseScript -ScriptName "Create-PortableRelease.ps1" -LogPrefix (Join-Path $tempRoot "build-fail") `
-        -Arguments @("-OutputRoot", $sandboxOutput, "-ReleaseName", $releaseName)
+        -Arguments @("-SkipTests", "-OutputRoot", $sandboxOutput, "-ReleaseName", $releaseName)
 
     if ($exitCode -eq 0) {
         throw "Szenario 'Programm-Build fehlgeschlagen': Create-PortableRelease.ps1 hat Exit-Code 0 geliefert."
@@ -254,7 +254,7 @@ try {
     Set-StubExitCodes -AssetBuild 0 -ProgramBuild 0
 
     $exitCode = Invoke-SandboxReleaseScript -ScriptName "Create-PortableRelease.ps1" -LogPrefix (Join-Path $tempRoot "success") `
-        -Arguments @("-OutputRoot", $sandboxOutput, "-ReleaseName", $releaseName)
+        -Arguments @("-SkipTests", "-OutputRoot", $sandboxOutput, "-ReleaseName", $releaseName)
 
     if ($exitCode -ne 0) {
         throw "Szenario 'erfolgreicher Build': Exit-Code $exitCode."

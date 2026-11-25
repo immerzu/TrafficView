@@ -34,6 +34,8 @@ $sourceFiles = @(
     (Join-Path $sourceDir "TrafficRateFormatter.cs"),
     (Join-Path $sourceDir "TrafficRateSmoothing.cs"),
     (Join-Path $sourceDir "TrafficSnapshotBaselinePolicy.cs"),
+    (Join-Path $sourceDir "NetworkAdapterClassifier.cs"),
+    (Join-Path $sourceDir "NetworkSnapshot.cs"),
     (Join-Path $sourceDir "TrafficUsageLog.cs"),
     (Join-Path $sourceDir "TrafficUsageFormatter.cs"),
     $testSourcePath

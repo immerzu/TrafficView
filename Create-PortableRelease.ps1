@@ -1,7 +1,8 @@
 param(
     [string]$OutputRoot,
     [string]$ReleaseName,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = "Stop"
@@ -411,6 +412,15 @@ if (-not $SkipBuild) {
 
     Invoke-RequiredBuildStep -Description "Der Asset-Build (Build-DisplayModeAssets.ps1)" -ScriptPath $buildAssetsScript
     Invoke-RequiredBuildStep -Description "Der Programm-Build (build.ps1)" -ScriptPath $buildScript
+}
+
+if (-not $SkipTests) {
+    $testsScript = Join-Path $root "tests\Run-AllTests.ps1"
+    if (-not (Test-Path -LiteralPath $testsScript)) {
+        throw "Testskript nicht gefunden: $testsScript"
+    }
+
+    Invoke-RequiredBuildStep -Description "Der vollstaendige Testlauf (tests\Run-AllTests.ps1)" -ScriptPath $testsScript
 }
 
 if (-not (Test-Path -LiteralPath $distDirectory)) {

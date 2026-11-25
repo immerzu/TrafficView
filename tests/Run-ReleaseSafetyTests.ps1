@@ -108,7 +108,7 @@ try {
     $releaseDirectory = Join-Path $outputRoot $releaseName
 
     $exitCode = Invoke-ScriptProcess -ScriptPath $releaseScript -OutputPrefix (Join-Path $tempRoot "atomic-initial") -Arguments @(
-        "-SkipBuild", "-OutputRoot", $outputRoot, "-ReleaseName", $releaseName
+        "-SkipBuild", "-SkipTests", "-OutputRoot", $outputRoot, "-ReleaseName", $releaseName
     )
     if ($exitCode -ne 0) {
         throw "Erster Release-Lauf ist fehlgeschlagen."
@@ -125,7 +125,7 @@ try {
     Remove-Item -LiteralPath $missingAsset -Force
 
     $exitCode = Invoke-ScriptProcess -ScriptPath $releaseScript -OutputPrefix (Join-Path $tempRoot "atomic-missing") -Arguments @(
-        "-SkipBuild", "-OutputRoot", $outputRoot, "-ReleaseName", $releaseName
+        "-SkipBuild", "-SkipTests", "-OutputRoot", $outputRoot, "-ReleaseName", $releaseName
     )
     if ($exitCode -eq 0) {
         throw "Release-Lauf ohne Pflichtdatei darf nicht erfolgreich sein."
@@ -152,7 +152,7 @@ try {
         $lockStream = [System.IO.File]::Open($zipPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
 
         $exitCode = Invoke-ScriptProcess -ScriptPath $releaseScript -OutputPrefix (Join-Path $tempRoot "atomic-locked") -Arguments @(
-            "-SkipBuild", "-OutputRoot", $outputRoot, "-ReleaseName", $releaseName
+            "-SkipBuild", "-SkipTests", "-OutputRoot", $outputRoot, "-ReleaseName", $releaseName
         )
     }
     finally {
@@ -175,6 +175,20 @@ try {
     }
 
     Write-Host "OK  atomare Release-Erstellung: Altpaket bleibt bei Fehlern intakt"
+
+    # A3: Ohne -SkipTests muss der Release-Lauf den vollstaendigen Testlauf verlangen.
+    $noTestsPrefix = Join-Path $tempRoot "atomic-notests"
+    $exitCode = Invoke-ScriptProcess -ScriptPath $releaseScript -OutputPrefix $noTestsPrefix -Arguments @(
+        "-SkipBuild", "-OutputRoot", $outputRoot, "-ReleaseName", ($releaseName + "_NoTests")
+    )
+    if ($exitCode -eq 0) {
+        throw "Release-Lauf ohne -SkipTests darf ohne Testlauf nicht erfolgreich sein."
+    }
+
+    $noTestsError = Get-Content -LiteralPath "${noTestsPrefix}.err" -Raw
+    if ($noTestsError.IndexOf("Testskript nicht gefunden", [System.StringComparison]::Ordinal) -lt 0) {
+        throw "Release-Lauf ohne -SkipTests hat den Testlauf nicht angefordert: $noTestsError"
+    }
 
     # --- Gruppe B: Datenschutz (Legacy-Paketierung) --------------------------------------
     $privacySandbox = Join-Path $tempRoot "privacy"

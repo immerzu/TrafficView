@@ -33,9 +33,9 @@ Damit gilt: **93 eigenständige Befunde** (Stand nach TV-P-01).
 
 | Status | Anzahl | IDs |
 |---|---|---|
-| behoben | 15 | H-01…H-05, M-13, M-18, M-21, M-22, M-23, M-25, N-38, N-39, N-40, N-41 |
-| teilweise behoben | 0 | – |
-| offen | 76 | siehe Abschnitt 3 |
+| behoben | 19 | H-01…H-05, M-13, M-18, M-21, M-22, M-23, M-25, N-38, N-39, N-40, N-41, N-42, N-44, N-45, N-46 |
+| teilweise behoben | 1 | N-43 |
+| offen | 71 | siehe Abschnitt 3 |
 | widerlegt | 1 | N-03 |
 | nicht relevant | 1 | N-06 |
 | **Summe** | **93** | |
@@ -135,11 +135,11 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 | N-39 | Backup ohne Manifest wird ohne Warnung zurückgespielt | B (TV-P-01) | – | – |
 | N-40 | Release löscht Vorversion vor der Verifikation | B (TV-P-02) | – | – |
 | N-41 | Zwei Release-Skripte, verschiedene Default-Ziele | B (TV-P-02) | – | – |
-| N-42 | Test dupliziert die Build-Backup-Logik | O | P2 | P-03 |
-| N-43 | Kein Funktionstest für Code-Backup, Bump nur Syntax | O | P3 | P-03 |
-| N-44 | Release-Pipeline führt keine Tests aus | O | **P1** | P-03 |
-| N-45 | CI minimal (Cache, Timeout, Rechte) | O | P3 | P-03 |
-| N-46 | Smoke-Test-Double für `ResolveAdapterKey` | O | P3 | P-03 |
+| N-42 | Test dupliziert die Build-Backup-Logik | B (TV-GROSS-001/A) | – | – |
+| N-43 | Kein Funktionstest für Code-Backup, Bump nur Syntax | T (TV-GROSS-001/A) | P3 | P-03 |
+| N-44 | Release-Pipeline führt keine Tests aus | B (TV-GROSS-001/A) | – | – |
+| N-45 | CI minimal (Cache, Timeout, Rechte) | B (TV-GROSS-001/A) | – | – |
+| N-46 | Smoke-Test-Double für `ResolveAdapterKey` | B (TV-GROSS-001/A) | – | – |
 | N-47 | 33 ungenutzte Sprachschlüssel | O | P3 | P-08 |
 | N-48 | INI-Parser: Section-Kommentar, Duplikate, Trim | O | P3 | P-08 |
 | N-49 | Deutscher Wert eines Schlüssels ist englisch | O | P3 | P-08 |
@@ -196,17 +196,12 @@ Grundsätze: ein Paket = ein überprüfbarer Commit-Bereich, keine Überschneidu
 **Abhängigkeiten:** keine.
 **Restproblem:** siehe §21.6 im Auditbericht (keine Platzprüfung; Bump weiterhin nicht Teil der Release-Pipeline, N-44/P-03).
 
-### P-03 — Tests und CI aussagekräftig machen (P1/P2, M)
+### P-03 — Tests und CI aussagekräftig machen — **erledigt (TV-GROSS-001/A), N-43 teilweise**
 
 **Befunde:** N-42, N-43, N-44, N-45, N-46
-**Ziel:** Die Testkette prüft die echte Pipeline, nicht Nachbauten.
-**Inhalt:**
-- `Test-BuildBackupRestore` durch einen Aufruf der echten `build.ps1`-Logik ersetzen oder entfernen (N-42).
-- Funktionstest für `Backup-CodeRepository.ps1`, Ausführungstest für `Bump-Version.ps1` (N-43).
-- Release-Pipeline ruft vor dem Packen `Run-AllTests.ps1` auf (N-44).
-- CI: Cache, Timeout, `permissions`, Artefakt (N-45); Smoke-Test-Double durch die echte `NetworkSnapshot.ResolveAdapterKey` ersetzen (N-46).
-**Abhängigkeiten:** P-02 (Release-Skript geändert).
-**Prüfkriterien:** Ein absichtlich gebrochener Build lässt die Release-Pipeline rot werden; CI bricht bei Testfehler ab.
+**Stand 2026-11-25:** Der Duplikat-Test ist entfernt (die echte `build.ps1` wird in `Run-BuildUserDataTests` geprüft), der Smoke-Test kompiliert die echte `NetworkSnapshot.cs`, `Create-PortableRelease.ps1` führt den vollständigen Testlauf als Pflichtschritt aus (Ausnahme `-SkipTests`, Rekursion durch Weitergabe an alle Testaufrufer ausgeschlossen), die CI hat `permissions`, Timeout, Concurrency, Umgebungsausgabe und Artefakt-Upload. `Bump-Version.ps1` wird funktional geprüft, `Backup-CodeRepository.ps1` nur per Quelltextprüfung.
+**Abhängigkeiten:** keine.
+**Restproblem:** Kein Ablauf-Test für den interaktiven Code-Repository-Restore (N-43, P3).
 
 ### P-04 — Verbrauchsdaten: Randfälle und Meldungen (P2, S-M)
 

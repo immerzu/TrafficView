@@ -216,7 +216,7 @@ if (Test-Path -LiteralPath $outputRoot) {
     Remove-Item -LiteralPath $outputRoot -Recurse -Force
 }
 
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "Create-PortableRelease.ps1") -OutputRoot $outputRoot -ReleaseName $modernReleaseName
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "Create-PortableRelease.ps1") -OutputRoot $outputRoot -ReleaseName $modernReleaseName -SkipTests
 if ($LASTEXITCODE -ne 0) {
     throw "Create-PortableRelease.ps1 ist im Release-Skript-Test fehlgeschlagen."
 }

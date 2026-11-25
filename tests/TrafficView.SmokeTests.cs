@@ -11,24 +11,6 @@ using System.Threading;
 
 namespace TrafficView
 {
-    internal struct NetworkSnapshot
-    {
-        public static string ResolveAdapterKey(MonitorSettings settings)
-        {
-            if (settings == null)
-            {
-                return string.Empty;
-            }
-
-            if (settings.UsesAutomaticAdapterSelection())
-            {
-                return MonitorSettings.AutomaticAdapterId;
-            }
-
-            return (settings.AdapterId ?? string.Empty).Trim();
-        }
-    }
-
     internal static class SmokeTests
     {
         private static readonly string BaseDirectory = AppDomain.CurrentDomain.BaseDirectory;
