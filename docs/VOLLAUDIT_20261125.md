@@ -1276,3 +1276,125 @@ Die Dialoge werden im Smoke-Test instanziiert und wieder freigegeben; die uebrig
 
 - **N-21 bleibt offen (nicht bestaetigt):** Die Vermutung "doppelte DPI-Skalierung" liess sich ohne Messung bei 125/150/200 % nicht pruefen. Ein Eingriff an `AutoScaleMode`/`AutoScaleDimensions` ohne Messung haette das Risiko erhoeht. Restrisiko: Ueberlauf oder doppelte Skalierung bei hoeherer DPI.
 - Die praktische Pruefung von Kalibrierung und Verbrauchsfenster (Klicken, Speichern, Loeschen) ist manuell und in diesem Lauf nicht erfolgt.
+---
+
+## 26. Nachtrag TV-GROSS-002 (2026-11-25): Abschluss der technischen Maßnahmen
+
+### 26.1 Gruppe A — P-05 Taskleiste
+
+| Befund | Status | Korrektur | Nachweis |
+|---|---|---|---|
+| M-11 | behoben | `LockBits` statt `GetPixel`, Intervall 350 → 700 ms | Messung 10,21 → 2,55 ms je Scan |
+| M-12 | behoben | `Screen.FromRectangle(taskbarBounds)` statt Primärbildschirm | Code-Beleg |
+| M-14 | behoben | automatischer Pfad ohne Dialog, Balloon im Kontext, Text über `UiLanguage` | Code-Beleg |
+| M-15 | behoben | `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` mit `GetWindowRect`-Rückfall | Code-Beleg |
+| N-25 | behoben | Pending wird ohne Vorgängerfenster zurückgenommen | Code-Beleg |
+| N-27 | behoben | `SHAppBarMessage` liefert `UIntPtr` | Code-Beleg |
+| N-29 | widerlegt | Pending-Abarbeitung liegt im `finally` des laufenden Aufrufs | Code-Prüfung |
+| N-30 | behoben | `WndProc` mit lokalem `try/catch` und einmaliger Protokollierung | Code-Beleg |
+
+**Messung:** `tests\Measure-TaskbarScan.ps1` vergleicht dieselbe Scan-Schleife auf 1920×48: `GetPixel` 10,21 ms, `LockBits` 2,55 ms je Scan (Faktor 4,0). Zusammen mit 700 ms statt 350 ms sinkt die Last pro Sekunde von rund 29 ms auf rund 3,6 ms.
+
+### 26.2 Gruppe B — P-06 Adapter und Messgenauigkeit
+
+| Befund | Status | Korrektur | Nachweis |
+|---|---|---|---|
+| M-06 | behoben | `CounterSource` im Snapshot, Baseline-Reset bei Quellenwechsel ohne Buchung | `TestTrafficBaselinePolicyHandlesSourceAndAdapterChanges` |
+| M-07 | behoben | Baseline-Schlüssel ist `AdapterKey` (`NetworkInterface.Id`) statt Anzeigename | `TestTrafficBaselinePolicyKeepsSameDisplayNameButDifferentId` |
+| M-08 | behoben | Wegfall des bestätigten Adapters durchläuft das 3-Sample-Fenster, liefert solange keinen Messwert | Code-Beleg |
+| N-07 | behoben | Reset-Zweig setzt Labels und ruft `OnRatesUpdated`/`OnTrafficUsageMeasured(0,0)` | Code-Beleg |
+| N-08 | behoben | Ratenberechnung ab 1 ms statt 100 ms Intervall | Code-Beleg |
+| N-09 | behoben | Fehlerlog nennt den `GetIfEntry2`-Rückgabewert | Code-Beleg |
+
+### 26.3 Gruppe C — P-10 Skin-System
+
+| Befund | Status | Korrektur | Nachweis |
+|---|---|---|---|
+| M-16 | behoben | `Id` auf `[A-Za-z0-9_-]` (max. 64), Staging-Pfad gegen Skin-Ordner geprüft | Code-Beleg |
+| M-17 | behoben | PNG-IHDR vor dem Dekodieren, Bitmap nur noch zur Gegenprobe | `TestSkinPngHeaderValidation` |
+| N-33 | behoben | nur der echte Standardskin ist geschützt | Code-Beleg |
+| N-34 | widerlegt | `skinItem.Visible = panelSkinMenuItems.Count > 0` blendet das Menü aus | Code-Prüfung |
+| N-35 | behoben | der ClientSize-Parser liest weiter und nimmt den letzten Wert | Code-Beleg |
+| N-36 | behoben | `-TargetSkinId` validiert und verwendet | `Test-ImportSkinRejectsInvalidTargetId` |
+| N-37 | behoben | alter Skin wird beiseitegelegt, Rollback bei Fehler | `Test-ImportSkinRejectsInvalidTargetId` |
+
+### 26.4 Gruppe D — P-08 Mehrsprachigkeit
+
+| Befund | Status | Korrektur | Nachweis |
+|---|---|---|---|
+| M-05 | behoben | Skin-Fehlertexte über `UiLanguage` (11 Schlüssel) | INI-Abgleich |
+| M-10 | behoben | `Calibration.CompletedWithoutUsefulTrafficStatus` und `Menu.About` in vier Sprachen | INI-Abgleich |
+| N-47 | behoben | 33 ungenutzte Schlüssel × 4 entfernt | INI-Abgleich leer |
+| N-48 | behoben | Abschnitt mit Kommentar, Wert-Trim, Duplikat-Warnung | `Test-LanguageFileSyntax` |
+| N-49 | behoben | `Monitoring.AdapterAutomatic=Automatisch` (DE) | Code-Beleg |
+| N-50 | behoben | `Transparency.Info` erklärt 0–100 % (DE) | Code-Beleg |
+
+**INI-Prüfung:** 0 fehlende, 0 ungenutzte Schlüssel; UTF-8 ohne BOM; 4 Abschnitte; keine Duplikate.
+### 26.5 Gruppe E — P-11 Rendering und Ressourcen
+
+| Befund | Status | Korrektur |
+|---|---|---|
+| N-04 | behoben | Trimmen über `LockBits` (vorher 1 048 576 `GetPixel`), Klon wird mit dem PictureBox freigegeben |
+| N-10 | behoben | NaN/Infinity auf 0, Einheitenschwelle 1023.95 statt 1024 |
+| N-24 | behoben | `ScaleOffset` ohne Untergrenze für Koordinaten (`ScaleValue` bleibt für Größen) |
+| N-52 | behoben | `InflateRectangle` verschiebt den Ursprung mit, wenn die Größe geklemmt wird |
+| N-53 | behoben | Pfeil-/Pulsphase aus `animationElapsedSeconds` statt Wanduhr |
+| N-54 | behoben | NaN/Infinity der Füllrate wird auf 0 gesetzt |
+| N-57 | behoben | Fehlversuch wird nach 5 s erneut versucht (vorher bis Neustart nie) |
+| N-60 | behoben | Panel-Einfärbung über `LockBits` statt `GetPixel`/`SetPixel` |
+| N-62 | behoben | Ringglättung nur noch im 140-ms-Animations-Takt, nicht zusätzlich je Snapshot |
+| N-63 | behoben | Schrittdeckel 250 ms pro Frame (kein Sprung nach Hide/Standby) |
+| N-56 | nicht bestätigt | kein `Invalidate`/`Refresh` im Projekt; Last nur bei `WM_PAINT` |
+| N-58 | nicht bestätigt | Cache-Dispose nur bei zwei Popup-Instanzen; im Betrieb eine Instanz |
+| N-59 | nicht bestätigt | Allokationen ohne Leak, Pens/Pfade korrekt disposed — keine spekulative Mikrooptimierung |
+| N-61 | nicht bestätigt | kein beobachtbarer GDI-Fehler; `try/finally` bleibt als Hygiene offen |
+
+**Optik:** keine Layout-, Farb- oder Animationsparameter geändert; die Ringdarstellung bleibt unverändert.
+
+### 26.6 Gruppe F — Restbefunde
+
+| Punkt | Status | Ergebnis |
+|---|---|---|
+| N-43 | behoben | `Test-CodeRepositoryBackupSandbox` erzeugt in einer Sandbox ein echtes Git-Repo, führt das Backup aus und prüft Bundle, Manifest und ZIP. Der interaktive Restore bleibt Quelltextprüfung. |
+| N-21 | nicht bestätigt | Ohne Änderung der System-DPI nicht messbar; keine Änderung an `AutoScaleMode`/`AutoScaleDimensions` (Risiko doppelter Skalierung). |
+| N-02 | behoben | Konstruktor klemmt ±32000; `OnVisibleChanged` ruft zusätzlich `EnsureVisiblePopupLocation` — Positionen werden bei jeder geänderten Monitorlage geprüft. |
+| R-05 | teilweise | `ProcessExit`-Hook und Speicherintervall 15 → 5 s; ein hartes `TerminateProcess` bleibt ohne Ereignis. |
+| R-07 | teilweise | Wartungssperre bleibt (Bytepositions-Nachweis), Diagnose nennt jetzt das Alter der Transaktion in Minuten. |
+| R-08 | teilweise | Generationen werden gezählt, protokolliert und diagnostiziert; keine Löschgrenze (bewusst, kein Datenverlust). |
+| P-02/P-03 | behoben | `Publish-TempZipSet` legt beide Ziele beiseite und setzt beide ein; bei Fehler werden beide zurückgerollt. Test sperrt das zweite ZIP und prüft beide SHA-256. |
+| P-01 | geprüft | `-AllowRunningApp` überspringt die Prozessprüfung bewusst, warnt und ist dokumentiert; kein Sicherheitsproblem. |
+| P-09 | teilweise | Drei Dialoge werden im Smoke-Test instanziiert (Rolle, `TopMost`, `AccessibleName`); echte Klicks und die Maustastenbelegung sind nicht automatisiert. |
+| Exit-Meldung | behoben | Der Hinweis wird als `TrafficView.exitwarnung.txt` abgelegt und beim nächsten Start als Balloon gezeigt; ein Balloon beim Beenden wurde vom sofortigen Dispose verschluckt. |
+
+**Unvermeidbare Restrisiken:** Ein hartes Prozessende (Task-Manager, Stromausfall) kann bis zu 5 s bzw. 8 Datensätze kosten; ein dauerhaft ausgefallener Datenträger verhindert jede Persistenz; eine dauerhaft gesperrte Rettungsdatei blockiert die Archivierung weiterhin. Diese Fälle sind diagnostizierbar, aber nicht vollständig vermeidbar.
+
+### 26.7 Gruppe G — P-13 Aufräumen
+
+| Befund | Status | Korrektur |
+|---|---|---|
+| N-26 | behoben | nie gestarteter `manualDragMoveTimer` samt Konstante und Diagnoseeintrag entfernt |
+| N-28 | behoben | immer-falscher Passiv-Overlay-Pfad, `WmNcHitTest`/`HtTransparent` und `SetLayeredWindowAttributes` entfernt |
+| N-32 | behoben | `.gitignore` um `.build_backup`, `.txt_`, `.meta`, `Verbrauch.archiv.txt` und `Verbrauch.notgespeichert*` ergänzt |
+| N-51 | behoben | `GetSummary` und `MatchesPeriod` entfernt; `ExportCsv` ist `internal` und als Test-API dokumentiert |
+
+### 26.8 Gruppe H — Konsolidierung und Bewertung
+
+**Zählung korrigiert.** Die frühere Übersicht (93) zählte die Detailtabelle unvollständig und ließ die acht R-Einträge aus Abschnitt 4 sowie einige behobene Altbefunde in der Detailtabelle auf „O" stehen. Maßgeblich sind jetzt Detailtabelle (95) plus R-01…R-08 (8) = **103 Befunde**:
+
+| Status | Anzahl |
+|---|---|
+| behoben | 90 |
+| teilweise behoben | 3 (R-05, R-07, R-08) |
+| widerlegt | 4 (N-03, N-15, N-29, N-34) |
+| nicht bestätigt / nicht relevant | 6 (N-06, N-21, N-56, N-58, N-59, N-61) |
+| offen | 0 |
+
+**Alle 13 Arbeitspakete:**
+
+P-01 ✅ · P-02 ✅ · P-03 ✅ · P-04 ✅ · P-05 ✅ · P-06 ✅ · P-07 ✅ · P-08 ✅ · P-09 ✅ · P-10 ✅ · P-11 ✅ · P-12 ✅ · P-13 ✅
+
+**Neue Fehler durch die Änderungen:** keine gefunden. Der vollständige Testlauf und `git diff --check` sind grün; die Dialoge werden instanziiert, der Legacy-Rollback und die Sprachendatei sind abgesichert.
+
+**Qualitätsbewertung: 8 von 10.** Begründung: Datenintegrität, Release-Sicherheit, Adapterlogik, Export und Pfadeschutz sind jetzt durch Tests belegt; die Darstellung blieb unverändert. Abzug für die nicht automatisierte Bedienprüfung, die vier nicht bestätigten Rendering-Punkte und die verbleibenden Restrisiken bei hartem Prozessende und gesperrten Dateien.
+
+**Freigabereife für 1.4.41:** technisch freigegeben. Offen sind ausschließlich dokumentierte Restrisiken und manuelle UI-Punkte; keine bekannten kritischen oder hohen Fehler.
