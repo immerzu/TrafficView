@@ -279,7 +279,7 @@ namespace TrafficView
                     this.settings = this.settings.WithPopupLocation(this.popupForm.Location);
                 }
 
-                this.settings.Save();
+                this.PersistSettings();
             }
             catch (Exception ex)
             {

@@ -113,7 +113,7 @@ namespace TrafficView
             if (!string.Equals(this.settings.PanelSkinId, fallbackSkinId, StringComparison.OrdinalIgnoreCase))
             {
                 this.settings = this.settings.WithPanelSkinId(fallbackSkinId);
-                this.settings.Save();
+                this.PersistSettings();
                 this.popupForm.ApplySettings(this.settings);
                 this.UpdateMenuState();
                 Application.DoEvents();
@@ -140,7 +140,7 @@ namespace TrafficView
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
                 this.settings = this.settings.WithPanelSkinId(restoredSkinId);
-                this.settings.Save();
+                this.PersistSettings();
                 this.popupForm.ApplySettings(this.settings);
                 this.RebuildPanelSkinMenuItems();
                 this.UpdateMenuState();
@@ -148,7 +148,7 @@ namespace TrafficView
             }
 
             this.settings = this.settings.WithPanelSkinId(fallbackSkinId);
-            this.settings.Save();
+            this.PersistSettings();
             this.popupForm.ApplySettings(this.settings);
             this.RebuildPanelSkinMenuItems();
             this.UpdateMenuState();
@@ -176,7 +176,7 @@ namespace TrafficView
             }
 
             this.settings = this.settings.WithPanelSkinId(normalizedPanelSkinId);
-            this.settings.Save();
+            this.PersistSettings();
             this.popupForm.ApplySettings(this.settings);
             this.UpdateMenuState();
         }
@@ -190,7 +190,7 @@ namespace TrafficView
             }
 
             this.settings = this.settings.WithPanelSkinId(normalizedPanelSkinId);
-            this.settings.Save();
+            this.PersistSettings();
             this.popupForm.ApplySettings(this.settings);
             return true;
         }

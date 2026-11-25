@@ -84,7 +84,7 @@ namespace TrafficView
                     this.settings.PopupLocation != this.popupForm.Location)
                 {
                     this.settings = this.settings.WithPopupLocation(this.popupForm.Location);
-                    this.settings.Save();
+                    this.PersistSettings();
                 }
 
                 return;
@@ -103,7 +103,7 @@ namespace TrafficView
             }
 
             this.settings = this.settings.WithPopupLocation(popupLocation);
-            this.settings.Save();
+            this.PersistSettings();
         }
 
         private void PopupForm_TrafficUsageMeasured(object sender, TrafficUsageMeasuredEventArgs e)
@@ -208,7 +208,7 @@ namespace TrafficView
                     this.settings = this.settings.WithInitialCalibrationPromptHandled(true);
                 }
 
-                this.settings.Save();
+                this.PersistSettings();
                 if (this.HasUsablePopupForm())
                 {
                     this.popupForm.ApplySettings(this.settings);
@@ -289,7 +289,7 @@ namespace TrafficView
                     this.popupForm.Location != this.settings.PopupLocation)
                 {
                     this.settings = this.settings.WithPopupLocation(this.popupForm.Location);
-                    this.settings.Save();
+                    this.PersistSettings();
                 }
 
                 return;
@@ -309,7 +309,7 @@ namespace TrafficView
             if (this.settings.HasCalibrationData())
             {
                 this.settings = this.settings.WithInitialCalibrationPromptHandled(true);
-                this.settings.Save();
+                this.PersistSettings();
                 return;
             }
 
@@ -327,7 +327,7 @@ namespace TrafficView
             if (hasStoredLanguageSetting)
             {
                 this.settings = this.settings.WithInitialLanguagePromptHandled(true);
-                this.settings.Save();
+                this.PersistSettings();
                 return;
             }
 
@@ -338,7 +338,7 @@ namespace TrafficView
                     this.settings = this.settings
                         .WithLanguageCode(languageForm.SelectedLanguageCode)
                         .WithInitialLanguagePromptHandled(true);
-                    this.settings.Save();
+                    this.PersistSettings();
                     UiLanguage.SetLanguage(this.settings.LanguageCode);
                     if (this.HasUsablePopupForm())
                     {

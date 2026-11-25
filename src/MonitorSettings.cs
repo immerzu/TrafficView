@@ -510,7 +510,7 @@ namespace TrafficView
                 this.CalibrationUploadPeakBytesPerSecond > 0D;
         }
 
-        public void Save()
+        public bool Save()
         {
             MonitorSettings normalized = this.CreateNormalizedForSave();
             string settingsPath = GetSettingsPath();
@@ -522,7 +522,7 @@ namespace TrafficView
                 AppLog.WarnOnce(
                     "settings-save-failed-" + settingsPath,
                     string.Format("Settings save failed; current values could not be persisted to '{0}'.", settingsPath));
-                return;
+                return false;
             }
 
             if (!TryWriteSettingsFile(backupSettingsPath, serializedLines))
@@ -531,6 +531,8 @@ namespace TrafficView
                     "settings-backup-save-failed-" + backupSettingsPath,
                     string.Format("Settings backup could not be persisted to '{0}'.", backupSettingsPath));
             }
+
+            return true;
         }
 
         public static MonitorSettings Load()
@@ -1538,7 +1540,7 @@ namespace TrafficView
                 this.CalibrationUploadPeakBytesPerSecond,
                 this.InitialCalibrationPromptHandled,
                 this.InitialLanguagePromptHandled,
-                ClampInt(this.TransparencyPercent, 10, 100),
+                ClampTransparencyPercent(this.TransparencyPercent),
                 UiLanguage.NormalizeLanguageCode(this.LanguageCode),
                 this.HasSavedPopupLocation,
                 ClampInt(this.PopupLocationX, -32000, 32000),

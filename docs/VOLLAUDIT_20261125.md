@@ -229,10 +229,12 @@ Remove-Item -LiteralPath ($settingsOutputFile + ".build_backup") -Force -ErrorAc
             return Math.Max(0, Math.Min(100, transparencyPercent));   // 1573
 ```
 Slider und Konstruktor erlauben 0–100, der Speicherpfad klemmt auf 10–100. **Messung:** Einstellung 0 → `Save()` → INI `TransparencyPercent=10` → `Load()` = 10. Auswirkung: voll deckende Anzeige ist nicht dauerhaft einstellbar; nach Neustart 10 % durchsichtig. Vorschlag: Untergrenze auf 0.
+**Status 2026-11-25:** **behoben** durch TV-GROSS-001/C — `CreateNormalizedForSave` nutzt `ClampTransparencyPercent` (0–100). Nachweis: `TestMonitorSettingsSaveReportsFailureAndKeepsZeroTransparency` (0 % über Save/Load).
 
 #### M-02 — Transparenz-Dialog speichert sofort; „Abbrechen" ist wirkungslos
 **Datei:** `src\DialogForms.cs:388-392`, `:403-410`, `src\TrafficViewContext.Settings.cs:39-45` **[V]**
 Der Vorschau-Callback ist `ApplyTransparencySetting`, der `settings.Save()` aufruft; er wird bereits im Konstruktor und bei jeder Reglerbewegung ausgelöst. `CancelButton` (`:382`) stellt nichts wieder her. Auswirkung: Abbruch ändert nichts, jede Reglerbewegung schreibt `TrafficView.settings.ini` **und** `…ini_` (2 Dateien pro Tick), Öffnen ohne Änderung schreibt ebenfalls. Vorschlag: Vorschau nur im Speicher, Persistenz erst bei „Speichern".
+**Status 2026-11-25:** **behoben** durch TV-GROSS-001/C — der Dialog bekommt `PreviewTransparencySetting` (nur im Speicher); erst `DialogResult.OK` ruft `ApplyTransparencySetting` mit Persistenz, Abbrechen stellt den Ausgangswert wieder her.
 
 #### M-03 — Kalibrierung meldet Erfolg, obwohl das Speichern fehlgeschlagen ist
 **Datei:** `src\CalibrationForm.cs:617-631`, `src\MonitorSettings.cs:513-534` **[V]**
@@ -277,6 +279,7 @@ Das 3-Sample-Bestätigungsfenster gilt nur, solange der bestätigte Adapter noch
                 using (StreamWriter writer = new StreamWriter(targetPath, false, new System.Text.UTF8Encoding(true)))
 ```
 Kein Temp+Replace, kein `FileRetry`, keine Kollisionsprüfung — obwohl `TrafficUsageLog.ExportCsv` genau diese Prüfungen enthält (`:292-302`), aber **nur von Tests** aufgerufen wird. Auswirkung: (a) Abbruch hinterlässt eine abgeschnittene CSV; (b) Ziel `Verbrauch.txt` (Dialog startet im Datenordner) überschreibt den laufenden Monat. Vorschlag: den abgesicherten Export verdrahten.
+**Status 2026-11-25:** **behoben** durch TV-GROSS-001/C — der Fenster-Export prüft `TrafficUsageLog.IsInternalUsagePath` und schreibt über `TrafficUsageLog.WriteLinesAtomically` (Temp + Replace). Nachweis: `TestTrafficUsageExportTargetProtectionAndAtomicWrite`.
 
 #### M-10 — Zwei verwendete Sprachschlüssel fehlen in allen vier Abschnitten
 **Datei:** `src\CalibrationForm.cs:944-946` (`Calibration.CompletedWithoutUsefulTrafficStatus`), `src\TrafficViewContext.Popup.cs:440` (`Menu.About`) **[V][M]**
@@ -325,6 +328,7 @@ Aktualisiert werden nur die H1-Zeilen beider READMEs und `AssemblyInfo.cs`. Ausw
 #### M-19 — Einstellungen werden ohne jede Rückmeldung nicht gespeichert
 **Datei:** `src\MonitorSettings.cs:513-534`; Aufrufer `TrafficViewContext.Settings.cs:42,79,106,128,137,184,207,238,254` **[S]**
 `Save()` ist `void` und schluckt Fehler. Auswirkung: Bei schreibgeschütztem Ordner/vollem Datenträger ändert sich die UI sichtbar, nach Neustart ist alles zurück — nur die Logdatei weiß davon. Vorschlag: Ergebnis zurückgeben, einmalig sichtbar warnen.
+**Status 2026-11-25:** **behoben** durch TV-GROSS-001/C — `Save()` liefert `bool`; `TrafficViewContext.PersistSettings()` ersetzt alle Aufrufe und zeigt beim ersten Fehler einen einmaligen Hinweis. Nachweis: Test mit gesperrter Einstellungsdatei.
 
 #### M-20 — Diagnose-ZIP kann beliebige Zieldateien ersetzen (auch Verbrauch/Einstellungen)
 **Datei:** `src\DiagnosticsExport.cs:60-66` **[S]**
@@ -357,6 +361,7 @@ Die aktuelle Datei wird nur als temporäre `.restore.bak` weggelegt und bei Erfo
 #### M-26 — CSV-Formel-Injektion im Verbrauchsfenster-Export nicht entschärft
 **Datei:** `src\TrafficUsageFormatter.cs:55-64` vs. `src\TrafficUsageLog.cs:876-891` **[V][M]**
 Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:** `EscapeCsvValue("=cmd|' /C calc'!A0")` → unverändert; `a;b` → korrekt gequotet; `a"b` → `"a""b"`; Zeilenumbruch → gequotet. Datenquelle ist der lokale Adaptername, daher geringe Ausnutzbarkeit. Vorschlag: eine Implementierung, Formelpräfix mit `'`.
+**Status 2026-11-25:** **behoben** durch TV-GROSS-001/C — `TrafficUsageFormatter.EscapeCsvValue` neutralisiert `= + - @`, `TrafficUsageLog.EscapeCsvValue` delegiert dorthin. Nachweis: `TestTrafficUsageFormatterCsvSafety`.
 
 ---
 
@@ -375,7 +380,7 @@ Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:**
 | N-09 | `GetLastWin32Error()` statt Rückgabewert im GetIfEntry2-Fehlerlog | `NetworkSnapshot.cs:647-658` | [S] Diagnosezeile nennt falschen Win32-Code |
 | N-10 | Einheitenwechsel erst nach Rundung („1024 B/s" statt „1.0 KB/s"); NaN ungefiltert | `TrafficRateFormatter.cs:10-24` | [S] latent, aus heutiger Pipeline nicht erreichbar |
 | N-11 | Wochenstart aus `CurrentCulture` → Wochensumme verschiebt sich bei Regionswechsel | `TrafficUsageLog.cs:1424-1428`, `TrafficUsageFormatter.cs:66-71` | [S] CSV-„Beginn" und Summen können abweichen — **behoben (TV-GROSS-001/B)**: Wochenstart fest Montag |
-| N-12 | `FormatAmount` nutzt `CurrentCulture` → Dezimalkomma im CSV | `TrafficUsageFormatter.cs:19-25` | [V][M] `1536` → `1,5 KB` unter de-DE |
+| N-12 | `FormatAmount` nutzt `CurrentCulture` → Dezimalkomma im CSV | `TrafficUsageFormatter.cs:19-25` | [V][M] `1536` → `1,5 KB` unter de-DE — **behoben (TV-GROSS-001/C)**: Export nutzt InvariantCulture, Anzeige bleibt lokal |
 | N-13 | Lesefehler beim Archiv-Enumeration setzt alle Summen auf 0 | `TrafficUsageLog.cs:222-244` | [S] wirkt wie Datenverlust, nur Logzeile — **behoben (TV-GROSS-001/B)**: pro Quelle getrennt gelesen, `IsIncomplete` in Fenster und Diagnose
 | N-14 | Ungültige Zeilen werden nie entfernt (bleiben dauerhaft im Bestand) | `TrafficUsageLog.cs:505-511`, `:592-598` | [S] vergrößern die Datei und halten H-04 am Leben — **behoben (TV-GROSS-001/B)**: wandern beim Rotieren ins Archiv
 | N-15 | Pfad-Enthaltensein bricht bei Installation im Laufwerkswurzelverzeichnis (`F:\` → `F:`) | `AppStorage.cs:230-246` | [S] `EnsurePortablePathAllowed` wird wirkungslos |
@@ -427,7 +432,7 @@ Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:**
 | N-61 | `Save`/`Restore` und Font-Dispose in zwei Zeichenroutinen ohne `try/finally` | `TrafficPopupForm.Arrows.cs:114-121`, `TextPanelTextRendering.cs:19,75` | [S] bei GDI+-Exception bleiben Zustand/Handle offen |
 | N-62 | `AnimationTimer`-Intervall beeinflusst die Ring-Einschwinggeschwindigkeit (doppelte Glättung pro Sekunde) | `MonitoringRates.cs:58-61`, `MonitoringAnimations.cs:83` | [S] sichtbares Mikro-Zucken |
 | N-63 | `elapsedSeconds` der Rotationen ist unbegrenzt (Sprung nach Hide/Sleep) | `MonitoringAnimations.cs:78-81`, `:103-112` | [S] erster Frame nach Einblenden springt |
-| N-64 | Zwei `EscapeCsvValue`-Varianten (siehe M-26) | `TrafficUsageFormatter.cs:55-64` | [V] Duplikat mit unterschiedlicher Sicherheit |
+| N-64 | Zwei `EscapeCsvValue`-Varianten (siehe M-26) | `TrafficUsageFormatter.cs:55-64` | [V] Duplikat mit unterschiedlicher Sicherheit — **behoben (TV-GROSS-001/C)**: eine Implementierung mit Formelschutz |
 
 ---
 
@@ -1164,3 +1169,41 @@ Nachweis: `TestTrafficUsageDiagnosticsReportRescueState` (offene Rettungsdatei +
 - R-05: Ein hartes Prozessende verliert weiterhin bis zu 8 Datensaetze bzw. 15 s.
 - R-07: Bleibt die Uebernahme dauerhaft gescheitert, waechst die aktive Datei weiter (jetzt mit Warnung und Diagnose).
 - R-08: Die Zahl der Rettungsgenerationen ist nicht begrenzt (bewusst, um keine Daten zu verwerfen).
+---
+
+## 23. Nachtrag TV-GROSS-001/C (2026-11-25): Einstellungen und Export
+
+Behandelt das Paket P-07: M-01, M-02, M-09, M-19, M-26, N-12, N-64.
+
+### 23.1 Transparenz (M-01, M-02)
+
+- `CreateNormalizedForSave` klemmt die Transparenz nicht mehr auf 10-100, sondern auf 0-100; ein gespeichertes 0 % bleibt nach `Load()` 0 %.
+- Der Dialog bekommt mit `PreviewTransparencySetting` eine reine Vorschau (Einstellung im Speicher, Anwendung im Fenster, kein Schreibvorgang). Erst `DialogResult.OK` ruft `ApplyTransparencySetting` und persistiert; Abbrechen stellt den Ausgangswert wieder her.
+
+### 23.2 Speicherergebnis (M-19)
+
+`MonitorSettings.Save()` liefert `bool`. Alle Aufrufer im Kontext nutzen `TrafficViewContext.PersistSettings()`; beim ersten Fehlschlag je Sitzung erscheint ein einmaliger Hinweis, der Fehler steht zusätzlich im Log.
+
+### 23.3 Export (M-09, M-26, N-64, N-12)
+
+- Der Fenster-Export prüft `TrafficUsageLog.IsInternalUsagePath` gegen aktive Datei, Archiv, Rettungsdateien, Transaktionen und komprimierte Archive.
+- Geschrieben wird über `TrafficUsageLog.WriteLinesAtomically` (Temp-Datei + `File.Replace`, Fallback Copy für Dateisysteme ohne Replace).
+- `TrafficUsageFormatter.EscapeCsvValue` neutralisiert Formelpräfixe (`= + - @`) und quotet Semikolon, Anführungszeichen und Zeilenumbrüche; `TrafficUsageLog.EscapeCsvValue` delegiert dorthin — eine Implementierung für beide Exporte.
+- Exportbeträge werden mit `InvariantCulture` formatiert, die Anzeige bleibt bei `CurrentCulture`.
+
+### 23.4 Nachweise
+
+| Test | Ergebnis |
+|---|---|
+| 0 % Transparenz über Save/Load | bleibt 0 % |
+| Gesperrte Einstellungsdatei | `Save()` = `false` |
+| `EscapeCsvValue("=cmd")` | `'=cmd` |
+| `EscapeCsvValue("a;b")` | `"a;b"` |
+| `FormatAmount(1536)` invariant / de-DE | `1.5 KB` / `1,5 KB` |
+| Exportziel `Verbrauch.txt` | `IsInternalUsagePath` = `true`, Export blockiert |
+| `WriteLinesAtomically` | vollständiger Inhalt, kein `.tmp-*`-Rest, Ersetzen funktioniert |
+
+### 23.5 Restproblem
+
+- Der M-19-Hinweis ist ein modaler Dialog. Er erscheint nur beim ersten Fehlschlag je Sitzung, kann aber eine laufende Bedienung unterbrechen.
+- `WriteLinesAtomically` fällt auf Dateisystemen ohne `File.Replace` auf Copy zurück; dort ist der Austausch nicht atomar, aber weiterhin vollständig.

@@ -1311,9 +1311,7 @@ namespace TrafficView
                 return false;
             }
 
-            if (ArePathsEqual(targetPath, GetUsageFilePath()) ||
-                ArePathsEqual(targetPath, GetUsageArchiveFilePath()) ||
-                ConflictsWithCompressedUsageArchive(targetPath))
+            if (IsInternalUsagePath(targetPath))
             {
                 AppLog.WarnOnce(
                     "traffic-usage-export-target-conflicts-with-usage-storage",
@@ -1359,13 +1357,7 @@ namespace TrafficView
                     Directory.CreateDirectory(directoryPath);
                 }
 
-                using (StreamWriter writer = new StreamWriter(targetPath, false, new UTF8Encoding(true)))
-                {
-                    for (int i = 0; i < lines.Count; i++)
-                    {
-                        writer.WriteLine(lines[i]);
-                    }
-                }
+                WriteLinesAtomically(targetPath, lines);
 
                 return true;
             }
@@ -2171,19 +2163,8 @@ namespace TrafficView
 
         private static string EscapeCsvValue(string value)
         {
-            string safeValue = value ?? string.Empty;
-            if (safeValue.Length > 0 && (safeValue[0] == '=' || safeValue[0] == '+' || safeValue[0] == '-' || safeValue[0] == '@'))
-            {
-                safeValue = "'" + safeValue;
-            }
-
-            bool mustQuote = safeValue.IndexOfAny(new char[] { ';', '"', '\r', '\n' }) >= 0;
-            if (!mustQuote)
-            {
-                return safeValue;
-            }
-
-            return "\"" + safeValue.Replace("\"", "\"\"") + "\"";
+            // Eine Implementierung fuer alle Exporte (M-26/N-64).
+            return TrafficUsageFormatter.EscapeCsvValue(value);
         }
 
         private static DateTime GetRetentionStartLocal(DateTime nowLocal)
@@ -2239,6 +2220,103 @@ namespace TrafficView
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Prueft, ob ein Pfad eine interne Verbrauchsdatei ist, die ein Export nicht
+        /// ueberschreiben darf (aktive Datei, Archiv, Rettungsdateien, Transaktionen).
+        /// </summary>
+        public static bool IsInternalUsagePath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return false;
+            }
+
+            if (ArePathsEqual(path, GetUsageFilePath()) ||
+                ArePathsEqual(path, GetUsageArchiveFilePath()) ||
+                ArePathsEqual(path, GetUsageRescueFilePath()) ||
+                ArePathsEqual(path, GetUsageRescueTransactionFilePath()) ||
+                ConflictsWithCompressedUsageArchive(path))
+            {
+                return true;
+            }
+
+            foreach (string rescuePath in EnumerateRescueFilePaths())
+            {
+                if (ArePathsEqual(path, rescuePath) ||
+                    ArePathsEqual(path, rescuePath + UsageRescueTransactionSuffix))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Schreibt eine Textdatei ueber eine temporaere Datei und ersetzt das Ziel erst,
+        /// wenn der Inhalt vollstaendig geschrieben ist.
+        /// </summary>
+        public static void WriteLinesAtomically(string targetPath, List<string> lines)
+        {
+            if (string.IsNullOrWhiteSpace(targetPath))
+            {
+                throw new ArgumentException("Zielpfad fehlt.", "targetPath");
+            }
+
+            if (lines == null)
+            {
+                throw new ArgumentNullException("lines");
+            }
+
+            string directoryPath = Path.GetDirectoryName(targetPath);
+            if (!string.IsNullOrWhiteSpace(directoryPath))
+            {
+                Directory.CreateDirectory(directoryPath);
+            }
+
+            string tempPath = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0}.tmp-{1}",
+                targetPath,
+                Guid.NewGuid().ToString("N"));
+
+            try
+            {
+                using (StreamWriter writer = new StreamWriter(tempPath, false, new UTF8Encoding(true)))
+                {
+                    for (int i = 0; i < lines.Count; i++)
+                    {
+                        writer.WriteLine(lines[i]);
+                    }
+                }
+
+                if (File.Exists(targetPath))
+                {
+                    try
+                    {
+                        File.Replace(tempPath, targetPath, null);
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                        File.Copy(tempPath, targetPath, true);
+                    }
+                    catch (IOException)
+                    {
+                        // Manche Dateisysteme (z. B. FAT) unterstuetzen File.Replace nicht.
+                        File.Copy(tempPath, targetPath, true);
+                    }
+                }
+                else
+                {
+                    File.Move(tempPath, targetPath);
+                }
+            }
+            finally
+            {
+                TryDeleteFile(tempPath);
+            }
         }
 
         private static List<string> ReadCompressedArchiveLines(string path)

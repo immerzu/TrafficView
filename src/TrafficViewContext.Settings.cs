@@ -5,11 +5,16 @@ namespace TrafficView
 {
     internal sealed partial class TrafficViewContext
     {
+        private bool settingsSaveFailureShown;
+
         private void TransparencyItem_Click(object sender, EventArgs e)
         {
+            int originalTransparencyPercent = this.settings.TransparencyPercent;
+            DialogResult result = DialogResult.Cancel;
+
             using (TransparencyForm transparencyForm = new TransparencyForm(
                 this.settings.TransparencyPercent,
-                this.ApplyTransparencySetting))
+                this.PreviewTransparencySetting))
             {
                 bool pausePopupTopMost = this.popupForm.Visible;
                 if (pausePopupTopMost)
@@ -19,7 +24,7 @@ namespace TrafficView
 
                 try
                 {
-                    transparencyForm.ShowDialog();
+                    result = transparencyForm.ShowDialog();
                 }
                 finally
                 {
@@ -33,15 +38,63 @@ namespace TrafficView
                 {
                     this.popupForm.BringToFrontOnly();
                 }
+
+                if (result == DialogResult.OK)
+                {
+                    // Erst "Speichern" schreibt die Einstellung; die Vorschau bleibt im Speicher.
+                    this.ApplyTransparencySetting(transparencyForm.SelectedTransparencyPercent);
+                }
+                else if (this.settings.TransparencyPercent != originalTransparencyPercent)
+                {
+                    this.PreviewTransparencySetting(originalTransparencyPercent);
+                }
             }
+        }
+
+        private void PreviewTransparencySetting(int transparencyPercent)
+        {
+            this.settings = this.settings.WithTransparencyPercent(transparencyPercent);
+            this.popupForm.ApplySettings(this.settings);
+            this.UpdateMenuState();
         }
 
         private void ApplyTransparencySetting(int transparencyPercent)
         {
-            this.settings = this.settings.WithTransparencyPercent(transparencyPercent);
-            this.settings.Save();
-            this.popupForm.ApplySettings(this.settings);
-            this.UpdateMenuState();
+            this.PreviewTransparencySetting(transparencyPercent);
+            this.PersistSettings();
+        }
+
+        private void PersistSettings()
+        {
+            if (this.settings.Save())
+            {
+                return;
+            }
+
+            if (this.settingsSaveFailureShown)
+            {
+                return;
+            }
+
+            this.settingsSaveFailureShown = true;
+
+            try
+            {
+                MessageBox.Show(
+                    UiLanguage.Get(
+                        "Settings.SaveFailed",
+                        "Die Einstellungen konnten nicht gespeichert werden. Bitte Schreibrechte und freien Speicherplatz prüfen."),
+                    UiLanguage.Get("Settings.SaveFailedTitle", "TrafficView"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "trafficview-settings-save-warning-failed",
+                    "Der Hinweis auf das fehlgeschlagene Speichern konnte nicht angezeigt werden.",
+                    ex);
+            }
         }
 
         private void PopupScaleMenuItem_Click(object sender, EventArgs e)
@@ -76,7 +129,7 @@ namespace TrafficView
             }
 
             this.settings = this.settings.WithPopupDisplayMode(popupDisplayMode);
-            this.settings.Save();
+            this.PersistSettings();
             this.popupForm.ApplySettings(this.settings);
             this.UpdateMenuState();
         }
@@ -103,7 +156,7 @@ namespace TrafficView
             else
             {
                 this.settings = this.settings.WithPopupSectionMode(popupSectionMode);
-                this.settings.Save();
+                this.PersistSettings();
                 this.popupForm.ApplySettings(this.settings);
                 this.UpdateMenuState();
             }
@@ -113,7 +166,7 @@ namespace TrafficView
                 if (!this.settings.TaskbarIntegrationEnabled)
                 {
                     this.settings = this.settings.WithPopupLocation(this.popupForm.Location);
-                    this.settings.Save();
+                    this.PersistSettings();
                 }
                 this.popupForm.BringToFrontOnly();
             }
@@ -125,7 +178,7 @@ namespace TrafficView
         {
             bool nextValue = !this.settings.RotatingMeterGlossEnabled;
             this.settings = this.settings.WithRotatingMeterGlossEnabled(nextValue);
-            this.settings.Save();
+            this.PersistSettings();
             this.popupForm.ApplySettings(this.settings);
             this.UpdateMenuState();
         }
@@ -134,7 +187,7 @@ namespace TrafficView
         {
             bool nextValue = !this.settings.ActivityBorderGlowEnabled;
             this.settings = this.settings.WithActivityBorderGlowEnabled(nextValue);
-            this.settings.Save();
+            this.PersistSettings();
             this.popupForm.ApplySettings(this.settings);
             this.UpdateMenuState();
         }
@@ -181,7 +234,7 @@ namespace TrafficView
             }
 
             this.settings = this.settings.WithTaskbarPopupSectionMode(popupSectionMode);
-            this.settings.Save();
+            this.PersistSettings();
             this.popupForm.ApplySettings(this.settings);
             this.UpdateMenuState();
         }
@@ -204,7 +257,7 @@ namespace TrafficView
             }
 
             this.settings = this.settings.WithTaskbarIntegrationEnabled(enableTaskbarIntegration);
-            this.settings.Save();
+            this.PersistSettings();
             this.popupForm.ApplySettings(this.settings);
 
             if (restorePopupAfterChange &&
@@ -235,7 +288,7 @@ namespace TrafficView
                 this.popupForm.BringToFrontOnly();
             }
 
-            this.settings.Save();
+            this.PersistSettings();
             this.UpdateMenuState();
         }
 
@@ -251,7 +304,7 @@ namespace TrafficView
             this.settings = this.settings
                 .WithLanguageCode(languageCode)
                 .WithInitialLanguagePromptHandled(true);
-            this.settings.Save();
+            this.PersistSettings();
             UiLanguage.SetLanguage(this.settings.LanguageCode);
             this.popupForm.ApplySettings(this.settings);
             this.UpdateMenuState();

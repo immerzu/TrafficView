@@ -61,6 +61,9 @@ namespace TrafficView
                 TestTrafficUsageRotationMovesInvalidLinesToArchive();
                 TestTrafficUsageClearAllReportsLockedFile();
                 TestTrafficUsageDiagnosticsReportRescueState();
+                TestMonitorSettingsSaveReportsFailureAndKeepsZeroTransparency();
+                TestTrafficUsageFormatterCsvSafety();
+                TestTrafficUsageExportTargetProtectionAndAtomicWrite();
                 TestOverlayMouseUpPolicy();
                 TestTrafficUsageShutdownUsesNewGenerationWhenRescueFileIsLocked();
                 TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded();
@@ -1963,6 +1966,87 @@ namespace TrafficView
                 CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
                 CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
             }
+        }
+
+        private static void TestMonitorSettingsSaveReportsFailureAndKeepsZeroTransparency()
+        {
+            CleanupFile(MonitorSettingsTestPaths.SettingsPath);
+            CleanupFile(MonitorSettingsTestPaths.SettingsBackupPath);
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-save",
+                "Save Adapter",
+                0D,
+                transparencyPercent: 0);
+
+            AssertTrue(settings.Save(), "Saving valid settings should succeed.");
+            MonitorSettings reloaded = MonitorSettings.Load();
+            AssertEqual(0, reloaded.TransparencyPercent, "Zero percent transparency must survive a save/load cycle.");
+
+            MonitorSettings changed = settings.WithTransparencyPercent(20);
+            using (new FileStream(
+                MonitorSettings.GetCurrentSettingsPath(),
+                FileMode.Open,
+                FileAccess.ReadWrite,
+                FileShare.None))
+            {
+                AssertTrue(
+                    !changed.Save(),
+                    "Saving must report failure when the settings file is locked.");
+            }
+
+            CleanupFile(MonitorSettingsTestPaths.SettingsPath);
+            CleanupFile(MonitorSettingsTestPaths.SettingsBackupPath);
+        }
+
+        private static void TestTrafficUsageFormatterCsvSafety()
+        {
+            AssertEqual(
+                "'=cmd",
+                TrafficUsageFormatter.EscapeCsvValue("=cmd"),
+                "Formula prefixes must be neutralized.");
+            AssertEqual(
+                "\"a;b\"",
+                TrafficUsageFormatter.EscapeCsvValue("a;b"),
+                "Separators must be quoted.");
+            AssertEqual(
+                "1.5 KB",
+                TrafficUsageFormatter.FormatAmount(1536L, System.Globalization.CultureInfo.InvariantCulture),
+                "Export amounts must use the invariant culture.");
+            AssertEqual(
+                "1,5 KB",
+                TrafficUsageFormatter.FormatAmount(1536L, new System.Globalization.CultureInfo("de-DE")),
+                "Display amounts must keep the current culture.");
+        }
+
+        private static void TestTrafficUsageExportTargetProtectionAndAtomicWrite()
+        {
+            CleanupFile(ExportPath);
+
+            AssertTrue(
+                TrafficUsageLog.IsInternalUsagePath(TrafficUsageLog.GetUsageFilePath()),
+                "The active usage file must be protected from exports.");
+            AssertTrue(
+                TrafficUsageLog.IsInternalUsagePath(TrafficUsageLog.GetUsageArchiveFilePath()),
+                "The usage archive must be protected from exports.");
+            AssertTrue(
+                TrafficUsageLog.IsInternalUsagePath(TrafficUsageLog.GetUsageRescueFilePath()),
+                "The rescue file must be protected from exports.");
+            AssertTrue(
+                !TrafficUsageLog.IsInternalUsagePath(ExportPath),
+                "A regular export path must not be blocked.");
+
+            TrafficUsageLog.WriteLinesAtomically(ExportPath, new List<string>(new string[] { "erste", "zweite" }));
+            AssertEqual(2, File.ReadAllLines(ExportPath).Length, "The atomic write must store all lines.");
+            AssertEqual(
+                0,
+                Directory.GetFiles(BaseDirectory, Path.GetFileName(ExportPath) + ".tmp-*", SearchOption.TopDirectoryOnly).Length,
+                "The atomic write must not leave temporary files behind.");
+
+            TrafficUsageLog.WriteLinesAtomically(ExportPath, new List<string>(new string[] { "neu" }));
+            AssertEqual("neu", File.ReadAllLines(ExportPath)[0], "The atomic write must replace existing content.");
+
+            CleanupFile(ExportPath);
         }
 
         private static void TestOverlayMouseUpPolicy()

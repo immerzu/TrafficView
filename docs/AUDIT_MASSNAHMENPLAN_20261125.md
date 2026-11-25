@@ -33,9 +33,9 @@ Damit gilt: **93 eigenständige Befunde** (Stand nach TV-P-01).
 
 | Status | Anzahl | IDs |
 |---|---|---|
-| behoben | 24 | H-01…H-05, M-13, M-18, M-21, M-22, M-23, M-24, M-25, N-01, N-11, N-13, N-14, N-38, N-39, N-40, N-41, N-42, N-44, N-45, N-46 |
+| behoben | 31 | H-01…H-05, M-01, M-02, M-09, M-13, M-18, M-19, M-21, M-22, M-23, M-24, M-25, M-26, N-01, N-11, N-12, N-13, N-14, N-38, N-39, N-40, N-41, N-42, N-44, N-45, N-46, N-64 |
 | teilweise behoben | 4 | N-43, R-05, R-07, R-08 |
-| offen | 63 | siehe Abschnitt 3 |
+| offen | 56 | siehe Abschnitt 3 |
 | widerlegt | 1 | N-03 |
 | nicht relevant | 1 | N-06 |
 | **Summe** | **93** | |
@@ -231,13 +231,13 @@ Grundsätze: ein Paket = ein überprüfbarer Commit-Bereich, keine Überschneidu
 **Abhängigkeiten:** keine.
 **Prüfkriterien:** Adapter-Reset erzeugt keine Riesenrate; Namens-Reuse wird erkannt; Log nennt den echten Fehlercode.
 
-### P-07 — Export, Transparenz und Einstellungen (P2, M)
+### P-07 — Export, Transparenz und Einstellungen — **erledigt (TV-GROSS-001/C)**
 
 **Befunde:** M-01, M-02, M-09, M-19, M-26, N-12, N-64
-**Ziel:** Einstellungen und Exporte verhalten sich wie angezeigt.
-**Inhalt:** Transparenz 0 % zulassen (M-01); Vorschau ohne Persistenz, Cancel wirksam (M-02); Export atomar + Kollisionsschutz (M-09); `Save()`-Ergebnis melden (M-19); eine CSV-Implementierung mit Formel-Schutz (M-26, N-64); Rohbyte-Ausgabe/InvariantCulture (N-12).
-**Abhängigkeiten:** P-04 (Verbrauchspfad), danach P-09/P-12 (gleiche Dateien).
-**Prüfkriterien:** 0 % bleibt nach Neustart 0 %; Cancel ändert nichts; Export auf `Verbrauch.txt` wird blockiert; Formeln entschärft.
+**Stand 2026-11-25:** Transparenz 0 % bleibt erhalten (M-01); der Dialog schreibt erst bei „Speichern", Abbrechen stellt den Ausgangswert wieder her (M-02); der Fenster-Export prüft alle internen Verbrauchsdateien und schreibt über Temp + Replace (M-09); `Save()` liefert `bool`, `PersistSettings()` warnt einmalig sichtbar (M-19); eine `EscapeCsvValue`-Implementierung mit Formelschutz (M-26, N-64); Exportbeträge in `InvariantCulture`, Anzeige bleibt kulturgebunden (N-12).
+**Abhängigkeiten:** P-04 (erledigt).
+**Prüfkriterien erfüllt:** 0 % über Save/Load; gesperrte Einstellungsdatei → `false` + Hinweis; Export auf `Verbrauch.txt` blockiert; `=cmd` wird entschärft (drei neue Smoke-Tests).
+**Restproblem:** Der M-19-Hinweis ist ein modaler Dialog und erscheint nur einmal je Sitzung.
 
 ### P-08 — Mehrsprachigkeit (P3, S)
 

@@ -62,33 +62,31 @@ namespace TrafficView
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatPeriodEnd(exportTimestampLocal))));
                 csvLines.Add(string.Join(";",
                     TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowUpload", "Upload")),
-                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.DailySummary.UploadBytes)),
-                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.WeeklySummary.UploadBytes)),
-                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.MonthlySummary.UploadBytes))));
+                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.DailySummary.UploadBytes, System.Globalization.CultureInfo.InvariantCulture)),
+                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.WeeklySummary.UploadBytes, System.Globalization.CultureInfo.InvariantCulture)),
+                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.MonthlySummary.UploadBytes, System.Globalization.CultureInfo.InvariantCulture))));
                 csvLines.Add(string.Join(";",
                     TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowDownload", "Download")),
-                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.DailySummary.DownloadBytes)),
-                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.WeeklySummary.DownloadBytes)),
-                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.MonthlySummary.DownloadBytes))));
+                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.DailySummary.DownloadBytes, System.Globalization.CultureInfo.InvariantCulture)),
+                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.WeeklySummary.DownloadBytes, System.Globalization.CultureInfo.InvariantCulture)),
+                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.MonthlySummary.DownloadBytes, System.Globalization.CultureInfo.InvariantCulture))));
                 csvLines.Add(string.Join(";",
                     TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowTotal", "Gesamt")),
-                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.DailySummary.TotalBytes)),
-                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.WeeklySummary.TotalBytes)),
-                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.MonthlySummary.TotalBytes))));
+                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.DailySummary.TotalBytes, System.Globalization.CultureInfo.InvariantCulture)),
+                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.WeeklySummary.TotalBytes, System.Globalization.CultureInfo.InvariantCulture)),
+                    TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.MonthlySummary.TotalBytes, System.Globalization.CultureInfo.InvariantCulture))));
 
-                string directoryPath = Path.GetDirectoryName(targetPath);
-                if (!string.IsNullOrWhiteSpace(directoryPath))
+                if (TrafficUsageLog.IsInternalUsagePath(targetPath))
                 {
-                    Directory.CreateDirectory(directoryPath);
+                    AppLog.WarnOnce(
+                        "traffic-usage-window-export-target-conflicts-with-usage-storage",
+                        string.Format(
+                            "Verbrauchsdaten-Export nach '{0}' wurde blockiert, weil das Ziel mit einer internen Verbrauchsdatei kollidiert.",
+                            targetPath));
+                    return false;
                 }
 
-                using (StreamWriter writer = new StreamWriter(targetPath, false, new System.Text.UTF8Encoding(true)))
-                {
-                    for (int i = 0; i < csvLines.Count; i++)
-                    {
-                        writer.WriteLine(csvLines[i]);
-                    }
-                }
+                TrafficUsageLog.WriteLinesAtomically(targetPath, csvLines);
 
                 return true;
             }
@@ -115,7 +113,7 @@ namespace TrafficView
                 using (UsageSummaryForm usageSummaryForm = new UsageSummaryForm(
                     new Func<UsageWindowData>(this.CreateUsageWindowData),
                     new Func<bool>(this.ClearUsageData),
-                    new Func<long, string>(TrafficUsageFormatter.FormatAmount),
+                    new Func<long, string>(bytes => TrafficUsageFormatter.FormatAmount(bytes)),
                     new Func<string, bool>(this.ExportUsageData)))
                 {
                     if (this.popupForm.Visible)

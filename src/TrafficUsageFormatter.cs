@@ -4,7 +4,7 @@ namespace TrafficView
 {
     internal static class TrafficUsageFormatter
     {
-        public static string FormatAmount(long bytes)
+        public static string FormatAmount(long bytes, IFormatProvider formatProvider = null)
         {
             string[] units = new string[] { "B", "KB", "MB", "GB", "TB" };
             double value = Math.Max(0L, bytes);
@@ -18,11 +18,11 @@ namespace TrafficView
 
             if (unitIndex == 0)
             {
-                return string.Format("{0:0} {1}", value, units[unitIndex]);
+                return string.Format(formatProvider, "{0:0} {1}", value, units[unitIndex]);
             }
 
             string format = value >= 100D ? "0" : (value >= 10D ? "0.#" : "0.0");
-            return string.Format("{0:" + format + "} {1}", value, units[unitIndex]);
+            return string.Format(formatProvider, "{0:" + format + "} {1}", value, units[unitIndex]);
         }
 
         public static string FormatPeriodStart(DateTime exportTimestampLocal, TrafficUsagePeriod period)
@@ -55,6 +55,14 @@ namespace TrafficView
         public static string EscapeCsvValue(string value)
         {
             string safeValue = value ?? string.Empty;
+
+            // Formeln nicht als Formel beginnen lassen (CSV-Injektion).
+            if (safeValue.Length > 0 &&
+                (safeValue[0] == '=' || safeValue[0] == '+' || safeValue[0] == '-' || safeValue[0] == '@'))
+            {
+                safeValue = "'" + safeValue;
+            }
+
             if (safeValue.IndexOfAny(new char[] { ';', '"', '\r', '\n' }) < 0)
             {
                 return safeValue;
