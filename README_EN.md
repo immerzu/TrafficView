@@ -9,10 +9,12 @@ When unpacking a new portable version and keeping the existing data-usage histor
 - `Verbrauch.txt`
 - `Verbrauch.archiv.txt` if present
 - all `Verbrauch.archiv.*.txt.gz` files if present
+- all `Verbrauch.notgespeichert*.txt` files if present (rescued records that were not imported yet)
+- the matching `Verbrauch.notgespeichert*.txt.meta` files if present (transaction data)
 - `TrafficView.settings.ini`
 - `TrafficView.settings.ini_` if present
 
-This preserves current usage data, archived usage data, compressed monthly archives, and the saved adapter, calibration, and display settings. The `TrafficView.settings.ini_` file acts as a backup copy of the saved settings.
+This preserves current usage data, archived usage data, compressed monthly archives, open rescue transactions including their metadata, and the saved adapter, calibration, and display settings. The `TrafficView.settings.ini_` file acts as a backup copy of the saved settings.
 
 ## Taskbar Integration: Toggle Visible Area
 

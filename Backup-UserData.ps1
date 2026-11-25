@@ -4,7 +4,10 @@ param(
 
     [string]$AppDirectory,
     [string]$BackupRoot,
-    [string]$BackupPath
+    [string]$BackupPath,
+
+    [switch]$AllowRunningApp,
+    [switch]$AllowMissingManifest
 )
 
 $ErrorActionPreference = "Stop"
@@ -75,7 +78,60 @@ function Get-UserDataFiles {
     }
 
     $files += Get-ChildItem -LiteralPath $Directory -File -Force -Filter "Verbrauch.archiv.*.txt.gz" -ErrorAction SilentlyContinue
+
+    # Offene Rettungstransaktionen (Generationen und zugehoerige Metadaten) gehoeren
+    # vollstaendig zur Nutzerdatenmenge.
+    $files += Get-ChildItem -LiteralPath $Directory -File -Force -Filter "Verbrauch.notgespeichert*.txt" -ErrorAction SilentlyContinue
+    $files += Get-ChildItem -LiteralPath $Directory -File -Force -Filter "Verbrauch.notgespeichert*.txt.meta" -ErrorAction SilentlyContinue
+
     return @($files | Sort-Object Name -Unique)
+}
+
+function Get-RunningTrafficViewProcesses {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$AppDirectory
+    )
+
+    $executablePath = Join-Path $AppDirectory "TrafficView.exe"
+    if (-not (Test-Path -LiteralPath $executablePath)) {
+        return @()
+    }
+
+    $normalizedExecutablePath = [System.IO.Path]::GetFullPath($executablePath)
+
+    return @(
+        Get-Process -Name "TrafficView" -ErrorAction SilentlyContinue |
+            Where-Object {
+                -not [string]::IsNullOrWhiteSpace($_.Path) -and
+                ([System.IO.Path]::GetFullPath($_.Path)) -ieq $normalizedExecutablePath
+            }
+    )
+}
+
+function Assert-AppNotRunning {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$AppDirectory,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Activity
+    )
+
+    if ($AllowRunningApp) {
+        Write-Warning "TrafficView laeuft moeglicherweise; $Activity kann unvollstaendig sein (-AllowRunningApp)."
+        return
+    }
+
+    $processes = @(Get-RunningTrafficViewProcesses -AppDirectory $AppDirectory)
+    if ($processes.Count -eq 0) {
+        return
+    }
+
+    $processIds = ($processes | ForEach-Object { $_.Id }) -join ", "
+    throw ([string]::Format(
+        "TrafficView laeuft aus diesem Ordner (PID {0}). Bitte die Anwendung schliessen und erneut versuchen. Mit -AllowRunningApp kann bewusst trotzdem fortgefahren werden.",
+        $processIds))
 }
 
 function Assert-DirectoryExists {
@@ -98,10 +154,12 @@ function New-UniqueBackupDirectoryPath {
         [string]$BackupRootPath,
 
         [Parameter(Mandatory = $true)]
-        [string]$Timestamp
+        [string]$Timestamp,
+
+        [string]$Suffix = ""
     )
 
-    $baseName = "TrafficView_UserDataBackup_" + $Timestamp
+    $baseName = "TrafficView_UserDataBackup_" + $Timestamp + $Suffix
     $candidate = Join-Path $BackupRootPath $baseName
     $index = 1
 
@@ -154,7 +212,14 @@ function Assert-BackupManifestMatchesFiles {
 
     $manifestPath = Join-Path $BackupDirectory $manifestFileName
     if (-not (Test-Path -LiteralPath $manifestPath)) {
-        return
+        if ($AllowMissingManifest) {
+            Write-Warning "Kein Backup-Manifest vorhanden; die Integritaet der Sicherung wird nicht geprueft: $manifestPath"
+            return
+        }
+
+        throw ([string]::Format(
+            "Backup-Manifest fehlt: {0}. Ohne Manifest ist die Sicherung nicht pruefbar. Fuer bewusst manuell erstellte Sicherungen -AllowMissingManifest verwenden.",
+            $manifestPath))
     }
 
     $expectedByName = @{}
@@ -270,20 +335,39 @@ $fullAppDirectory = Get-FullPath -Path $AppDirectory
 
 if ($Mode -eq "Backup") {
     Assert-DirectoryExists -Path $fullAppDirectory -Description "App-Ordner"
+    Assert-AppNotRunning -AppDirectory $fullAppDirectory -Activity "Die Sicherung"
+
     $fullBackupRoot = Get-FullPath -Path $BackupRoot
     New-Item -ItemType Directory -Force -Path $fullBackupRoot | Out-Null
 
     $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
     $targetDirectory = New-UniqueBackupDirectoryPath -BackupRootPath $fullBackupRoot -Timestamp $timestamp
     Assert-PathIsInside -ParentPath $fullBackupRoot -ChildPath $targetDirectory -Description "Backup-Zielordner"
-    New-Item -ItemType Directory -Force -Path $targetDirectory | Out-Null
 
-    $files = Get-UserDataFiles -Directory $fullAppDirectory
-    foreach ($file in $files) {
-        Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $targetDirectory $file.Name) -Force
+    try {
+        New-Item -ItemType Directory -Force -Path $targetDirectory | Out-Null
+
+        $files = @(Get-UserDataFiles -Directory $fullAppDirectory)
+        foreach ($file in $files) {
+            $targetPath = Join-Path $targetDirectory $file.Name
+            Copy-Item -LiteralPath $file.FullName -Destination $targetPath -Force
+
+            $sourceHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+            $targetHash = (Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash
+            if (-not [string]::Equals($sourceHash, $targetHash, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "Die Sicherung ist unvollstaendig: Pruefsumme weicht ab fuer '$($file.Name)'."
+            }
+        }
+
+        Write-BackupManifest -TargetDirectory $targetDirectory -SourceDirectory $fullAppDirectory -Files $files
     }
+    catch {
+        if (Test-Path -LiteralPath $targetDirectory) {
+            Remove-Item -LiteralPath $targetDirectory -Recurse -Force -ErrorAction SilentlyContinue
+        }
 
-    Write-BackupManifest -TargetDirectory $targetDirectory -SourceDirectory $fullAppDirectory -Files $files
+        throw
+    }
 
     Write-Host "Nutzerdaten-Sicherung erstellt:" $targetDirectory
     Write-Host "Gesicherte Dateien:" $files.Count
@@ -298,16 +382,75 @@ $fullBackupPath = Get-FullPath -Path $BackupPath
 Assert-DirectoryExists -Path $fullBackupPath -Description "Backup-Ordner"
 New-Item -ItemType Directory -Force -Path $fullAppDirectory | Out-Null
 
-$filesToRestore = Get-UserDataFiles -Directory $fullBackupPath
+Assert-AppNotRunning -AppDirectory $fullAppDirectory -Activity "Die Wiederherstellung"
+
+$filesToRestore = @(Get-UserDataFiles -Directory $fullBackupPath)
 if ($filesToRestore.Count -eq 0) {
     throw "Backup-Ordner enthaelt keine wiederherstellbaren TrafficView-Nutzerdaten: $fullBackupPath"
 }
 
 Assert-BackupManifestMatchesFiles -BackupDirectory $fullBackupPath -Files $filesToRestore
 
-foreach ($file in $filesToRestore) {
-    Copy-UserDataFileForRestore -SourceFile $file -TargetDirectory $fullAppDirectory
+# Vorher-Stand vollstaendig sichern, damit die Wiederherstellung reversibel bleibt.
+$fullBackupRoot = Get-FullPath -Path $BackupRoot
+New-Item -ItemType Directory -Force -Path $fullBackupRoot | Out-Null
+
+$preRestoreTimestamp = Get-Date -Format "yyyyMMdd_HHmmss"
+$preRestoreDirectory = New-UniqueBackupDirectoryPath -BackupRootPath $fullBackupRoot -Timestamp $preRestoreTimestamp -Suffix "_vor-restore"
+Assert-PathIsInside -ParentPath $fullBackupRoot -ChildPath $preRestoreDirectory -Description "Vorher-Sicherung"
+New-Item -ItemType Directory -Force -Path $preRestoreDirectory | Out-Null
+
+$currentFiles = @(Get-UserDataFiles -Directory $fullAppDirectory)
+foreach ($file in $currentFiles) {
+    Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $preRestoreDirectory $file.Name) -Force
 }
 
+Write-BackupManifest -TargetDirectory $preRestoreDirectory -SourceDirectory $fullAppDirectory -Files $currentFiles
+
+$restoredNames = New-Object System.Collections.Generic.List[string]
+
+try {
+    foreach ($file in $filesToRestore) {
+        Copy-UserDataFileForRestore -SourceFile $file -TargetDirectory $fullAppDirectory
+        $restoredNames.Add($file.Name)
+    }
+}
+catch {
+    Write-Warning "Wiederherstellung fehlgeschlagen; der vorherige Stand wird zurueckgespielt."
+
+    foreach ($name in $restoredNames) {
+        $snapshotFile = Join-Path $preRestoreDirectory $name
+        $targetFile = Join-Path $fullAppDirectory $name
+
+        if (Test-Path -LiteralPath $snapshotFile) {
+            Copy-Item -LiteralPath $snapshotFile -Destination $targetFile -Force
+        }
+        elseif (Test-Path -LiteralPath $targetFile) {
+            Remove-Item -LiteralPath $targetFile -Force
+        }
+    }
+
+    throw
+}
+
+# Veraltete Nutzerdateien entfernen, die nicht zur Sicherung gehoeren: sie koennten
+# sonst spaeter doppelt gebucht werden. Der Vorher-Stand enthaelt sie weiterhin.
+$backupNames = @($filesToRestore | ForEach-Object { $_.Name })
+$remainingFiles = @(Get-UserDataFiles -Directory $fullAppDirectory)
+foreach ($file in $remainingFiles) {
+    if ($backupNames -contains $file.Name) {
+        continue
+    }
+
+    try {
+        Remove-Item -LiteralPath $file.FullName -Force
+        Write-Host "[Entfernt] veraltete Nutzerdatei:" $file.FullName
+    }
+    catch {
+        Write-Warning "Veraltete Nutzerdatei konnte nicht entfernt werden: $($file.FullName)"
+    }
+}
+
+Write-Host "Vorheriger Stand gesichert:" $preRestoreDirectory
 Write-Host "Nutzerdaten wiederhergestellt nach:" $fullAppDirectory
 Write-Host "Wiederhergestellte Dateien:" $filesToRestore.Count

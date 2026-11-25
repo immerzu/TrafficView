@@ -336,10 +336,12 @@ Die Ausschlussmuster (`*.backup`, `*.bak`) treffen `*.build_backup` nicht; `Test
 #### M-22 — Restore überschreibt Nutzerdaten ohne Sicherung des Vorzustands
 **Datei:** `Backup-UserData.ps1:231-265` **[S]**
 Die aktuelle Datei wird nur als temporäre `.restore.bak` weggelegt und bei Erfolg im `finally` gelöscht; keine Rückfrage. Auswirkung: Ein versehentlich gewähltes altes Backup vernichtet die aktuellen Verbrauchsdaten endgültig. Vorschlag: Vorher Sicherung anlegen, Restore bestätigen lassen.
+**Status 2026-11-25:** **behoben** durch TV-P-01 — vor jeder Wiederherstellung wird der komplette vorherige Stand als eigene Sicherung (`*_vor-restore`) mit Manifest angelegt; ein Abbruch rollt bereits ersetzte Dateien daraus zurück.
 
 #### M-23 — Code-Backup-Restore löscht das Zielverzeichnis rekursiv nach einer einzigen Bestätigung
 **Datei:** `Backup-CodeRepository.ps1:325-339` **[S]**
 `Remove-Item -Recurse -Force` auf einen frei eingegebenen Pfad, ohne Umbenennen/Sicherung. Auswirkung: Ein Tippfehler im Zielpfad löscht fremde Verzeichnisse unwiederbringlich. Vorschlag: vorhandenes Ziel umbenennen statt löschen, Pfad gegen Allowlist prüfen.
+**Status 2026-11-25:** **behoben** durch TV-P-01 — der vorhandene Ordner wird nach `<ziel>.vor-restore-<zeitstempel>` umbenannt; kein rekursives Löschen mehr.
 
 #### M-24 — Verbrauchsdatei: Löschen meldet Erfolg, obwohl Dateien übrig bleiben
 **Datei:** `src\TrafficUsageLog.cs:183-191`, `:1257-1317` **[S]**
@@ -396,8 +398,8 @@ Zwei Implementierungen; nur die ungenutzte neutralisiert `= + - @`. **Messung:**
 | N-35 | Zwei getrennte Parser für `skin.ini` (erster vs. letzter `ClientSize`) | `PanelSkinCatalog.cs:466-472` vs. `:857-866` | [S] widersprüchliche Größen bei doppeltem Schlüssel |
 | N-36 | `-TargetSkinId` ist deklariert, aber unbenutzt | `Import-Skin.ps1:6` | [S] stiller Fehlschlag der Nutzererwartung |
 | N-37 | `Import-Skin` löscht den vorhandenen Skin vor dem Kopieren | `Import-Skin.ps1:277-286` | [S] Kopierfehler ⇒ alter Skin weg |
-| N-38 | `Backup-CodeRepository`-Restore nutzt `-LiteralPath` mit Wildcard (funktioniert nie) | `Backup-CodeRepository.ps1:385-389` | [S] `ItemNotFoundException`, Restore bricht ab |
-| N-39 | Backup ohne Manifest wird ohne Warnung zurückgespielt | `Backup-UserData.ps1:155-158` | [S] unvollständiges Backup überschreibt Daten |
+| N-38 | `Backup-CodeRepository`-Restore nutzt `-LiteralPath` mit Wildcard (funktioniert nie) | `Backup-CodeRepository.ps1:385-389` | [S] `ItemNotFoundException`, Restore bricht ab — **behoben (TV-P-01)**: `-Path` mit `Join-Path` |
+| N-39 | Backup ohne Manifest wird ohne Warnung zurückgespielt | `Backup-UserData.ps1:155-158` | [S] unvollständiges Backup überschreibt Daten — **behoben (TV-P-01)**: Manifest ist Pflicht, `-AllowMissingManifest` nur mit Warnung |
 | N-40 | Release löscht Vorversion vor dem Kopieren; ZIP wird nicht atomar geschrieben | `Create-PortableRelease.ps1:414-420`, `:448` | [S] Fehler hinterlässt kein vollständiges Release |
 | N-41 | Zwei Release-Skripte mit unterschiedlichen Default-Zielen (`01_Ausgabe` vs. `Ausgabe`) | `Create-PortableRelease.ps1:18-20`, `portable-release.ps1:17-19` | [S] `Ausgabe` existiert nicht, `01_Ausgabe` schon |
 | N-42 | Test dupliziert die Build-Backup-Logik statt `build.ps1` aufzurufen | `tests\Run-ToolingScriptTests.ps1:243-255` vs. `build.ps1:648-659` | [S] erkennt H-02/M-25 nicht |
@@ -1025,3 +1027,49 @@ Hinweis zur Reproduktion: Das Testsystem läuft mit **gespiegelten Maustasten** 
 | `tests\Run-SmokeTests.ps1` | Richtlinienquelle in die Testkompilierung aufgenommen |
 | `tests\TrafficView.SmokeTests.cs` | neuer Richtlinientest |
 | `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, H-01 und M-13 auf behoben |
+
+---
+
+## 20. Nachtrag TV-P-01 (2026-11-25): Datensicherung und Datenrettung
+
+Behandelt das Maßnahmenpaket P-01 des Plans: R-01, R-02, N-38, N-39, M-22, M-23.
+
+### 20.1 Vollständige Nutzerdatenmenge
+
+`Backup-UserData.ps1` sichert und prüft jetzt zusätzlich alle offenen Rettungsgenerationen und deren Metadaten:
+
+- `Verbrauch.notgespeichert*.txt` (alle Generationen)
+- `Verbrauch.notgespeichert*.txt.meta` (Transaktionsposition und Prüfsumme)
+
+Die Sicherung prüft jede Kopie per SHA-256 gegen die Quelle; bei Abweichung wird der unvollständige Sicherungsordner entfernt und der Lauf bricht ab.
+
+### 20.2 Konsistenz und kontrollierte Verweigerung
+
+- Sicherung und Wiederherstellung verweigern den Lauf, solange `TrafficView.exe` **aus dem Zielordner** läuft (PID wird genannt). `-AllowRunningApp` erlaubt den Lauf bewusst mit Warnung.
+- Ein fehlendes Manifest ist kein stiller Durchlauf mehr: ohne `-AllowMissingManifest` bricht der Restore ab, mit dem Schalter wird eine Warnung ausgegeben (N-39).
+
+### 20.3 Reversible Wiederherstellung
+
+Vor dem ersten Schreibzugriff wird der komplette aktuelle Nutzerdatenstand als `TrafficView_UserDataBackup_<zeit>_vor-restore` mit eigenem Manifest gesichert. Schlägt ein späterer Schritt fehl, werden alle bereits ersetzten Dateien aus diesem Stand zurückgeschrieben; nicht vorhandene Dateien werden entfernt. Nach erfolgreichem Restore werden Nutzerdateien, die nicht zur Sicherung gehören (z. B. alte `.gz`-Archive oder fremde Rettungsgenerationen), entfernt — sie liegen vollständig in der Vorher-Sicherung und könnten sonst doppelt gebucht werden.
+
+### 20.4 Portable-Übernahme und Code-Restore
+
+- `README.md` (DE und EN) und `README_EN.md` nennen die Rettungsdateien und `.meta` in der Umzugsliste (R-02).
+- `Backup-CodeRepository.ps1`: Snapshot-Kopie nutzt `-Path` statt `-LiteralPath` mit Platzhalter (N-38); ein vorhandenes Zielverzeichnis wird nach `<ziel>.vor-restore-<zeitstempel>` umbenannt statt rekursiv gelöscht (M-23).
+
+### 20.5 Nachweise (isolierte Testdaten)
+
+| Test | Prüft |
+|---|---|
+| `Test-UserDataBackupIncludesRescueTransactions` | 9 Dateien inkl. zwei Rettungsgenerationen und zwei `.meta`: Manifest `FileCount=9`, alle Hashes identisch |
+| `Test-UserDataRestoreRestoresRescueTransactionsAndRemovesStaleFiles` | Restore stellt alle 9 Dateien byteidentisch her, entfernt drei veraltete Dateien, Vorher-Sicherung enthält den überschriebenen Stand |
+| `Test-UserDataRestoreInterruptedKeepsPreviousState` | gesperrte Zieldatei: Restore bricht ab, keine Datei verändert |
+| `Test-UserDataRestoreRequiresManifest` | ohne Manifest Abbruch; mit `-AllowMissingManifest` erfolgreich |
+| `Test-UserDataBackupRefusesRunningApp` | laufende `TrafficView.exe` im Zielordner: Abbruch; mit `-AllowRunningApp` erfolgreich |
+| `Test-CodeRepositoryRestoreSafety` | Quelltextregression: kein `-LiteralPath` mit Platzhalter, kein rekursives Löschen, Umbenennen vorhanden |
+
+### 20.6 Restproblem
+
+- Die Wiederherstellung prüft die Zielumgebung nicht auf Schreibrechte im Voraus; ein Abbruch durch Rechte-/Platzmangel wird über die Vorher-Sicherung abgefangen, nicht verhindert.
+- `Backup-UserData.ps1` und `Backup-CodeRepository.ps1` bleiben interaktive bzw. parametergetriebene Skripte ohne eigenen Test für den vollständigen Code-Restore-Ablauf (weiterhin N-43, Paket P-03).
+- Die Standard-Ausgabepfade (`Ausgabe` vs. `01_Ausgabe`) sind weiterhin uneinheitlich (N-41, P-02).

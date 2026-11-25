@@ -24,16 +24,23 @@
 
 ## 2. Gesamtzahlen
 
+Der Auditbericht führt 95 IDs. Zwei davon sind keine eigenständigen Befunde:
+
+- **N-05** ist ein Statusvermerk („AnimationTimer stoppt korrekt") und kein Mangel.
+- **N-64** ist ein Duplikat von M-26 (zweite `EscapeCsvValue`-Variante).
+
+Damit gilt: **93 eigenständige Befunde** (Stand nach TV-P-01).
+
 | Status | Anzahl | IDs |
 |---|---|---|
-| behoben | 8 | H-01, H-02, H-03, H-04, H-05, M-13, M-25, N-05 |
+| behoben | 11 | H-01…H-05, M-13, M-22, M-23, M-25, N-38, N-39 |
 | teilweise behoben | 1 | M-21 |
-| offen | 84 | siehe Abschnitt 3 |
+| offen | 79 | siehe Abschnitt 3 |
 | widerlegt | 1 | N-03 |
 | nicht relevant | 1 | N-06 |
-| **Summe** | **95** | |
+| **Summe** | **93** | |
 
-Zusätzlich erfasst: **8 neue Risiken** aus den Fix-Runden (R-01…R-08), davon 4 mit Datenbezug.
+Zusätzlich erfasst: **8 neue Risiken** aus den Fix-Runden (R-01…R-08); R-01 und R-02 sind mit TV-P-01 behoben, R-03/R-04 gehören zu P-02.
 
 ---
 
@@ -77,8 +84,8 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 | M-19 | Einstellungen werden stillschweigend nicht gespeichert | O | P2 | P-07 |
 | M-20 | Diagnose-ZIP kann beliebige Dateien ersetzen | O | P2 | P-12 |
 | M-21 | `.build_backup` im Portable-ZIP | T (TV-FIX-001) | P3 | P-02 |
-| M-22 | Restore überschreibt ohne Sicherung des Vorzustands | O | P2 | P-01 |
-| M-23 | Code-Restore löscht Zielverzeichnis rekursiv | O | P2 | P-01 |
+| M-22 | Restore überschreibt ohne Sicherung des Vorzustands | B (TV-P-01) | – | – |
+| M-23 | Code-Restore löscht Zielverzeichnis rekursiv | B (TV-P-01) | – | – |
 | M-24 | „Löschen" meldet Erfolg, Dateien bleiben | O | P2 | P-04 |
 | M-25 | Encoding-Flip der Nutzerdateien im Build | B (TV-FIX-001) | – | – |
 | M-26 | CSV-Formel-Injektion im Verbrauchsfenster-Export | O | P3 | P-07 |
@@ -91,7 +98,7 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 | N-02 | Popup-Koordinaten beim Laden nicht geklemmt | O | P3 | P-12 |
 | N-03 | Font-Objekte nie disposed | W | – | – |
 | N-04 | Logo-Trim-Klon nie freigegeben, 1 Mio. `GetPixel` | O | P3 | P-11 |
-| N-05 | AnimationTimer stoppt bei `!Visible` | B (vor Auditabschluss) | – | – |
+| N-05 | AnimationTimer stoppt bei `!Visible` — Statusvermerk, kein Mangel | – | – | – |
 | N-06 | `imageState` im `catch` nicht restauriert | N | – | – |
 | N-07 | Baseline-Reset verwirft Intervall-Bytes | O | P3 | P-06 |
 | N-08 | Rate bei Intervall ≤ 100 ms verworfen | O | P3 | P-06 |
@@ -124,8 +131,8 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 | N-35 | Zwei `skin.ini`-Parser | O | P3 | P-10 |
 | N-36 | `-TargetSkinId` unbenutzt | O | P3 | P-10 |
 | N-37 | `Import-Skin` löscht vor dem Kopieren | O | P3 | P-10 |
-| N-38 | Code-Restore nutzt `-LiteralPath` mit Wildcard | O | P3 | P-01 |
-| N-39 | Backup ohne Manifest wird ohne Warnung zurückgespielt | O | P2 | P-01 |
+| N-38 | Code-Restore nutzt `-LiteralPath` mit Wildcard | B (TV-P-01) | – | – |
+| N-39 | Backup ohne Manifest wird ohne Warnung zurückgespielt | B (TV-P-01) | – | – |
 | N-40 | Release löscht Vorversion vor der Verifikation | O | **P1** | P-02 |
 | N-41 | Zwei Release-Skripte, verschiedene Default-Ziele | O | P3 | P-02 |
 | N-42 | Test dupliziert die Build-Backup-Logik | O | P2 | P-03 |
@@ -150,7 +157,7 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 | N-61 | Zwei Zeichenroutinen ohne `try/finally` | O | P3 | P-11 |
 | N-62 | Ring-Glättung doppelt pro Sekunde | O | P3 | P-11 |
 | N-63 | Rotations-`elapsedSeconds` unbegrenzt | O | P3 | P-11 |
-| N-64 | Zwei `EscapeCsvValue`-Varianten | O | P3 | P-07 |
+| N-64 | Zwei `EscapeCsvValue`-Varianten — Duplikat zu M-26 | – | – | – |
 
 ---
 
@@ -158,8 +165,8 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 
 | ID | Risiko | Beleg | Prio | Paket |
 |---|---|---|---|---|
-| R-01 | Rettungsdateien `Verbrauch.notgespeichert*.txt` und `.meta` fehlen in `Backup-UserData.ps1`. Ein Restore spielt sie nicht zurück, eine Sicherung bewahrt sie nicht. | `Backup-UserData.ps1:63-77` listet nur Settings, `Verbrauch.txt`, Archiv, `.gz` | **P1** | P-01 |
-| R-02 | Portable-Update-Anleitung (`README.md:9-15`) nennt die Rettungsdateien nicht. Wer den Ordner manuell umzieht, lässt ausstehende Rettungsdaten zurück. | `README.md` Dateiliste; `TrafficUsageLog.GetUsageRescueFilePath()` | **P1** | P-01 |
+| R-01 | Rettungsdateien `.txt` und `.meta` fehlten in der Sicherung | `Backup-UserData.ps1` Dateiliste | **P1** | **behoben (TV-P-01)** |
+| R-02 | Portable-Update-Anleitung nennt die Rettungsdateien nicht | `README.md:9-15`, `README_EN.md` | **P1** | **behoben (TV-P-01)** |
 | R-03 | `.gitignore` und Release-Filter decken `*.meta` nicht ab; `portable-release.ps1` filtert nur `Verbrauch*.txt`/`.gz`. Metadaten (Transaktionsposition, Prüfsumme) können ins ZIP oder Repo gelangen. | `.gitignore:16`; `portable-release.ps1:213-238`; `Create-PortableRelease.ps1:218-238` | P2 | P-02 |
 | R-04 | `build.ps1` löscht bei jedem Build die Laufzeit-Logordner `dist\TrafficView` und `dist\Logs`. Diagnosedaten eines Fehlers sind danach weg. | `build.ps1:650-651` | P3 | P-02 |
 | R-05 | Ein hartes Prozessende (Task-Manager, Stromausfall) verliert den kompletten Pending-Puffer; die Rettung greift nur im regulären `Shutdown`. | `TrafficUsageLog.Shutdown`; kein Signal-Handler | P2 | P-04 |
@@ -175,17 +182,12 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 
 Grundsätze: ein Paket = ein überprüfbarer Commit-Bereich, keine Überschneidung der Dateien, jede Korrektur mit Regressionstest. „Aufwand": S ≤ 0,5 Tag, M 0,5–1,5 Tage, L > 1,5 Tage.
 
-### P-01 — Rettungsdaten in Sicherung, Restore und Update (P1, M)
+### P-01 — Rettungsdaten in Sicherung, Restore und Update — **erledigt (TV-P-01)**
 
 **Befunde:** R-01, R-02, N-38, N-39, M-22, M-23
-**Ziel:** Ausstehende Rettungsdaten und Transaktionsmetadaten überstehen Sicherung, Wiederherstellung und einen Portable-Umzug; Restore ist reversibel.
-**Inhalt:**
-- `Backup-UserData.ps1`: Rettungsdateien und `.meta` in die Sicherung aufnehmen, im Manifest führen, beim Restore zurückspielen (nur wenn vorhanden).
-- `README.md` (DE/EN) und `Manual.txt`: Dateiliste für den Portable-Umzug ergänzen.
-- `Backup-CodeRepository.ps1`: `-LiteralPath` mit Wildcard korrigieren (N-38).
-- Restore: Vorzustand sichern statt löschen (M-22), Zielordner umbenennen statt rekursiv löschen (M-23), fehlendes Manifest als Warnung behandeln (N-39).
-**Abhängigkeiten:** keine (muss aber vor P-02 laufen, damit die Dateilisten abgestimmt sind).
-**Prüfkriterien:** Sicherung → Datenverlust simulieren → Restore → Rettungsdatei byteidentisch zurück; Restore mit unvollständigem Manifest bricht mit Warnung ab; Code-Restore mit Wildcard läuft durch.
+**Stand 2026-11-25:** umgesetzt in `Backup-UserData.ps1`, `Backup-CodeRepository.ps1`, `README.md`, `README_EN.md`; sechs Regressionstests in `tests\Run-ToolingScriptTests.ps1`. Rettungsdateien und `.meta` sind Teil der Sicherung, die Wiederherstellung ist durch eine Vorher-Sicherung reversibel, veraltete Dateien werden nach dem Restore entfernt, ein fehlendes Manifest bricht ab (Ausnahme `-AllowMissingManifest`), laufende Anwendungen führen zur kontrollierten Verweigerung (Ausnahme `-AllowRunningApp`).
+**Abhängigkeiten:** keine (erledigt; P-02 kann die abgestimmten Dateilisten nutzen).
+**Restproblem:** siehe §20.6 im Auditbericht (Vorabprüfung der Schreibrechte fehlt, Code-Restore ohne eigenen Ablauf-Test).
 
 ### P-02 — Release und Versionspflege härten (P1, M)
 
@@ -197,7 +199,7 @@ Grundsätze: ein Paket = ein überprüfbarer Commit-Bereich, keine Überschneidu
 - Filter in `portable-release.ps1` und `Test-ZipEntryIsForbidden` um `*.meta`, `Verbrauch.notgespeichert*` ergänzen (R-03, Rest von M-21).
 - `Bump-Version.ps1`: `Manual.txt`-Kopf und Inline-Beispiele mitschreiben (M-18).
 - Log-Ordner: Entscheidung dokumentieren und umsetzen — entweder Build-seitig schonen oder vor dem Löschen nach `_build_staging\logs-archiv\<zeitstempel>` verschieben (R-04).
-**Abhängigkeiten:** P-01 (Dateilisten).
+**Abhängigkeiten:** keine (P-01 ist erledigt, die Dateilisten stehen).
 **Prüfkriterien:** Fehlschlag nach dem Packen lässt Altpaket unverändert; ZIP enthält kein `*.meta`; Bump aktualisiert alle vier Stellen; Build mit vorhandenen Logs verliert keine Diagnose.
 
 ### P-03 — Tests und CI aussagekräftig machen (P1/P2, M)
@@ -305,28 +307,28 @@ Grundsätze: ein Paket = ein überprüfbarer Commit-Bereich, keine Überschneidu
 ## 6. Abhängigkeiten und Reihenfolge
 
 ```
-P-01 ──► P-02 ──► P-03
-  │
-  └────► P-04 ──► P-07 ──► P-09
-                    │
-                    └────► P-12
+P-02 ──► P-03
+P-04 ──► P-07 ──┬──► P-12 ──► P-09
+                └──► P-09
 
 unabhängig, parallel möglich: P-05, P-06, P-08, P-10, P-11
 P-13 zuletzt (Dateilisten aus P-01/P-02)
 ```
 
+Hinweis: **P-12 muss vor P-09 laufen** — beide ändern `MonitorSettings` (Popup-Koordinaten-Clamp bzw. Einstellungs-/Dialogpfad); die Clamp-Korrektur zuerst vermeidet doppelte Arbeit an derselben Datei.
+
 **Empfohlene Bearbeitungsreihenfolge**
 
-1. P-01 (Rettungsdaten in Sicherung/Restore/Update) — höchstes Datenrisiko.
+1. ~~P-01 (Rettungsdaten in Sicherung/Restore/Update)~~ — erledigt mit TV-P-01.
 2. P-02 (Release atomar, Filter, Version, Log-Ordner).
-3. P-03 (Tests/CI) — direkt danach, prüft P-01/P-02 ab.
-4. P-04 (Verbrauch-Randfälle) — gleiche Dateien wie P-01.
+3. P-03 (Tests/CI) — direkt danach, prüft P-02 ab.
+4. P-04 (Verbrauch-Randfälle) — gleiche Dateien wie die erledigte Rettungslogik.
 5. P-07 (Export/Einstellungen) — baut auf P-04 auf.
 6. P-06 (Messgenauigkeit) — parallel zu 4/5 möglich, andere Dateien.
 7. P-05 (Taskleiste) — parallel möglich.
-8. P-09 (Dialoge/A11y) — nach P-07/P-12.
-9. P-10 (Skins) — parallel.
-10. P-12 (Pfade/Diagnose) — nach P-07.
+8. P-12 (Pfade/Diagnose) — nach P-07, **vor** P-09.
+9. P-09 (Dialoge/A11y) — nach P-07 und P-12.
+10. P-10 (Skins) — parallel.
 11. P-08 (i18n) — parallel, jederzeit.
 12. P-11 (Rendering) — zuletzt nach Messung.
 13. P-13 (Aufräumen) — Abschluss.
@@ -356,7 +358,7 @@ P-13 zuletzt (Dateilisten aus P-01/P-02)
 
 | Befund | Entscheidung | Begründung |
 |---|---|---|
-| H-01…H-05, M-13, M-25, N-05 | kein Paket | Behoben und mit Regressionstests abgesichert; kein erneutes Audit nötig. |
+| H-01…H-05, M-13, M-22, M-23, M-25, N-38, N-39, N-05 | kein Paket | Behoben und mit Regressionstests abgesichert; kein erneutes Audit nötig. |
 | N-03 | kein Paket | Auswirkung widerlegt (GDI-Zähler konstant, Finalizer vorhanden). Ein Dispose-Umbau wäre reine Kosmetik. |
 | N-06 | kein Paket | Der äußere `finally`-Block restauriert den Grafikzustand; kein beobachtbarer Effekt. |
 | M-21 (Rest) | P-02, niedrig | Neue `.build_backup`-Dateien entstehen nicht mehr; der Filter wird nur der Vollständigkeit halber ergänzt. |

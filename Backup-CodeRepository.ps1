@@ -331,11 +331,15 @@ try {
     $targetRepoPath = Join-Path $targetRepo $repoName
 
     if (Test-Path -LiteralPath $targetRepoPath) {
-        $confirm = Read-Host "'$targetRepoPath' existiert bereits. Ueberschreiben? (j/N)"
+        $backupPath = "{0}.vor-restore-{1}" -f $targetRepoPath, (Get-Date -Format "yyyyMMdd_HHmmss")
+        $confirm = Read-Host "'$targetRepoPath' existiert bereits. Vorhandenen Ordner nach '$backupPath' umbenennen und wiederherstellen? (j/N)"
         if ($confirm -ne "j" -and $confirm -ne "J") {
             throw "Wiederherstellung abgebrochen."
         }
-        Remove-Item -LiteralPath $targetRepoPath -Recurse -Force
+
+        # Nie rekursiv loeschen: der vorhandene Stand bleibt als umbenannter Ordner erhalten.
+        Move-Item -LiteralPath $targetRepoPath -Destination $backupPath -Force
+        Write-Host "Vorhandener Stand gesichert unter: $backupPath"
     }
 
     Write-Host "Stelle Repository wieder her aus: $bundlePath"
@@ -384,7 +388,7 @@ try {
         $copySnapshot = Read-Host "Snapshot-Dateien (Logik/, Skins/, Konfiguration) aus dem Backup kopieren? (j/N)"
         if ($copySnapshot -eq "j" -or $copySnapshot -eq "J") {
             $projectRootTarget = Split-Path -Parent $targetRepoPath
-            Copy-Item -LiteralPath "$snapshotPath\*" -Destination $projectRootTarget -Recurse -Force
+            Copy-Item -Path (Join-Path $snapshotPath "*") -Destination $projectRootTarget -Recurse -Force
             Write-Host "Snapshot-Dateien kopiert nach: $projectRootTarget"
         }
     }

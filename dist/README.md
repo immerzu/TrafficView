@@ -11,10 +11,12 @@ Wenn eine neue Portable-Version entpackt wird und die bisherigen Verbrauchsdaten
 - `Verbrauch.txt`
 - `Verbrauch.archiv.txt` falls vorhanden
 - alle `Verbrauch.archiv.*.txt.gz` falls vorhanden
+- alle `Verbrauch.notgespeichert*.txt` falls vorhanden (noch nicht uebernommene Rettungsdaten)
+- die zugehoerigen `Verbrauch.notgespeichert*.txt.meta` falls vorhanden (Transaktionsdaten)
 - `TrafficView.settings.ini`
 - `TrafficView.settings.ini_` falls vorhanden
 
-Damit bleiben aktuelle Verbrauchsdaten, ausgelagerte Archivdaten, komprimierte Monatsarchive sowie Adapter-, Kalibrations- und Anzeigeeinstellungen erhalten. Die Datei `TrafficView.settings.ini_` dient zusaetzlich als Sicherungskopie der gespeicherten Einstellungen.
+Damit bleiben aktuelle Verbrauchsdaten, ausgelagerte Archivdaten, komprimierte Monatsarchive, offene Rettungstransaktionen samt Metadaten sowie Adapter-, Kalibrations- und Anzeigeeinstellungen erhalten. Die Datei `TrafficView.settings.ini_` dient zusaetzlich als Sicherungskopie der gespeicherten Einstellungen.
 
 ### Taskleistenintegration: Bereich umschalten
 
@@ -99,10 +101,12 @@ When unpacking a new portable version and keeping the existing data-usage histor
 - `Verbrauch.txt`
 - `Verbrauch.archiv.txt` if present
 - all `Verbrauch.archiv.*.txt.gz` files if present
+- all `Verbrauch.notgespeichert*.txt` files if present (rescued records that were not imported yet)
+- the matching `Verbrauch.notgespeichert*.txt.meta` files if present (transaction data)
 - `TrafficView.settings.ini`
 - `TrafficView.settings.ini_` if present
 
-This preserves current usage data, archived usage data, compressed monthly archives, and the saved adapter, calibration, and display settings. The `TrafficView.settings.ini_` file acts as a backup copy of the saved settings.
+This preserves current usage data, archived usage data, compressed monthly archives, open rescue transactions including their metadata, and the saved adapter, calibration, and display settings. The `TrafficView.settings.ini_` file acts as a backup copy of the saved settings.
 
 ### Taskbar integration: toggle visible area
 

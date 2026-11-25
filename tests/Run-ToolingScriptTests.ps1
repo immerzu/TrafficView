@@ -26,13 +26,17 @@ function Invoke-UserDataRestoreProcess {
         [string]$BackupPath,
 
         [Parameter(Mandatory = $true)]
-        [string]$OutputPrefix
+        [string]$OutputPrefix,
+
+        [string]$BackupRoot,
+
+        [string[]]$ExtraArguments = @()
     )
 
     $stdoutPath = "${OutputPrefix}.out"
     $stderrPath = "${OutputPrefix}.err"
 
-    return Start-Process -FilePath "powershell" -ArgumentList @(
+    $arguments = @(
         "-NoProfile",
         "-ExecutionPolicy",
         "Bypass",
@@ -44,7 +48,51 @@ function Invoke-UserDataRestoreProcess {
         $AppDirectory,
         "-BackupPath",
         $BackupPath
-    ) -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($BackupRoot)) {
+        $arguments += @("-BackupRoot", $BackupRoot)
+    }
+
+    $arguments += $ExtraArguments
+
+    return Start-Process -FilePath "powershell" -ArgumentList $arguments -Wait -PassThru -NoNewWindow `
+        -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+}
+
+function Invoke-UserDataBackupProcess {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$AppDirectory,
+
+        [Parameter(Mandatory = $true)]
+        [string]$BackupRoot,
+
+        [Parameter(Mandatory = $true)]
+        [string]$OutputPrefix,
+
+        [string[]]$ExtraArguments = @()
+    )
+
+    $stdoutPath = "${OutputPrefix}.out"
+    $stderrPath = "${OutputPrefix}.err"
+
+    $arguments = @(
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        (Join-Path $repoRoot "Backup-UserData.ps1"),
+        "-AppDirectory",
+        $AppDirectory,
+        "-BackupRoot",
+        $BackupRoot
+    )
+
+    $arguments += $ExtraArguments
+
+    return Start-Process -FilePath "powershell" -ArgumentList $arguments -Wait -PassThru -NoNewWindow `
+        -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
 }
 
 function Test-UserDataBackupRestore {
@@ -83,7 +131,7 @@ function Test-UserDataBackupRestore {
         Remove-Item -LiteralPath (Join-Path $appDirectory "Verbrauch.archiv.202604.txt.gz") -Force
         Set-Content -LiteralPath (Join-Path $appDirectory "TrafficView.settings.ini") -Value "LanguageCode=old" -Encoding ASCII
 
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "Backup-UserData.ps1") -Mode Restore -AppDirectory $appDirectory -BackupPath $backupDirectory.FullName
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "Backup-UserData.ps1") -Mode Restore -AppDirectory $appDirectory -BackupPath $backupDirectory.FullName -BackupRoot $backupRoot
         if ($LASTEXITCODE -ne 0) {
             throw "Backup-UserData.ps1 Restore ist fehlgeschlagen."
         }
@@ -138,7 +186,8 @@ function Test-UserDataRestoreRejectsTamperedBackup {
         $process = Invoke-UserDataRestoreProcess `
             -AppDirectory $restoreDirectory `
             -BackupPath $backupDirectory.FullName `
-            -OutputPrefix (Join-Path $tempRoot "restore-tampered")
+            -OutputPrefix (Join-Path $tempRoot "restore-tampered") `
+            -BackupRoot $backupRoot
 
         if ($process.ExitCode -eq 0) {
             throw "Backup-UserData.ps1 Restore darf manipulierte Backups nicht akzeptieren."
@@ -181,7 +230,8 @@ function Test-UserDataRestoreRejectsIncompleteManifestBackup {
         $process = Invoke-UserDataRestoreProcess `
             -AppDirectory $restoreDirectory `
             -BackupPath $backupDirectory.FullName `
-            -OutputPrefix (Join-Path $tempRoot "restore-incomplete")
+            -OutputPrefix (Join-Path $tempRoot "restore-incomplete") `
+            -BackupRoot $backupRoot
 
         if ($process.ExitCode -eq 0) {
             throw "Backup-UserData.ps1 Restore darf unvollstaendige manifestierte Backups nicht akzeptieren."
@@ -216,6 +266,319 @@ function Test-UserDataRestoreRejectsEmptyBackup {
         if (Test-Path -LiteralPath $tempRoot) {
             Remove-Item -LiteralPath $tempRoot -Recurse -Force
         }
+    }
+}
+
+function New-UserDataTestFiles {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Directory
+    )
+
+    New-Item -ItemType Directory -Force -Path $Directory | Out-Null
+
+    Set-Content -LiteralPath (Join-Path $Directory "TrafficView.settings.ini") -Value "LanguageCode=de" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $Directory "TrafficView.settings.ini_") -Value "LanguageCode=de" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $Directory "Verbrauch.txt") -Value "2026-11-25T10:00:00.0000000Z|{A}|100|50" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $Directory "Verbrauch.archiv.txt") -Value "2026-10-01T10:00:00.0000000Z|{A}|1|2" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $Directory "Verbrauch.archiv.202605.txt.gz") -Value "gz" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $Directory "Verbrauch.notgespeichert.txt") -Value "2026-11-25T11:00:00.0000000Z|{A}|7|3" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $Directory "Verbrauch.notgespeichert.abc123.txt") -Value "2026-11-25T11:00:01.0000000Z|{A}|8|4" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $Directory "Verbrauch.notgespeichert.txt.meta") -Value "version=1" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $Directory "Verbrauch.notgespeichert.abc123.txt.meta") -Value "version=1" -Encoding ASCII
+
+    return @(
+        "TrafficView.settings.ini",
+        "TrafficView.settings.ini_",
+        "Verbrauch.txt",
+        "Verbrauch.archiv.txt",
+        "Verbrauch.archiv.202605.txt.gz",
+        "Verbrauch.notgespeichert.txt",
+        "Verbrauch.notgespeichert.abc123.txt",
+        "Verbrauch.notgespeichert.txt.meta",
+        "Verbrauch.notgespeichert.abc123.txt.meta"
+    )
+}
+
+function Assert-FilesAreIdentical {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ExpectedDirectory,
+
+        [Parameter(Mandatory = $true)]
+        [string]$ActualDirectory,
+
+        [Parameter(Mandatory = $true)]
+        [string[]]$FileNames
+    )
+
+    foreach ($name in $FileNames) {
+        $expectedPath = Join-Path $ExpectedDirectory $name
+        $actualPath = Join-Path $ActualDirectory $name
+
+        if (-not (Test-Path -LiteralPath $actualPath)) {
+            throw "Datei fehlt: $actualPath"
+        }
+
+        $expectedHash = (Get-FileHash -LiteralPath $expectedPath -Algorithm SHA256).Hash
+        $actualHash = (Get-FileHash -LiteralPath $actualPath -Algorithm SHA256).Hash
+        if ($expectedHash -ne $actualHash) {
+            throw "Datei weicht ab: $name"
+        }
+    }
+}
+
+function Test-UserDataBackupIncludesRescueTransactions {
+    $tempRoot = Join-Path $env:TEMP ("TrafficViewTooling_" + [Guid]::NewGuid().ToString("N"))
+    $appDirectory = Join-Path $tempRoot "app"
+    $backupRoot = Join-Path $tempRoot "backups"
+
+    try {
+        $expectedFiles = @(New-UserDataTestFiles -Directory $appDirectory)
+
+        $process = Invoke-UserDataBackupProcess -AppDirectory $appDirectory -BackupRoot $backupRoot -OutputPrefix (Join-Path $tempRoot "backup-rescue")
+        if ($process.ExitCode -ne 0) {
+            throw "Backup-UserData.ps1 hat die Sicherung mit Rettungsdaten nicht erstellt."
+        }
+
+        $backupDirectory = Get-ChildItem -LiteralPath $backupRoot -Directory | Where-Object { $_.Name -notlike "*_vor-restore" } | Select-Object -First 1
+        if (-not $backupDirectory) {
+            throw "Kein Sicherungsordner fuer Rettungsdaten gefunden."
+        }
+
+        $manifestText = Get-Content -LiteralPath (Join-Path $backupDirectory.FullName "TrafficView.UserDataBackup.manifest.txt") -Raw
+        if ($manifestText.IndexOf("FileCount=$($expectedFiles.Count)", [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            throw "Sicherung enthaelt nicht alle Rettungsdateien (erwartet $($expectedFiles.Count))."
+        }
+
+        Assert-FilesAreIdentical -ExpectedDirectory $appDirectory -ActualDirectory $backupDirectory.FullName -FileNames $expectedFiles
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempRoot) {
+            Remove-Item -LiteralPath $tempRoot -Recurse -Force
+        }
+    }
+}
+
+function Test-UserDataRestoreRestoresRescueTransactionsAndRemovesStaleFiles {
+    $tempRoot = Join-Path $env:TEMP ("TrafficViewTooling_" + [Guid]::NewGuid().ToString("N"))
+    $appDirectory = Join-Path $tempRoot "app"
+    $backupRoot = Join-Path $tempRoot "backups"
+
+    try {
+        $expectedFiles = @(New-UserDataTestFiles -Directory $appDirectory)
+
+        $backupProcess = Invoke-UserDataBackupProcess -AppDirectory $appDirectory -BackupRoot $backupRoot -OutputPrefix (Join-Path $tempRoot "backup-rescue")
+        if ($backupProcess.ExitCode -ne 0) {
+            throw "Sicherung fuer Rettungsdaten-Restore fehlgeschlagen."
+        }
+
+        $backupDirectory = Get-ChildItem -LiteralPath $backupRoot -Directory | Where-Object { $_.Name -notlike "*_vor-restore" } | Select-Object -First 1
+        if (-not $backupDirectory) {
+            throw "Kein Sicherungsordner fuer Rettungsdaten-Restore gefunden."
+        }
+
+        # Zielstand veraendern und veraltete Dateien anlegen.
+        Set-Content -LiteralPath (Join-Path $appDirectory "Verbrauch.txt") -Value "2026-11-26T10:00:00.0000000Z|{A}|999|999" -Encoding ASCII
+        Set-Content -LiteralPath (Join-Path $appDirectory "Verbrauch.notgespeichert.txt") -Value "abuse" -Encoding ASCII
+        Set-Content -LiteralPath (Join-Path $appDirectory "Verbrauch.archiv.199901.txt.gz") -Value "stale" -Encoding ASCII
+        Set-Content -LiteralPath (Join-Path $appDirectory "Verbrauch.notgespeichert.stale.txt") -Value "stale" -Encoding ASCII
+        Set-Content -LiteralPath (Join-Path $appDirectory "Verbrauch.notgespeichert.stale.txt.meta") -Value "stale" -Encoding ASCII
+
+        $restoreProcess = Invoke-UserDataRestoreProcess `
+            -AppDirectory $appDirectory `
+            -BackupPath $backupDirectory.FullName `
+            -OutputPrefix (Join-Path $tempRoot "restore-rescue") `
+            -BackupRoot $backupRoot
+
+        if ($restoreProcess.ExitCode -ne 0) {
+            throw "Restore mit Rettungsdaten ist fehlgeschlagen."
+        }
+
+        Assert-FilesAreIdentical -ExpectedDirectory $backupDirectory.FullName -ActualDirectory $appDirectory -FileNames $expectedFiles
+
+        foreach ($staleName in @("Verbrauch.archiv.199901.txt.gz", "Verbrauch.notgespeichert.stale.txt", "Verbrauch.notgespeichert.stale.txt.meta")) {
+            if (Test-Path -LiteralPath (Join-Path $appDirectory $staleName)) {
+                throw "Veraltete Nutzerdatei wurde nach dem Restore nicht entfernt: $staleName"
+            }
+        }
+
+        $preRestoreDirectory = Get-ChildItem -LiteralPath $backupRoot -Directory | Where-Object { $_.Name -like "*_vor-restore" } | Select-Object -First 1
+        if (-not $preRestoreDirectory) {
+            throw "Der vorherige Stand wurde vor dem Restore nicht gesichert."
+        }
+
+        $preRestoreUsage = Get-Content -LiteralPath (Join-Path $preRestoreDirectory.FullName "Verbrauch.txt") -Raw
+        if ($preRestoreUsage.IndexOf("999", [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            throw "Die Vorher-Sicherung enthaelt nicht den ueberschriebenen Stand."
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempRoot) {
+            Remove-Item -LiteralPath $tempRoot -Recurse -Force
+        }
+    }
+}
+
+function Test-UserDataRestoreInterruptedKeepsPreviousState {
+    $tempRoot = Join-Path $env:TEMP ("TrafficViewTooling_" + [Guid]::NewGuid().ToString("N"))
+    $appDirectory = Join-Path $tempRoot "app"
+    $backupRoot = Join-Path $tempRoot "backups"
+
+    try {
+        New-Item -ItemType Directory -Force -Path $appDirectory | Out-Null
+        Set-Content -LiteralPath (Join-Path $appDirectory "Verbrauch.txt") -Value "backup-usage" -Encoding ASCII
+        Set-Content -LiteralPath (Join-Path $appDirectory "TrafficView.settings.ini") -Value "LanguageCode=de" -Encoding ASCII
+
+        $backupProcess = Invoke-UserDataBackupProcess -AppDirectory $appDirectory -BackupRoot $backupRoot -OutputPrefix (Join-Path $tempRoot "backup-interrupted")
+        if ($backupProcess.ExitCode -ne 0) {
+            throw "Sicherung fuer den Abbruchtest fehlgeschlagen."
+        }
+
+        $backupDirectory = Get-ChildItem -LiteralPath $backupRoot -Directory | Where-Object { $_.Name -notlike "*_vor-restore" } | Select-Object -First 1
+
+        Set-Content -LiteralPath (Join-Path $appDirectory "Verbrauch.txt") -Value "current-usage" -Encoding ASCII
+        Set-Content -LiteralPath (Join-Path $appDirectory "TrafficView.settings.ini") -Value "LanguageCode=fr" -Encoding ASCII
+
+        $usagePath = Join-Path $appDirectory "Verbrauch.txt"
+        $lockStream = $null
+        try {
+            $lockStream = [System.IO.File]::Open($usagePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+
+            $restoreProcess = Invoke-UserDataRestoreProcess `
+                -AppDirectory $appDirectory `
+                -BackupPath $backupDirectory.FullName `
+                -OutputPrefix (Join-Path $tempRoot "restore-interrupted") `
+                -BackupRoot $backupRoot
+
+            if ($restoreProcess.ExitCode -eq 0) {
+                throw "Restore darf bei gesperrter Zieldatei nicht erfolgreich sein."
+            }
+        }
+        finally {
+            if ($lockStream -ne $null) {
+                $lockStream.Dispose()
+            }
+        }
+
+        $usageText = Get-Content -LiteralPath $usagePath -Raw
+        if ($usageText.IndexOf("current-usage", [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            throw "Gesperrte Datei wurde trotz Abbruch veraendert."
+        }
+
+        $settingsText = Get-Content -LiteralPath (Join-Path $appDirectory "TrafficView.settings.ini") -Raw
+        if ($settingsText.IndexOf("LanguageCode=fr", [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            throw "Abbruch der Wiederherstellung hat den vorherigen Stand nicht erhalten."
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempRoot) {
+            Remove-Item -LiteralPath $tempRoot -Recurse -Force
+        }
+    }
+}
+
+function Test-UserDataRestoreRequiresManifest {
+    $tempRoot = Join-Path $env:TEMP ("TrafficViewTooling_" + [Guid]::NewGuid().ToString("N"))
+    $appDirectory = Join-Path $tempRoot "app"
+    $backupDirectory = Join-Path $tempRoot "backup"
+    $backupRoot = Join-Path $tempRoot "backups"
+
+    try {
+        New-Item -ItemType Directory -Force -Path $appDirectory | Out-Null
+        New-Item -ItemType Directory -Force -Path $backupDirectory | Out-Null
+        Set-Content -LiteralPath (Join-Path $backupDirectory "Verbrauch.txt") -Value "usage" -Encoding ASCII
+
+        $rejected = Invoke-UserDataRestoreProcess `
+            -AppDirectory $appDirectory `
+            -BackupPath $backupDirectory `
+            -OutputPrefix (Join-Path $tempRoot "restore-no-manifest") `
+            -BackupRoot $backupRoot
+
+        if ($rejected.ExitCode -eq 0) {
+            throw "Restore ohne Manifest darf nicht erfolgreich sein."
+        }
+
+        $allowed = Invoke-UserDataRestoreProcess `
+            -AppDirectory $appDirectory `
+            -BackupPath $backupDirectory `
+            -OutputPrefix (Join-Path $tempRoot "restore-no-manifest-allowed") `
+            -BackupRoot $backupRoot `
+            -ExtraArguments @("-AllowMissingManifest")
+
+        if ($allowed.ExitCode -ne 0) {
+            throw "Restore mit -AllowMissingManifest ist fehlgeschlagen."
+        }
+
+        if (-not (Test-Path -LiteralPath (Join-Path $appDirectory "Verbrauch.txt"))) {
+            throw "Restore mit -AllowMissingManifest hat die Datei nicht wiederhergestellt."
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempRoot) {
+            Remove-Item -LiteralPath $tempRoot -Recurse -Force
+        }
+    }
+}
+
+function Test-UserDataBackupRefusesRunningApp {
+    $tempRoot = Join-Path $env:TEMP ("TrafficViewTooling_" + [Guid]::NewGuid().ToString("N"))
+    $appDirectory = Join-Path $tempRoot "app"
+    $backupRoot = Join-Path $tempRoot "backups"
+    $dummyProcess = $null
+
+    try {
+        New-Item -ItemType Directory -Force -Path $appDirectory | Out-Null
+        Set-Content -LiteralPath (Join-Path $appDirectory "Verbrauch.txt") -Value "usage" -Encoding ASCII
+
+        $powerShellPath = (Get-Process -Id $PID).Path
+        Copy-Item -LiteralPath $powerShellPath -Destination (Join-Path $appDirectory "TrafficView.exe") -Force
+
+        $dummyProcess = Start-Process -FilePath (Join-Path $appDirectory "TrafficView.exe") `
+            -ArgumentList @("-NoProfile", "-Command", "Start-Sleep -Seconds 8") `
+            -PassThru -WindowStyle Hidden
+        Start-Sleep -Milliseconds 1200
+
+        $refused = Invoke-UserDataBackupProcess -AppDirectory $appDirectory -BackupRoot $backupRoot -OutputPrefix (Join-Path $tempRoot "backup-running")
+        if ($refused.ExitCode -eq 0) {
+            throw "Sicherung bei laufender Anwendung muss kontrolliert verweigert werden."
+        }
+
+        $allowed = Invoke-UserDataBackupProcess -AppDirectory $appDirectory -BackupRoot $backupRoot -OutputPrefix (Join-Path $tempRoot "backup-running-allowed") -ExtraArguments @("-AllowRunningApp")
+        if ($allowed.ExitCode -ne 0) {
+            throw "Sicherung mit -AllowRunningApp ist fehlgeschlagen."
+        }
+    }
+    finally {
+        if ($dummyProcess -ne $null -and -not $dummyProcess.HasExited) {
+            $dummyProcess.Kill()
+            $dummyProcess.WaitForExit(5000) | Out-Null
+        }
+
+        if (Test-Path -LiteralPath $tempRoot) {
+            Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Test-CodeRepositoryRestoreSafety {
+    $scriptPath = Join-Path $repoRoot "Backup-CodeRepository.ps1"
+    $scriptText = Get-Content -LiteralPath $scriptPath -Raw
+
+    if ($scriptText.IndexOf('Copy-Item -LiteralPath "$snapshotPath\*"', [System.StringComparison]::Ordinal) -ge 0) {
+        throw "Backup-CodeRepository.ps1 nutzt weiterhin -LiteralPath mit einem Platzhalter."
+    }
+
+    if ($scriptText.IndexOf('Copy-Item -Path (Join-Path $snapshotPath "*")', [System.StringComparison]::Ordinal) -lt 0) {
+        throw "Backup-CodeRepository.ps1 kopiert den Snapshot nicht mehr per Platzhalter."
+    }
+
+    if ($scriptText.IndexOf('Remove-Item -LiteralPath $targetRepoPath -Recurse -Force', [System.StringComparison]::Ordinal) -ge 0) {
+        throw "Backup-CodeRepository.ps1 loescht das Zielverzeichnis weiterhin rekursiv."
+    }
+
+    if ($scriptText.IndexOf('.vor-restore-', [System.StringComparison]::Ordinal) -lt 0) {
+        throw "Backup-CodeRepository.ps1 sichert den vorhandenen Stand beim Restore nicht."
     }
 }
 
@@ -511,6 +874,12 @@ Test-UserDataBackupRestore
 Test-UserDataRestoreRejectsTamperedBackup
 Test-UserDataRestoreRejectsIncompleteManifestBackup
 Test-UserDataRestoreRejectsEmptyBackup
+Test-UserDataBackupIncludesRescueTransactions
+Test-UserDataRestoreRestoresRescueTransactionsAndRemovesStaleFiles
+Test-UserDataRestoreInterruptedKeepsPreviousState
+Test-UserDataRestoreRequiresManifest
+Test-UserDataBackupRefusesRunningApp
+Test-CodeRepositoryRestoreSafety
 Test-BuildBackupRestore
 Test-PortableReleaseSha256
 Test-ImportSkinRejectsOversizedIni
