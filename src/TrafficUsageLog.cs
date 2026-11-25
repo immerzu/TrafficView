@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 
@@ -338,8 +339,6 @@ namespace TrafficView
 
         private bool TryPersistPendingToRescueFile()
         {
-            // Bewusst ohne operationGate: die Rettungsdatei ist eine eigene Datei, und
-            // beim Beenden darf ein noch laufender Schreibvorgang das Retten nicht blockieren.
             List<string> linesToWrite;
             lock (this.syncRoot)
             {
@@ -353,11 +352,55 @@ namespace TrafficView
             }
 
             string rescuePath = GetUsageRescueFilePath();
+            string transactionPath = GetUsageRescueTransactionFilePath();
 
             try
             {
-                EnsureUsageDirectoryExists();
-                AtomicAppendAllLines(rescuePath, linesToWrite);
+                lock (this.operationGate)
+                {
+                    EnsureUsageDirectoryExists();
+
+                    // Eine vorhandene Rettungsdatei zuerst abschliessen, damit nicht zwei
+                    // Generationen in einer Transaktion vermischt werden.
+                    if (File.Exists(rescuePath) && !this.ImportRescueFileLocked() && File.Exists(rescuePath))
+                    {
+                        AppLog.WarnOnce(
+                            "traffic-usage-rescue-merge-ambiguous",
+                            "Vorhandene Rettungsdaten konnten beim Beenden nicht abgeschlossen werden; sie werden in dieselbe Rettungsdatei uebernommen. Eine Doppelbuchung ist moeglich.");
+                    }
+
+                    List<string> rescueLines = File.Exists(rescuePath)
+                        ? ReadAllTrimmedUsageLines(rescuePath)
+                        : new List<string>();
+                    rescueLines.AddRange(linesToWrite);
+
+                    List<string> validLines = new List<string>();
+                    for (int i = 0; i < rescueLines.Count; i++)
+                    {
+                        TrafficUsageRecord record;
+                        if (TryParseRecord(rescueLines[i], out record))
+                        {
+                            validLines.Add(rescueLines[i]);
+                        }
+                    }
+
+                    AtomicWriteAllLines(rescuePath, rescueLines);
+
+                    if (validLines.Count > 0)
+                    {
+                        byte[] payload = BuildRescuePayload(validLines);
+                        WriteRescueTransaction(
+                            transactionPath,
+                            validLines.Count,
+                            payload.Length,
+                            ComputePayloadHash(payload),
+                            -1L);
+                    }
+                    else
+                    {
+                        DeleteIfExists(transactionPath);
+                    }
+                }
 
                 AppLog.WarnOnce(
                     "traffic-usage-rescued",
@@ -529,19 +572,21 @@ namespace TrafficView
         }
 
         /// <summary>
-        /// Uebernimmt die Rettungsdatei aus einem frueheren Lauf. Die Uebernahme ist
-        /// idempotent: bereits vorhandene Zeilen werden nicht erneut angehaengt. Die
-        /// Rettungsdatei wird erst geloescht, nachdem alle gueltigen Zeilen in der
-        /// Verbrauchsdatei nachgewiesen wurden.
+        /// Uebernimmt die Rettungsdatei aus einem frueheren Lauf. Ob eine Uebernahme
+        /// bereits stattgefunden hat, wird ueber eine Transaktionsdatei mit der exakten
+        /// Byteposition des Anhangs nachgewiesen - nicht ueber die Gleichheit von Zeilen.
+        /// Dadurch bleiben unabhaengig entstandene, inhaltlich identische Datensaetze erhalten.
         /// </summary>
         private bool ImportRescueFileLocked()
         {
             string rescuePath = GetUsageRescueFilePath();
+            string transactionPath = GetUsageRescueTransactionFilePath();
 
             try
             {
                 if (!File.Exists(rescuePath))
                 {
+                    DeleteIfExists(transactionPath);
                     this.RegisterRescueImportResult(true);
                     return true;
                 }
@@ -563,83 +608,77 @@ namespace TrafficView
                     }
                 }
 
-                if (validLines.Count == 0 && invalidLines.Count == 0)
+                if (validLines.Count == 0)
                 {
-                    DeleteIfExists(rescuePath);
+                    // Nichts Uebernehmbares: unlesbare Zeilen bleiben erhalten, keine Transaktion noetig.
+                    DeleteIfExists(transactionPath);
+
+                    if (invalidLines.Count == 0)
+                    {
+                        DeleteIfExists(rescuePath);
+                    }
+                    else
+                    {
+                        AppLog.WarnOnce(
+                            "traffic-usage-rescue-invalid-lines",
+                            string.Format(
+                                "{0} unlesbare Zeilen bleiben in der Rettungsdatei '{1}' erhalten.",
+                                invalidLines.Count,
+                                rescuePath));
+                    }
+
                     this.RegisterRescueImportResult(true);
                     return true;
                 }
 
                 string usagePath = GetUsageFilePath();
+                byte[] payload = BuildRescuePayload(validLines);
+                string payloadHash = ComputePayloadHash(payload);
+                RescueTransaction transaction;
 
-                if (validLines.Count > 0)
+                if (TryReadRescueTransaction(transactionPath, out transaction) &&
+                    transaction.LineCount == validLines.Count &&
+                    transaction.PayloadBytes == payload.Length &&
+                    string.Equals(transaction.PayloadHash, payloadHash, StringComparison.Ordinal))
                 {
-                    // Vorkommen zaehlen statt Mengen vergleichen: identische Zeilen (gleicher
-                    // Zeitstempel, gleicher Adapter, gleiche Bytes) sind echte Datensaetze und
-                    // duerfen nicht zusammengefasst werden.
-                    Dictionary<string, int> remaining = CountUsageLines(validLines);
-                    RemoveFoundUsageLines(usagePath, remaining);
-
-                    List<string> missingLines = new List<string>();
-                    if (remaining.Count > 0)
+                    if (transaction.TargetOffset >= 0L &&
+                        IsPayloadPresentAtOffset(usagePath, transaction.TargetOffset, payload, payloadHash))
                     {
-                        for (int i = 0; i < validLines.Count; i++)
-                        {
-                            string line = validLines[i];
-                            int count;
-                            if (!remaining.TryGetValue(line, out count) || count <= 0)
-                            {
-                                continue;
-                            }
-
-                            missingLines.Add(line);
-                            if (count == 1)
-                            {
-                                remaining.Remove(line);
-                            }
-                            else
-                            {
-                                remaining[line] = count - 1;
-                            }
-                        }
+                        // Der Anhang dieser Transaktion ist nachweislich vorhanden.
+                        this.CompleteRescueImport(rescuePath, transactionPath, invalidLines);
+                        return true;
                     }
-
-                    if (missingLines.Count > 0)
-                    {
-                        EnsureUsageDirectoryExists();
-                        AtomicAppendAllLines(usagePath, missingLines);
-                    }
-
-                    Dictionary<string, int> stillMissing = CountUsageLines(validLines);
-                    RemoveFoundUsageLines(usagePath, stillMissing);
-
-                    if (stillMissing.Count > 0)
-                    {
-                        AppLog.WarnOnce(
-                            "traffic-usage-rescue-verify-failed",
-                            "Uebernommene Verbrauchsdaten konnten in der Verbrauchsdatei nicht nachgewiesen werden; die Rettungsdatei bleibt erhalten.");
-                        this.RegisterRescueImportResult(false);
-                        return false;
-                    }
-                }
-
-                if (invalidLines.Count == 0)
-                {
-                    DeleteIfExists(rescuePath);
                 }
                 else
                 {
-                    // Unlesbare Zeilen bleiben erhalten, damit nichts stillschweigend verschwindet.
-                    AtomicWriteAllLines(rescuePath, invalidLines);
                     AppLog.WarnOnce(
-                        "traffic-usage-rescue-invalid-lines",
-                        string.Format(
-                            "{0} unlesbare Zeilen bleiben in der Rettungsdatei '{1}' erhalten.",
-                            invalidLines.Count,
-                            rescuePath));
+                        "traffic-usage-rescue-without-transaction",
+                        "Fuer die Rettungsdatei liegt keine gueltige Transaktionsinformation vor; die Datensaetze werden vollstaendig angehaengt.");
                 }
 
-                this.RegisterRescueImportResult(true);
+                EnsureUsageDirectoryExists();
+
+                bool needsLeadingLineBreak;
+                long targetOffset = GetAppendOffset(usagePath, out needsLeadingLineBreak);
+                WriteRescueTransaction(
+                    transactionPath,
+                    validLines.Count,
+                    payload.Length,
+                    payloadHash,
+                    targetOffset);
+
+                AppendPayloadAtomic(usagePath, payload, needsLeadingLineBreak);
+
+                if (!IsPayloadPresentAtOffset(usagePath, targetOffset, payload, payloadHash))
+                {
+                    AppLog.WarnOnce(
+                        "traffic-usage-rescue-verify-failed",
+                        "Uebernommene Verbrauchsdaten konnten in der Verbrauchsdatei nicht nachgewiesen werden; die Rettungsdatei bleibt erhalten.");
+                    this.RegisterRescueImportResult(false);
+                    return false;
+                }
+
+                this.CompleteRescueImport(rescuePath, transactionPath, invalidLines);
                 return true;
             }
             catch (Exception ex)
@@ -653,6 +692,252 @@ namespace TrafficView
                     ex);
                 return false;
             }
+        }
+
+        private void CompleteRescueImport(string rescuePath, string transactionPath, List<string> invalidLines)
+        {
+            if (invalidLines.Count == 0)
+            {
+                DeleteIfExists(rescuePath);
+            }
+            else
+            {
+                // Unlesbare Zeilen bleiben erhalten, damit nichts stillschweigend verschwindet.
+                AtomicWriteAllLines(rescuePath, invalidLines);
+                AppLog.WarnOnce(
+                    "traffic-usage-rescue-invalid-lines",
+                    string.Format(
+                        "{0} unlesbare Zeilen bleiben in der Rettungsdatei '{1}' erhalten.",
+                        invalidLines.Count,
+                        rescuePath));
+            }
+
+            DeleteIfExists(transactionPath);
+            this.RegisterRescueImportResult(true);
+        }
+
+        private static byte[] BuildRescuePayload(List<string> lines)
+        {
+            StringBuilder builder = new StringBuilder();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                builder.Append(lines[i]);
+                builder.Append("\r\n");
+            }
+
+            return new UTF8Encoding(false).GetBytes(builder.ToString());
+        }
+
+        private static string ComputePayloadHash(byte[] payload)
+        {
+            using (SHA256 sha256 = SHA256.Create())
+            {
+                byte[] hash = sha256.ComputeHash(payload);
+                StringBuilder builder = new StringBuilder(hash.Length * 2);
+                for (int i = 0; i < hash.Length; i++)
+                {
+                    builder.Append(hash[i].ToString("x2", CultureInfo.InvariantCulture));
+                }
+
+                return builder.ToString();
+            }
+        }
+
+        /// <summary>
+        /// Liefert die Byteposition, an der der naechste Anhang beginnt. Fehlt am Dateiende
+        /// ein Zeilenumbruch, wird ein CRLF vorangestellt und in der Position beruecksichtigt.
+        /// </summary>
+        private static long GetAppendOffset(string path, out bool needsLeadingLineBreak)
+        {
+            needsLeadingLineBreak = false;
+
+            if (!File.Exists(path))
+            {
+                return 0L;
+            }
+
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                long length = stream.Length;
+                if (length <= 0L)
+                {
+                    return 0L;
+                }
+
+                stream.Seek(-1L, SeekOrigin.End);
+                int lastByte = stream.ReadByte();
+                if (lastByte != '\n' && lastByte != '\r')
+                {
+                    needsLeadingLineBreak = true;
+                    return length + 2L;
+                }
+
+                return length;
+            }
+        }
+
+        private static void AppendPayloadAtomic(string path, byte[] payload, bool needsLeadingLineBreak)
+        {
+            if (string.IsNullOrWhiteSpace(path) || payload == null)
+            {
+                return;
+            }
+
+            EnsurePortablePathAllowed(path, "Verbrauchsdatei");
+
+            string directoryPath = Path.GetDirectoryName(path);
+            if (!string.IsNullOrWhiteSpace(directoryPath))
+            {
+                Directory.CreateDirectory(directoryPath);
+            }
+
+            string tempPath = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0}.{1}.tmp",
+                path,
+                Guid.NewGuid().ToString("N"));
+
+            try
+            {
+                FileRetry.Execute("usage-write-rescue-payload", delegate
+                {
+                    using (FileStream tempStream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        if (File.Exists(path))
+                        {
+                            using (FileStream sourceStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                            {
+                                sourceStream.CopyTo(tempStream);
+                            }
+                        }
+
+                        if (needsLeadingLineBreak)
+                        {
+                            tempStream.WriteByte((byte)'\r');
+                            tempStream.WriteByte((byte)'\n');
+                        }
+
+                        tempStream.Write(payload, 0, payload.Length);
+                    }
+                });
+
+                AtomicReplaceFile(tempPath, path);
+            }
+            finally
+            {
+                DeleteIfExists(tempPath);
+            }
+        }
+
+        private static bool IsPayloadPresentAtOffset(string path, long offset, byte[] payload, string payloadHash)
+        {
+            if (offset < 0L || payload == null || payload.Length == 0 || !File.Exists(path))
+            {
+                return false;
+            }
+
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                if (stream.Length < offset + payload.Length)
+                {
+                    return false;
+                }
+
+                stream.Seek(offset, SeekOrigin.Begin);
+                byte[] buffer = new byte[payload.Length];
+                int totalRead = 0;
+                while (totalRead < buffer.Length)
+                {
+                    int read = stream.Read(buffer, totalRead, buffer.Length - totalRead);
+                    if (read <= 0)
+                    {
+                        return false;
+                    }
+
+                    totalRead += read;
+                }
+
+                return string.Equals(ComputePayloadHash(buffer), payloadHash, StringComparison.Ordinal);
+            }
+        }
+
+        private static bool TryReadRescueTransaction(string path, out RescueTransaction transaction)
+        {
+            transaction = new RescueTransaction();
+            transaction.TargetOffset = -1L;
+
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            int lineCount = -1;
+            int payloadBytes = -1;
+            string payloadHash = null;
+            long targetOffset = -1L;
+
+            string[] lines = ReadAllTrimmedUsageLines(path).ToArray();
+            for (int i = 0; i < lines.Length; i++)
+            {
+                int splitIndex = lines[i].IndexOf('=');
+                if (splitIndex <= 0)
+                {
+                    continue;
+                }
+
+                string key = lines[i].Substring(0, splitIndex).Trim();
+                string value = lines[i].Substring(splitIndex + 1).Trim();
+
+                if (string.Equals(key, "lineCount", StringComparison.OrdinalIgnoreCase))
+                {
+                    int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out lineCount);
+                }
+                else if (string.Equals(key, "payloadBytes", StringComparison.OrdinalIgnoreCase))
+                {
+                    int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out payloadBytes);
+                }
+                else if (string.Equals(key, "payloadSha256", StringComparison.OrdinalIgnoreCase))
+                {
+                    payloadHash = value;
+                }
+                else if (string.Equals(key, "targetOffset", StringComparison.OrdinalIgnoreCase))
+                {
+                    long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out targetOffset);
+                }
+            }
+
+            if (lineCount <= 0 || payloadBytes <= 0 || string.IsNullOrWhiteSpace(payloadHash))
+            {
+                return false;
+            }
+
+            transaction.LineCount = lineCount;
+            transaction.PayloadBytes = payloadBytes;
+            transaction.PayloadHash = payloadHash;
+            transaction.TargetOffset = targetOffset;
+            return true;
+        }
+
+        private static void WriteRescueTransaction(string path, int lineCount, int payloadBytes, string payloadHash, long targetOffset)
+        {
+            AtomicWriteAllLines(
+                path,
+                new string[]
+                {
+                    "version=1",
+                    string.Format(CultureInfo.InvariantCulture, "lineCount={0}", lineCount),
+                    string.Format(CultureInfo.InvariantCulture, "payloadBytes={0}", payloadBytes),
+                    "payloadSha256=" + payloadHash,
+                    string.Format(CultureInfo.InvariantCulture, "targetOffset={0}", targetOffset)
+                });
+        }
+
+        private struct RescueTransaction
+        {
+            public int LineCount;
+            public int PayloadBytes;
+            public string PayloadHash;
+            public long TargetOffset;
         }
 
         private static List<string> ReadAllTrimmedUsageLines(string path)
@@ -674,56 +959,6 @@ namespace TrafficView
             }
 
             return lines;
-        }
-
-        private static Dictionary<string, int> CountUsageLines(List<string> lines)
-        {
-            Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
-
-            for (int i = 0; i < lines.Count; i++)
-            {
-                string line = lines[i];
-                int count;
-                counts[line] = counts.TryGetValue(line, out count) ? count + 1 : 1;
-            }
-
-            return counts;
-        }
-
-        /// <summary>
-        /// Zieht bereits vorhandene Vorkommen von der erwarteten Anzahl ab. Bleibt ein
-        /// Eintrag uebrig, fehlt mindestens ein Datensatz in der Zieldatei.
-        /// </summary>
-        private static void RemoveFoundUsageLines(string path, Dictionary<string, int> remaining)
-        {
-            if (remaining.Count == 0 || !File.Exists(path))
-            {
-                return;
-            }
-
-            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-            using (StreamReader reader = new StreamReader(stream, new UTF8Encoding(false), true))
-            {
-                string line;
-                while (remaining.Count > 0 && (line = reader.ReadLine()) != null)
-                {
-                    string trimmedLine = line.Trim();
-                    int count;
-                    if (!remaining.TryGetValue(trimmedLine, out count))
-                    {
-                        continue;
-                    }
-
-                    if (count <= 1)
-                    {
-                        remaining.Remove(trimmedLine);
-                    }
-                    else
-                    {
-                        remaining[trimmedLine] = count - 1;
-                    }
-                }
-            }
         }
 
         public bool ClearAll()
@@ -754,6 +989,7 @@ namespace TrafficView
                     MoveToDeleteBackupIfExists(activePath, deleteBackups);
                     MoveToDeleteBackupIfExists(archivePath, deleteBackups);
                     MoveToDeleteBackupIfExists(GetUsageRescueFilePath(), deleteBackups);
+                    MoveToDeleteBackupIfExists(GetUsageRescueTransactionFilePath(), deleteBackups);
                     foreach (string compressedArchivePath in EnumerateCompressedArchiveFilePaths())
                     {
                         MoveToDeleteBackupIfExists(compressedArchivePath, deleteBackups);
@@ -973,6 +1209,11 @@ namespace TrafficView
             return Path.Combine(GetUsageBaseDirectory(), UsageRescueFileName);
         }
 
+        public static string GetUsageRescueTransactionFilePath()
+        {
+            return GetUsageRescueFilePath() + ".meta";
+        }
+
         public static string GetAdapterKey(MonitorSettings settings)
         {
             return NetworkSnapshot.ResolveAdapterKey(settings);
@@ -1082,6 +1323,13 @@ namespace TrafficView
 
         private void RunMaintenanceIfNeeded()
         {
+            // Eine offene Uebernahme-Transaktion darf nicht durch Rotation verschoben werden:
+            // der Nachweis arbeitet mit einer absoluten Byteposition in der Verbrauchsdatei.
+            if (File.Exists(GetUsageRescueTransactionFilePath()))
+            {
+                return;
+            }
+
             DateTime nowUtc = DateTime.UtcNow;
             if (this.lastMaintenanceUtc != DateTime.MinValue &&
                 (nowUtc - this.lastMaintenanceUtc).TotalHours < 12D)

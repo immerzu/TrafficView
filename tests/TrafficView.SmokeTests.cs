@@ -62,6 +62,10 @@ namespace TrafficView
                 TestTrafficUsageRescueImportIsIdempotent();
                 TestTrafficUsageRescueImportKeepsDataWhenTargetIsLocked();
                 TestTrafficUsageRescueImportPreservesInvalidLines();
+                TestTrafficUsageRescueImportKeepsIndependentIdenticalRecords();
+                TestTrafficUsageRescueImportResumesAfterInterruptedAppend();
+                TestTrafficUsageRescueImportBlocksRotation();
+                TestTrafficUsageRescueMergeOnRepeatedShutdown();
                 TestTrafficUsageShutdownReportsFailureWhenRescueIsNotWritable();
                 TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded();
                 TestTrafficUsageExportDuringBackgroundFlush();
@@ -94,6 +98,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
             CleanupCompressedUsageArchives();
             CleanupFile(ExportPath);
             CleanupDirectory(Path.Combine(BaseDirectory, "Skins"));
@@ -550,6 +555,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             MonitorSettings settings = new MonitorSettings(
                 "adapter-background",
@@ -634,6 +640,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             MonitorSettings settings = new MonitorSettings(
                 "adapter-concurrent",
@@ -704,6 +711,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             MonitorSettings settings = new MonitorSettings(
                 "adapter-statistics",
@@ -742,6 +750,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             MonitorSettings settings = new MonitorSettings(
                 "adapter-clear",
@@ -779,6 +788,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             MonitorSettings settings = new MonitorSettings(
                 "adapter-shutdown",
@@ -807,6 +817,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             MonitorSettings settings = new MonitorSettings(
                 "adapter-rescue",
@@ -864,6 +875,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             MonitorSettings settings = new MonitorSettings(
                 "adapter-rescue-start",
@@ -874,12 +886,17 @@ namespace TrafficView
             // Drei identische Zeilen: echte Datensaetze mit gleichem Zeitstempel duerfen
             // nicht zu einem Eintrag zusammengefasst werden.
             string repeatedLine = CreateRescueLine("adapter-rescue-start", 100L, 50L, 2);
-            WriteRescueFile(
+            string[] rescuedLines = new string[]
+            {
                 repeatedLine,
                 repeatedLine,
                 repeatedLine,
                 CreateRescueLine("adapter-rescue-start", 100L, 50L, 4),
-                CreateRescueLine("adapter-rescue-start", 100L, 50L, 1));
+                CreateRescueLine("adapter-rescue-start", 100L, 50L, 1)
+            };
+
+            WriteRescueFile(rescuedLines);
+            WriteRescueTransactionFile(rescuedLines.Length, BuildRescuePayload(rescuedLines), -1L);
 
             TrafficUsageLog log = new TrafficUsageLog();
             log.RequestRescueImport();
@@ -904,6 +921,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             MonitorSettings settings = new MonitorSettings(
                 "adapter-rescue-repeat",
@@ -918,9 +936,11 @@ namespace TrafficView
                 CreateRescueLine("adapter-rescue-repeat", 100L, 50L, 1)
             };
 
-            // Simuliert einen Abbruch nach dem Anhaengen, aber vor dem Loeschen der Rettungsdatei.
+            // Simuliert einen Abbruch nach dem Anhaengen, aber vor dem Loeschen der
+            // Rettungsdatei: Die Transaktion belegt die Position des Anhangs.
             File.WriteAllLines(TrafficUsageLog.GetUsageFilePath(), rescuedLines);
             WriteRescueFile(rescuedLines);
+            WriteRescueTransactionFile(rescuedLines.Length, BuildRescuePayload(rescuedLines), 0L);
 
             TrafficUsageLog firstLog = new TrafficUsageLog();
             firstLog.RequestRescueImport();
@@ -948,6 +968,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             MonitorSettings settings = new MonitorSettings(
                 "adapter-rescue-locked",
@@ -955,10 +976,15 @@ namespace TrafficView
                 900D,
                 panelSkinId: PanelSkinCatalog.DefaultSkinId);
 
-            WriteRescueFile(
+            string[] lockedLines = new string[]
+            {
                 CreateRescueLine("adapter-rescue-locked", 10L, 5L, 3),
                 CreateRescueLine("adapter-rescue-locked", 10L, 5L, 2),
-                CreateRescueLine("adapter-rescue-locked", 10L, 5L, 1));
+                CreateRescueLine("adapter-rescue-locked", 10L, 5L, 1)
+            };
+
+            WriteRescueFile(lockedLines);
+            WriteRescueTransactionFile(lockedLines.Length, BuildRescuePayload(lockedLines), -1L);
 
             TrafficUsageLog log = new TrafficUsageLog();
 
@@ -992,6 +1018,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             MonitorSettings settings = new MonitorSettings(
                 "adapter-rescue-invalid",
@@ -999,11 +1026,19 @@ namespace TrafficView
                 900D,
                 panelSkinId: PanelSkinCatalog.DefaultSkinId);
 
-            WriteRescueFile(
+            string[] validRescueLines = new string[]
+            {
                 CreateRescueLine("adapter-rescue-invalid", 20L, 10L, 3),
-                "abgeschnittene-zeile-ohne-format",
                 CreateRescueLine("adapter-rescue-invalid", 20L, 10L, 2),
-                CreateRescueLine("adapter-rescue-invalid", 20L, 10L, 1));
+                CreateRescueLine("adapter-rescue-invalid", 20L, 10L, 1)
+            };
+
+            WriteRescueFile(
+                validRescueLines[0],
+                "abgeschnittene-zeile-ohne-format",
+                validRescueLines[1],
+                validRescueLines[2]);
+            WriteRescueTransactionFile(validRescueLines.Length, BuildRescuePayload(validRescueLines), -1L);
 
             TrafficUsageLog log = new TrafficUsageLog();
             log.RequestRescueImport();
@@ -1034,6 +1069,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             MonitorSettings settings = new MonitorSettings(
                 "adapter-rescue-blocked",
@@ -1078,6 +1114,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             MonitorSettings settings = new MonitorSettings(
                 "adapter-shutdown-timeout",
@@ -1125,6 +1162,7 @@ namespace TrafficView
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
             CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
 
             string exportPath = Path.Combine(BaseDirectory, "usage-export-background.csv");
             CleanupFile(exportPath);
@@ -1162,6 +1200,241 @@ namespace TrafficView
             AssertEqual(2500L, exportUploadBytes, "Exported upload bytes must match the queued samples.");
 
             CleanupFile(exportPath);
+        }
+
+        private static void TestTrafficUsageRescueImportKeepsIndependentIdenticalRecords()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-identical",
+                "Identical Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog rescueLog = new TrafficUsageLog();
+            using (FileStream lockStream = new FileStream(
+                TrafficUsageLog.GetUsageFilePath(),
+                FileMode.Create,
+                FileAccess.ReadWrite,
+                FileShare.None))
+            {
+                AssertTrue(rescueLog.QueueUsage(settings, 50L, 25L), "Identical-record sample should be queued.");
+                AssertTrue(rescueLog.Shutdown(TimeSpan.FromSeconds(2)), "Shutdown should rescue the pending sample.");
+            }
+
+            string[] rescuedLines = File.ReadAllLines(TrafficUsageLog.GetUsageRescueFilePath());
+            AssertEqual(1, rescuedLines.Length, "The rescue file should contain the pending record.");
+
+            // Ein unabhaengig entstandener Datensatz mit vollstaendig identischem Inhalt.
+            File.WriteAllLines(TrafficUsageLog.GetUsageFilePath(), rescuedLines);
+
+            TrafficUsageLog importLog = new TrafficUsageLog();
+            importLog.RequestRescueImport();
+            AssertTrue(
+                WaitForFileRemoved(TrafficUsageLog.GetUsageRescueFilePath(), 15000),
+                "The rescue file should be imported and removed.");
+
+            string[] storedLines = File.ReadAllLines(TrafficUsageLog.GetUsageFilePath());
+            AssertEqual(2, storedLines.Length, "An independent identical record must not be discarded as a duplicate.");
+            AssertEqual(rescuedLines[0], storedLines[0], "The existing record should stay unchanged.");
+            AssertEqual(rescuedLines[0], storedLines[1], "The rescued identical record should be appended.");
+
+            TrafficUsageSummaries summaries = importLog.GetSummaries(settings);
+            AssertEqual(100L, summaries.Daily.DownloadBytes, "Both identical records must be counted.");
+            AssertEqual(50L, summaries.Daily.UploadBytes, "Both identical records must be counted.");
+
+            TrafficUsageLog restartLog = new TrafficUsageLog();
+            restartLog.RequestRescueImport();
+            Thread.Sleep(1500);
+            AssertEqual(2, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "A restart must not append the record again.");
+
+            AssertTrue(importLog.Shutdown(TimeSpan.FromSeconds(5)), "Import log should shut down cleanly.");
+            AssertTrue(restartLog.Shutdown(TimeSpan.FromSeconds(5)), "Restart log should shut down cleanly.");
+        }
+
+        private static void TestTrafficUsageRescueImportResumesAfterInterruptedAppend()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-resume",
+                "Resume Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            string existingLine = CreateRescueLine("adapter-resume", 1L, 1L, 30);
+            File.WriteAllLines(TrafficUsageLog.GetUsageFilePath(), new string[] { existingLine });
+            long offset = new FileInfo(TrafficUsageLog.GetUsageFilePath()).Length;
+
+            string[] rescueLines = new string[]
+            {
+                CreateRescueLine("adapter-resume", 30L, 20L, 3),
+                CreateRescueLine("adapter-resume", 30L, 20L, 2)
+            };
+
+            // Transaktion wurde vor dem Anhang geschrieben, der Anhang selbst fehlt.
+            WriteRescueFile(rescueLines);
+            WriteRescueTransactionFile(rescueLines.Length, BuildRescuePayload(rescueLines), offset);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            log.RequestRescueImport();
+            AssertTrue(
+                WaitForFileRemoved(TrafficUsageLog.GetUsageRescueFilePath(), 15000),
+                "An interrupted append should be completed on the next start.");
+
+            string[] storedLines = File.ReadAllLines(TrafficUsageLog.GetUsageFilePath());
+            AssertEqual(3, storedLines.Length, "The interrupted append must be completed exactly once.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+            AssertEqual(61L, summaries.Daily.DownloadBytes, "Existing and rescued bytes must be counted.");
+            AssertEqual(41L, summaries.Daily.UploadBytes, "Existing and rescued bytes must be counted.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the resumed import.");
+        }
+
+        private static void TestTrafficUsageRescueImportBlocksRotation()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-rotation",
+                "Rotation Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            string oldLine = string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "{0}|adapter-rotation|1000|500",
+                DateTime.UtcNow.AddDays(-400).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+            string recentLine = CreateRescueLine("adapter-rotation", 10L, 5L, 5);
+            File.WriteAllLines(TrafficUsageLog.GetUsageFilePath(), new string[] { oldLine, recentLine });
+
+            string[] rescueLines = new string[] { CreateRescueLine("adapter-rotation", 20L, 10L, 2) };
+            WriteRescueFile(rescueLines);
+            WriteRescueTransactionFile(rescueLines.Length, BuildRescuePayload(rescueLines), -1L);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+
+            // Solange die Transaktion offen ist, darf die Rotation die Byteposition nicht verschieben.
+            log.GetSummaries(settings);
+            AssertTrue(
+                File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Contains(oldLine),
+                "Rotation must not run while a rescue transaction is unresolved.");
+
+            log.RequestRescueImport();
+            AssertTrue(
+                WaitForFileRemoved(TrafficUsageLog.GetUsageRescueFilePath(), 15000),
+                "The rescue file should be imported after the rotation check.");
+
+            log.GetSummaries(settings);
+            AssertTrue(
+                !File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Contains(oldLine),
+                "Rotation should archive the old record once the transaction is resolved.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the rotation test.");
+        }
+
+        private static void TestTrafficUsageRescueMergeOnRepeatedShutdown()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-merge",
+                "Merge Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog firstLog = new TrafficUsageLog();
+            using (FileStream lockStream = new FileStream(
+                TrafficUsageLog.GetUsageFilePath(),
+                FileMode.Create,
+                FileAccess.ReadWrite,
+                FileShare.None))
+            {
+                AssertTrue(firstLog.QueueUsage(settings, 60L, 30L), "First rescue sample should be queued.");
+                AssertTrue(firstLog.Shutdown(TimeSpan.FromSeconds(2)), "First shutdown should rescue the sample.");
+            }
+
+            TrafficUsageLog secondLog = new TrafficUsageLog();
+            using (FileStream lockStream = new FileStream(
+                TrafficUsageLog.GetUsageFilePath(),
+                FileMode.Open,
+                FileAccess.ReadWrite,
+                FileShare.None))
+            {
+                AssertTrue(secondLog.QueueUsage(settings, 40L, 20L), "Second rescue sample should be queued.");
+                AssertTrue(secondLog.Shutdown(TimeSpan.FromSeconds(2)), "Second shutdown should rescue the sample as well.");
+            }
+
+            AssertEqual(2, File.ReadAllLines(TrafficUsageLog.GetUsageRescueFilePath()).Length, "Both rescue generations must be kept.");
+
+            TrafficUsageLog importLog = new TrafficUsageLog();
+            importLog.RequestRescueImport();
+            AssertTrue(
+                WaitForFileRemoved(TrafficUsageLog.GetUsageRescueFilePath(), 15000),
+                "Merged rescue data should be imported.");
+
+            AssertEqual(2, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "Both rescued records should be stored exactly once.");
+
+            TrafficUsageSummaries summaries = importLog.GetSummaries(settings);
+            AssertEqual(100L, summaries.Daily.DownloadBytes, "Merged rescued bytes must be counted.");
+            AssertEqual(50L, summaries.Daily.UploadBytes, "Merged rescued bytes must be counted.");
+
+            AssertTrue(importLog.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the merge test.");
+        }
+
+        private static byte[] BuildRescuePayload(params string[] lines)
+        {
+            StringBuilder builder = new StringBuilder();
+            for (int i = 0; i < lines.Length; i++)
+            {
+                builder.Append(lines[i]);
+                builder.Append("\r\n");
+            }
+
+            return new UTF8Encoding(false).GetBytes(builder.ToString());
+        }
+
+        private static string ComputeRescuePayloadHash(byte[] payload)
+        {
+            using (System.Security.Cryptography.SHA256 sha256 = System.Security.Cryptography.SHA256.Create())
+            {
+                byte[] hash = sha256.ComputeHash(payload);
+                StringBuilder builder = new StringBuilder(hash.Length * 2);
+                for (int i = 0; i < hash.Length; i++)
+                {
+                    builder.Append(hash[i].ToString("x2"));
+                }
+
+                return builder.ToString();
+            }
+        }
+
+        private static void WriteRescueTransactionFile(int lineCount, byte[] payload, long targetOffset)
+        {
+            File.WriteAllLines(
+                TrafficUsageLog.GetUsageRescueTransactionFilePath(),
+                new string[]
+                {
+                    "version=1",
+                    "lineCount=" + lineCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "payloadBytes=" + payload.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "payloadSha256=" + ComputeRescuePayloadHash(payload),
+                    "targetOffset=" + targetOffset.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                });
         }
 
         private static void WriteRescueFile(params string[] lines)

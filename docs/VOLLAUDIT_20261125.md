@@ -765,19 +765,21 @@ TV-FIX-003 rettete nicht speicherbare Zeilen beim Beenden nach `Verbrauch.notges
 Ablauf der Übernahme (unter demselben Vorgangs-Lock wie Flush, Statistik, Export und Löschen):
 
 1. Rettungsdatei lesen, Zeilen in gültig und ungültig trennen.
-2. **Vorkommen zählen** (nicht Mengen vergleichen): identische Zeilen sind echte Datensätze und werden einzeln übernommen.
-3. Bereits vorhandene Vorkommen in `Verbrauch.txt` werden von der erwarteten Anzahl abgezogen; nur der Rest wird atomar angehängt.
-4. Nachweis: Nach dem Anhängen wird die Zieldatei erneut gelesen; erst wenn jedes Vorkommen nachgewiesen ist, wird die Rettungsdatei gelöscht.
+2. **Transaktion prüfen**: Eine Transaktionsdatei (`Verbrauch.notgespeichert.txt.meta`) hält Zeilenzahl, Prüfsumme und die exakte Byteposition des Anhangs in `Verbrauch.txt` fest. Nur dieser Nachweis entscheidet, ob bereits angehängt wurde.
+3. Fehlt der Nachweis, werden **alle** gültigen Zeilen angehängt; Inhaltsgleichheit mit vorhandenen Zeilen gilt ausdrücklich **nicht** als Beweis (siehe §16).
+4. Nachweis: Nach dem Anhängen werden die Bytes an der aufgezeichneten Position erneut gelesen und mit der Prüfsumme verglichen; erst dann wird die Rettungsdatei gelöscht.
 5. Ungültige Zeilen bleiben in der Rettungsdatei erhalten (kein stilles Verwerfen).
 6. Fehlschläge (gesperrte/fehlende Zieldatei, Lesefehler) lassen die Rettungsdatei unverändert und werden mit 2 s, 4 s, 8 s … maximal 60 s erneut versucht.
 
-Damit sind Abstürze zwischen Anhängen und Löschen unkritisch: Der nächste Lauf erkennt die bereits geschriebenen Vorkommen und hängt nur die fehlenden an.
+Damit sind Abstürze vor, während und nach dem Anhängen unkritisch: Der nächste Lauf prüft die aufgezeichnete Position und hängt nur an, wenn der Block dort fehlt.
 
 ### 15.3 Bestätigter und korrigierter Fehler: identische Zeilen
 
 Die erste Umsetzung verglich Zeilen als Menge (`HashSet`). Vier Datensätze mit identischem Zeitstempel, Adapter und Bytewerten (auf Windows leicht möglich, weil `DateTime.UtcNow` in ~15-ms-Schritten läuft) kollabierten dadurch zu **einem** Eintrag — drei Viertel der geretteten Daten wären verloren gegangen.
 
 Beleg: Rettungsdatei mit vier identischen Zeilen (je 40/20 Bytes) → nach der Übernahme stand **1** Zeile mit 40/20 in der Verbrauchsdatei statt **4** mit 160/80. Nach der Umstellung auf Vorkommens-Zählung: 4 Zeilen, 160/80. Der Fall ist als Regressionstest abgesichert (`TestTrafficUsageRescueFileIsImportedOnStartup` prüft drei identische Zeilen).
+
+> **Überholt durch TV-FIX-003B (§16):** Auch die Vorkommens-Zählung konnte nicht unterscheiden, ob ein identischer Datensatz aus der Rettungsdatei stammt oder unabhängig entstanden ist. Ersetzt durch den Positions-/Transaktionsnachweis.
 
 ### 15.4 Shutdown-Härtung
 
@@ -804,3 +806,74 @@ Beleg: Rettungsdatei mit vier identischen Zeilen (je 40/20 Bytes) → nach der �
 | `src\TrafficViewContext.cs` | Übernahme beim Start anfordern |
 | `tests\TrafficView.SmokeTests.cs` | sieben neue Tests (Neustart, Idempotenz, Sperre, ungültige Zeilen, Rettung nicht schreibbar, Worker-Timeout, Export während Flush) |
 | `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, Korrektur des §14.6-Hinweises |
+
+---
+
+## 16. Nachtrag TV-FIX-003B (2026-11-25): Transaktionsnachweis statt Inhaltsvergleich
+
+### 16.1 Bestätigter Fehler
+
+Die Vorkommens-Zählung aus TV-FIX-003A verglich **Inhalte**. Ein regulärer Datensatz und ein unabhängig entstandener Rettungsdatensatz mit identischem Zeitstempel, Adapter und Bytewerten galten dadurch als „bereits vorhanden" — der Rettungsdatensatz wurde verworfen und die Rettungsdatei anschließend gelöscht.
+
+**Reproduktion** (identischer Ausgangszustand für beide Stände: `Verbrauch.txt` mit einem Datensatz, Rettungsdatei mit demselben Datensatz, Transaktionsdatei vorhanden):
+
+| Stand | Zeilen in `Verbrauch.txt` | Download/Upload | Rettungsdatei |
+|---|---|---|---|
+| vorher (`cd5d18c`) | **1** (erwartet 2) | **50/25** (erwartet 100/50) | gelöscht → Datenverlust |
+| nachher | **2** | **100/50** | gelöscht nach Nachweis |
+
+### 16.2 Transaktionsmechanismus
+
+Zusätzliche lokale Metadatei `Verbrauch.notgespeichert.txt.meta` (INI-Format, keine Änderung des Verbrauchsdatenformats):
+
+```
+version=1
+lineCount=<Anzahl gültiger Zeilen>
+payloadBytes=<Byteanzahl des Anhangs>
+payloadSha256=<SHA-256 des Anhangs>
+targetOffset=<Byteposition in Verbrauch.txt oder -1>
+```
+
+Ablauf beim Start (im Hintergrundauftrag, unter dem Vorgangs-Lock):
+
+1. Metadaten lesen und mit dem Inhalt der Rettungsdatei vergleichen (Zeilenzahl + Prüfsumme).
+2. Stimmen sie überein **und** liegt der Block mit dieser Prüfsumme exakt an `targetOffset` → die Transaktion ist bereits übernommen; nur noch aufräumen.
+3. Sonst: Position bestimmen (inkl. CRLF, falls die Zieldatei ohne Zeilenumbruch endet), **Metadaten mit dieser Position vor dem Anhängen schreiben**, Block atomar anhängen, Position erneut prüfen.
+4. Erst nach erfolgreichem Nachweis werden Rettungsdatei und Metadaten gelöscht.
+5. Ohne gültige Metadaten wird **vollständig** angehängt (kein Verwerfen) und der Fall protokolliert; Inhaltsgleichheit zählt nie als Beweis.
+
+### 16.3 Abbruchfenster
+
+| Abbruchzeitpunkt | Zustand beim nächsten Start | Verhalten |
+|---|---|---|
+| vor dem Schreiben der Metadaten | Rettungsdatei ohne Metadaten | vollständig anhängen, protokollieren |
+| nach Metadaten, vor dem Anhängen | Position zeigt ins Leere | Position neu bestimmen, einmal anhängen |
+| während des Anhängens | Zieldatei alt oder neu (atomarer Ersatz) | Prüfung entscheidet, kein Teilstand |
+| nach dem Anhängen, vor dem Löschen | Block an der Position vorhanden | nur aufräumen, keine Doppelbuchung |
+| nach dem Löschen der Rettungsdatei | nur Metadaten übrig | Metadaten aufräumen |
+
+### 16.4 Rotation und erneute Rettung
+
+- Solange eine Transaktionsdatei existiert, wird die Wartung (`RunMaintenanceIfNeeded`) übersprungen: Eine Rotation würde die aufgezeichnete Byteposition verschieben und den Nachweis entwerten.
+- Beim Beenden wird eine vorhandene Rettungsdatei zuerst abgeschlossen. Gelingt das nicht, werden die neuen Zeilen in dieselbe Datei übernommen und die Metadaten auf „unbekannt" gesetzt; der Fall wird als mögliche Doppelbuchung protokolliert (Daten bleiben erhalten, nichts wird stillschweigend verworfen).
+- `ClearAll` löscht Rettungsdatei und Metadaten.
+
+### 16.5 Nachweise (isolierte Läufe)
+
+| Fall | Ergebnis |
+|---|---|
+| Unabhängig identischer Datensatz | vorher 1 Zeile/50 Bytes, nachher **2 Zeilen/100 Bytes** |
+| Abbruch nach dem Anhängen (Position belegt) | 3 Zeilen/30 Bytes, Rettungsdatei entfernt, keine Doppelbuchung |
+| Abbruch vor dem Anhängen (Position leer) | Anhang wird nachgeholt: 3 Zeilen/61/41 Bytes |
+| Gesperrte Zieldatei | Rettungsdatei bleibt; nach Freigabe genau einmal |
+| Erneute Rettung (zweiter Shutdown) | beide Generationen erhalten, 2 Zeilen/100/50 Bytes |
+| Rotation bei offener Transaktion | alte Zeile bleibt in der Datei; erst nach Abschluss wird archiviert |
+| CSV-Export während Flush | 500 Datensätze, exakt 5 000/2 500 Bytes |
+
+### 16.6 Geänderte Dateien
+
+| Datei | Änderung |
+|---|---|
+| `src\TrafficUsageLog.cs` | Transaktionsmetadaten, Positions-/Prüfsummennachweis, atomarer Anhang mit exakter Position, Wartungssperre bei offener Transaktion, Zusammenführung beim Beenden |
+| `tests\TrafficView.SmokeTests.cs` | vier neue Tests (identische Datensätze, unterbrochener Anhang, Rotation, erneute Rettung); bestehende Rettungstests auf Transaktionen umgestellt |
+| `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, §15.2/§15.3 als überholt markiert |
