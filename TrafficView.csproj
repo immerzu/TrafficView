@@ -56,6 +56,7 @@
     <Compile Include="src\TrafficViewContext.Settings.cs" />
     <Compile Include="src\TrafficViewContext.Skins.cs" />
     <Compile Include="src\TrafficViewContext.Usage.cs" />
+    <Compile Include="src\TrafficViewContext.ExitWarning.cs" />
     <Compile Include="src\TrafficPopupForm.cs" />
     <Compile Include="src\TrafficPopupForm.Appearance.cs" />
     <Compile Include="src\TrafficPopupForm.Constants.cs" />

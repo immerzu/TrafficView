@@ -93,18 +93,6 @@ namespace TrafficView
             }
 
             this.pendingManualDragLocation = location;
-            this.manualDragMoveTimer.Stop();
-            this.ApplyPendingManualDragMove();
-        }
-
-        private void ManualDragMoveTimer_Tick(object sender, EventArgs e)
-        {
-            if (!this.pendingManualDragLocation.HasValue)
-            {
-                this.manualDragMoveTimer.Stop();
-                return;
-            }
-
             this.ApplyPendingManualDragMove();
         }
 
@@ -218,7 +206,6 @@ namespace TrafficView
             this.dragMoved = false;
             this.manualDragMoveApplied = false;
             this.pendingManualDragLocation = null;
-            this.manualDragMoveTimer.Stop();
             this.dragTaskbarSnapshot = null;
             this.dragTaskbarSnapshotScreenBounds = Rectangle.Empty;
             this.dragTaskbarSnapshotCapturedUtc = DateTime.MinValue;

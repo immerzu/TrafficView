@@ -147,27 +147,32 @@ if ($Mode -eq "Backup") {
     Write-Host "  Repository    : $repoRoot"
 
     Push-Location $repoRoot
-    try {
-        $status = git status --porcelain
-        if ($status) {
-            Write-Warning "ACHTUNG: Es gibt uncommittete Aenderungen im Repository:"
-            Write-Host $status
-            Write-Warning "Diese werden NICHT im Bundle enthalten sein."
-        }
+    $status = git status --porcelain
+    if ($status) {
+        Write-Warning "ACHTUNG: Es gibt uncommittete Aenderungen im Repository:"
+        Write-Host $status
+        Write-Warning "Diese werden NICHT im Bundle enthalten sein."
+    }
 
-        $remoteUrl = (git remote get-url origin 2>$null)
-        if (-not $remoteUrl) { $remoteUrl = "kein Remote" }
-        $headCommit = git rev-parse HEAD
-        $commitCount = [int](git rev-list --count HEAD 2>$null)
-        $tagList = (git tag -l | Sort-Object) -join ", "
-        $branchList = (git branch -a | ForEach-Object { $_.Trim().TrimStart('*').Trim() } | Where-Object { $_ -notlike "*HEAD*" } | Sort-Object) -join ", "
-        $defaultBranch = (git symbolic-ref refs/remotes/origin/HEAD 2>$null)
-        if (-not $defaultBranch) { $defaultBranch = "origin/main" }
-        $defaultBranch = ($defaultBranch -split "/")[-1]
-    }
-    finally {
-        Pop-Location
-    }
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+            # Repositories ohne origin sind gueltig; git schreibt sonst auf stderr und
+            # ErrorActionPreference=Stop wuerde das Backup faelschlich abbrechen.
+            $remoteUrl = (git remote get-url origin 2>$null)
+            if (-not $remoteUrl) { $remoteUrl = "kein Remote" }
+            $headCommit = git rev-parse HEAD
+            $commitCount = [int](git rev-list --count HEAD 2>$null)
+            $tagList = (git tag -l | Sort-Object) -join ", "
+            $branchList = (git branch -a | ForEach-Object { $_.Trim().TrimStart('*').Trim() } | Where-Object { $_ -notlike "*HEAD*" } | Sort-Object) -join ", "
+            $defaultBranch = (git symbolic-ref refs/remotes/origin/HEAD 2>$null)
+            if (-not $defaultBranch) { $defaultBranch = "origin/main" }
+            $defaultBranch = ($defaultBranch -split "/")[-1]
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+            Pop-Location
+        }
 
     New-Item -ItemType Directory -Force -Path $fullBackupRoot | Out-Null
     $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"

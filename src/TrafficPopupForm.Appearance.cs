@@ -136,8 +136,8 @@ namespace TrafficView
         private Rectangle ScaleSkinRectangle(Rectangle bounds)
         {
             return new Rectangle(
-                this.ScaleValue(bounds.X),
-                this.ScaleValue(bounds.Y),
+                this.ScaleOffset(bounds.X),
+                this.ScaleOffset(bounds.Y),
                 this.ScaleValue(bounds.Width),
                 this.ScaleValue(bounds.Height));
         }

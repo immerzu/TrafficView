@@ -442,40 +442,56 @@ function Test-LegacyZipContents {
     }
 }
 
-function Publish-TempZip {
+function Publish-TempZipSet {
     param(
         [Parameter(Mandatory = $true)]
-        [string]$TempZipPath,
-
-        [Parameter(Mandatory = $true)]
-        [string]$TargetZipPath
+        [object[]]$Entries
     )
 
-    $previousPath = $TargetZipPath + '.vorher-' + [Guid]::NewGuid().ToString('N')
-    $previousMoved = $false
+    $published = New-Object System.Collections.Generic.List[object]
 
     try {
-        if (Test-Path -LiteralPath $TargetZipPath) {
-            Move-Item -LiteralPath $TargetZipPath -Destination $previousPath -Force
-            $previousMoved = $true
+        foreach ($entry in $Entries) {
+            $previousPath = $entry.Target + '.vorher-' + [Guid]::NewGuid().ToString('N')
+            $previousMoved = $false
+            if (Test-Path -LiteralPath $entry.Target) {
+                Move-Item -LiteralPath $entry.Target -Destination $previousPath -Force
+                $previousMoved = $true
+            }
+
+            $published.Add([pscustomobject]@{
+                Target        = $entry.Target
+                Temp          = $entry.Temp
+                Previous      = $previousPath
+                PreviousMoved = $previousMoved
+                Placed        = $false
+            })
         }
 
-        Move-Item -LiteralPath $TempZipPath -Destination $TargetZipPath
+        foreach ($entry in $published) {
+            Move-Item -LiteralPath $entry.Temp -Destination $entry.Target
+            $entry.Placed = $true
+        }
     }
     catch {
-        if (Test-Path -LiteralPath $TargetZipPath) {
-            Remove-Item -LiteralPath $TargetZipPath -Force -ErrorAction SilentlyContinue
-        }
+        for ($i = $published.Count - 1; $i -ge 0; $i--) {
+            $entry = $published[$i]
+            if ($entry.Placed -and (Test-Path -LiteralPath $entry.Target)) {
+                Remove-Item -LiteralPath $entry.Target -Force -ErrorAction SilentlyContinue
+            }
 
-        if ($previousMoved -and (Test-Path -LiteralPath $previousPath)) {
-            Move-Item -LiteralPath $previousPath -Destination $TargetZipPath -Force
+            if ($entry.PreviousMoved -and (Test-Path -LiteralPath $entry.Previous)) {
+                Move-Item -LiteralPath $entry.Previous -Destination $entry.Target -Force
+            }
         }
 
         throw
     }
 
-    if ($previousMoved -and (Test-Path -LiteralPath $previousPath)) {
-        Remove-Item -LiteralPath $previousPath -Force -ErrorAction SilentlyContinue
+    foreach ($entry in $published) {
+        if ($entry.PreviousMoved -and (Test-Path -LiteralPath $entry.Previous)) {
+            Remove-Item -LiteralPath $entry.Previous -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -498,8 +514,10 @@ try {
         Test-LegacyZipContents -ZipPath $tempZipPath
         Test-LegacyZipContents -ZipPath $tempDefaultsZipPath -AllowDefaultSettings
 
-        Publish-TempZip -TempZipPath $tempZipPath -TargetZipPath $zipPath
-        Publish-TempZip -TempZipPath $tempDefaultsZipPath -TargetZipPath $defaultsZipPath
+        Publish-TempZipSet -Entries @(
+            [pscustomobject]@{ Temp = $tempZipPath; Target = $zipPath },
+            [pscustomobject]@{ Temp = $tempDefaultsZipPath; Target = $defaultsZipPath }
+        )
     }
     finally {
         if (Test-Path -LiteralPath $tempZipPath) {

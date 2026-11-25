@@ -78,6 +78,11 @@ namespace TrafficView
             double elapsedSeconds = this.lastAnimationAdvanceUtc == DateTime.MinValue
                 ? Math.Max(0.001D, this.animationTimer.Interval / 1000D)
                 : Math.Max(0.001D, (nowUtc - this.lastAnimationAdvanceUtc).TotalSeconds);
+
+            // Nach Hide, Standby oder einem langen Aussetzer nicht in einem Sprung
+            // aufholen: pro Frame hoechstens ein Viertelsekunden-Schritt.
+            elapsedSeconds = Math.Min(elapsedSeconds, 0.25D);
+            this.animationElapsedSeconds += elapsedSeconds;
             this.lastAnimationAdvanceUtc = nowUtc;
 
             this.UpdateRingDisplayRates(this.latestDownloadBytesPerSecond, this.latestUploadBytesPerSecond);

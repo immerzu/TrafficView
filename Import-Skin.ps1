@@ -267,15 +267,28 @@ $resolvedSource = (Resolve-Path $SourceSkinDirectory).Path
 Test-SkinDirectory -SkinDirectoryPath $resolvedSource
 
 $skinMetadata = Get-SkinMetadata -SkinDirectoryPath $resolvedSource
-$targetLeafName = Get-SkinFolderNameFromFallback -Value $skinMetadata.DisplayNameFallback
+$targetLeafName = if (-not [string]::IsNullOrWhiteSpace($TargetSkinId)) {
+    $TargetSkinId.Trim()
+} else {
+    Get-SkinFolderNameFromFallback -Value $skinMetadata.DisplayNameFallback
+}
+
+if ($targetLeafName -notmatch '^[A-Za-z0-9_-]{1,64}$') {
+    throw "Ungueltige Skin-ID '$targetLeafName'. Erlaubt sind A-Z, a-z, 0-9, _ und - (maximal 64 Zeichen)."
+}
+
 $targetDirectory = Join-Path $skinsRoot $targetLeafName
 
 if ((Test-Path $targetDirectory) -and -not $ReplaceExisting.IsPresent) {
     throw "Ziel-Skin existiert bereits: $targetDirectory. Verwende -ReplaceExisting zum Ueberschreiben."
 }
 
+# Vorhandenen Skin nicht loeschen, sondern beiseitelegen: schlaegt der Import fehl,
+# wird der alte Stand zurueckgeholt.
+$backupDirectory = $null
 if (Test-Path $targetDirectory) {
-    Remove-Item -LiteralPath $targetDirectory -Recurse -Force
+    $backupDirectory = Join-Path $skinsRoot ($targetLeafName + ".backup-" + [Guid]::NewGuid().ToString("N"))
+    Move-Item -LiteralPath $targetDirectory -Destination $backupDirectory
 }
 
 $temporaryDirectory = Join-Path $skinsRoot ($targetLeafName + ".import-" + [Guid]::NewGuid().ToString("N"))
@@ -289,7 +302,16 @@ catch {
     if (Test-Path $temporaryDirectory) {
         Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force
     }
+
+    if ($backupDirectory -and (Test-Path $backupDirectory) -and -not (Test-Path $targetDirectory)) {
+        Move-Item -LiteralPath $backupDirectory -Destination $targetDirectory
+    }
+
     throw
+}
+
+if ($backupDirectory -and (Test-Path $backupDirectory)) {
+    Remove-Item -LiteralPath $backupDirectory -Recurse -Force
 }
 
 Write-Host "Skin importiert:" $targetDirectory

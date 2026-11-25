@@ -42,12 +42,12 @@ namespace TrafficView
             appBarData.HWnd = taskbarHandle;
 
             AppBarEdge edge = DetermineTaskbarEdge(visibleBounds, targetScreenBounds);
-            if (SHAppBarMessage(AbmGetTaskbarPos, ref appBarData) != 0)
+            if (SHAppBarMessage(AbmGetTaskbarPos, ref appBarData).ToUInt64() != 0UL)
             {
                 edge = appBarData.UEdge;
             }
 
-            uint state = SHAppBarMessage(AbmGetState, ref appBarData);
+            uint state = (uint)SHAppBarMessage(AbmGetState, ref appBarData).ToUInt64();
             bool autoHide = (state & AbsAutoHide) == AbsAutoHide;
             int visibleThickness = edge == AppBarEdge.Left || edge == AppBarEdge.Right
                 ? visibleBounds.Width

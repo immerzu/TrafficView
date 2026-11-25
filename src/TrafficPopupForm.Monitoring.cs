@@ -84,7 +84,7 @@ namespace TrafficView
                 measuredDownloadBytes = Math.Max(0L, receivedDiff);
                 measuredUploadBytes = Math.Max(0L, sentDiff);
                 double elapsedSeconds = (nowUtc - lastSampleUtc).TotalSeconds;
-                if (elapsedSeconds > 0.1D)
+                if (elapsedSeconds > 0.001D)
                 {
                     downloadBytesPerSecond = measuredDownloadBytes / elapsedSeconds;
                     uploadBytesPerSecond = measuredUploadBytes / elapsedSeconds;
@@ -113,7 +113,6 @@ namespace TrafficView
             this.lastSentBytes = sentBytes;
             this.latestDownloadBytesPerSecond = rawDownloadBytesPerSecond;
             this.latestUploadBytesPerSecond = rawUploadBytesPerSecond;
-            this.UpdateRingDisplayRates(rawDownloadBytesPerSecond, rawUploadBytesPerSecond);
             this.UpdateVisualizationPeaks(rawDownloadBytesPerSecond, rawUploadBytesPerSecond);
 
             TrafficRateSmoothing.AddSample(this.recentDownloadSamples, rawDownloadBytesPerSecond, DisplaySmoothingSampleCount);
@@ -178,6 +177,8 @@ namespace TrafficView
                     snapshot.BytesSent,
                     snapshot.TotalBytes,
                     currentAdapterKey,
+                    this.lastTrafficCounterSource,
+                    snapshot.CounterSource,
                     out baselineResetReason);
 
                 if (resetBaseline)
@@ -197,19 +198,29 @@ namespace TrafficView
                     this.lastSentBytes = snapshot.BytesSent;
                     this.lastSampleUtc = nowUtc;
                     this.lastTrafficSnapshotAdapterKey = currentAdapterKey;
+                    this.lastTrafficCounterSource = snapshot.CounterSource;
                     this.latestDownloadBytesPerSecond = 0D;
                     this.latestUploadBytesPerSecond = 0D;
+                    this.displayedDownloadBytesPerSecond = 0D;
+                    this.displayedUploadBytesPerSecond = 0D;
+                    this.downloadValueLabel.Text = "0 B/s";
+                    this.uploadValueLabel.Text = "0 B/s";
 
                     if (this.Visible && !this.ShouldDeferVisualSurfaceRefreshDuringManualDrag())
                     {
                         this.RefreshVisualSurface();
                     }
 
+                    // Ohne diese beiden Aufrufe blieb die Anzeige nach einem Reset stehen,
+                    // obwohl die Baseline bereits neu gesetzt war.
+                    this.OnRatesUpdated(0D, 0D);
+                    this.OnTrafficUsageMeasured(0L, 0L);
                     return;
                 }
             }
 
             this.lastTrafficSnapshotAdapterKey = CreateTrafficSnapshotAdapterKey(snapshot);
+            this.lastTrafficCounterSource = snapshot.CounterSource;
 
             long measuredDownloadBytes;
             long measuredUploadBytes;
@@ -242,6 +253,11 @@ namespace TrafficView
 
         private static string CreateTrafficSnapshotAdapterKey(NetworkSnapshot snapshot)
         {
+            if (!string.IsNullOrWhiteSpace(snapshot.AdapterKey))
+            {
+                return snapshot.AdapterKey;
+            }
+
             return snapshot.DisplayName ?? string.Empty;
         }
 

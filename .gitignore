@@ -11,12 +11,22 @@ dist/TrafficView.exe
 dist/TrafficView.settings.ini
 dist/*.bak_*
 dist/*.ini_
+dist/*.build_backup
+dist/*.txt_
+dist/*.meta
 dist/*.lnk
 dist/Verbrauch.txt
+dist/Verbrauch.archiv.txt
 dist/Verbrauch.archiv.*.txt.gz
+dist/Verbrauch.notgespeichert*
 
 /TrafficView.settings.ini
 /TrafficView.settings.ini_
+/TrafficView.settings.ini.build_backup
 /TrafficView/
 /Verbrauch.txt
+/Verbrauch.archiv.txt
+/Verbrauch.notgespeichert*
+*.build_backup
+*.txt_
 .reasonix/

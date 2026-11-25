@@ -65,6 +65,11 @@ namespace TrafficView
             Color endColor,
             bool drawTracks)
         {
+            if (double.IsNaN(fillRatio) || double.IsInfinity(fillRatio))
+            {
+                fillRatio = 0D;
+            }
+
             double clampedRatio = Math.Max(0D, Math.Min(1D, fillRatio));
             double activeSegments = clampedRatio * segmentCount;
             int fullyLitSegments = (int)Math.Floor(activeSegments);

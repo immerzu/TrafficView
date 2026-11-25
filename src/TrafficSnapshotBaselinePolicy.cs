@@ -13,6 +13,8 @@ namespace TrafficView
             long currentBytesSent,
             long currentTotalBytes,
             string currentAdapterKey,
+            byte previousCounterSource,
+            byte currentCounterSource,
             out string reason)
         {
             reason = string.Empty;
@@ -36,6 +38,16 @@ namespace TrafficView
                 return true;
             }
 
+            if (previousCounterSource != NetworkSnapshot.CounterSourceNone &&
+                currentCounterSource != NetworkSnapshot.CounterSourceNone &&
+                previousCounterSource != currentCounterSource)
+            {
+                // Zaehlerquellen sind nicht vergleichbar: der Sprung waere sonst eine
+                // scheinbare Rate und wuerde dauerhaft mitgebucht.
+                reason = "counter-source-change";
+                return true;
+            }
+
             return false;
         }
 
@@ -52,6 +64,8 @@ namespace TrafficView
                 1000L,
                 1900L,
                 "A",
+                NetworkSnapshot.CounterSourceInterfaceOctets,
+                NetworkSnapshot.CounterSourceInterfaceOctets,
                 out reason);
 
             bool totalReset = ShouldResetBaseline(
@@ -63,6 +77,8 @@ namespace TrafficView
                 1100L,
                 1500L,
                 "A",
+                NetworkSnapshot.CounterSourceInterfaceOctets,
+                NetworkSnapshot.CounterSourceInterfaceOctets,
                 out reason);
 
             bool adapterChange = ShouldResetBaseline(
@@ -74,6 +90,8 @@ namespace TrafficView
                 1100L,
                 2200L,
                 "B",
+                NetworkSnapshot.CounterSourceInterfaceOctets,
+                NetworkSnapshot.CounterSourceInterfaceOctets,
                 out reason);
 
             bool normal = ShouldResetBaseline(
@@ -85,6 +103,8 @@ namespace TrafficView
                 1200L,
                 2300L,
                 "A",
+                NetworkSnapshot.CounterSourceInterfaceOctets,
+                NetworkSnapshot.CounterSourceInterfaceOctets,
                 out reason);
 
             return new TrafficSnapshotBaselinePolicySelfTestResult(

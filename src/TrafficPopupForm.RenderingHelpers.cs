@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 
 namespace TrafficView
 {
@@ -155,11 +156,26 @@ namespace TrafficView
 
         private static RectangleF InflateRectangle(RectangleF bounds, float amount)
         {
-            return new RectangleF(
-                bounds.Left - amount,
-                bounds.Top - amount,
-                Math.Max(1F, bounds.Width + (amount * 2F)),
-                Math.Max(1F, bounds.Height + (amount * 2F)));
+            float width = bounds.Width + (amount * 2F);
+            float height = bounds.Height + (amount * 2F);
+            float left = bounds.Left - amount;
+            float top = bounds.Top - amount;
+
+            // Wird die Groesse geklemmt, muss der Ursprung mitwandern, sonst ist das
+            // Rechteck nicht mehr um den Ausgangspunkt zentriert.
+            if (width < 1F)
+            {
+                left += (width - 1F) / 2F;
+                width = 1F;
+            }
+
+            if (height < 1F)
+            {
+                top += (height - 1F) / 2F;
+                height = 1F;
+            }
+
+            return new RectangleF(left, top, width, height);
         }
 
         private static ImageAttributes CreateAlphaImageAttributes(byte alpha)
@@ -191,39 +207,77 @@ namespace TrafficView
 
             double baseAlphaRatio = baseAlpha / 255D;
 
-            for (int y = 0; y < sourceBitmap.Height; y++)
+            BitmapData sourceData = sourceBitmap.LockBits(
+                new Rectangle(0, 0, sourceBitmap.Width, sourceBitmap.Height),
+                ImageLockMode.ReadOnly,
+                PixelFormat.Format32bppArgb);
+            try
             {
-                for (int x = 0; x < sourceBitmap.Width; x++)
+                BitmapData targetData = adjustedBitmap.LockBits(
+                    new Rectangle(0, 0, adjustedBitmap.Width, adjustedBitmap.Height),
+                    ImageLockMode.WriteOnly,
+                    PixelFormat.Format32bppArgb);
+                try
                 {
-                    Color pixel = sourceBitmap.GetPixel(x, y);
-                    if (pixel.A <= 0)
+                    int sourceStride = Math.Abs(sourceData.Stride);
+                    int targetStride = Math.Abs(targetData.Stride);
+                    byte[] sourcePixels = new byte[sourceStride * sourceBitmap.Height];
+                    byte[] targetPixels = new byte[targetStride * adjustedBitmap.Height];
+                    Marshal.Copy(sourceData.Scan0, sourcePixels, 0, sourcePixels.Length);
+
+                    for (int y = 0; y < sourceBitmap.Height; y++)
                     {
-                        adjustedBitmap.SetPixel(x, y, Color.Transparent);
-                        continue;
+                        int sourceRow = sourceData.Stride >= 0 ? y : (sourceBitmap.Height - 1 - y);
+                        int targetRow = targetData.Stride >= 0 ? y : (adjustedBitmap.Height - 1 - y);
+                        for (int x = 0; x < sourceBitmap.Width; x++)
+                        {
+                            int sourceOffset = (sourceRow * sourceStride) + (x * 4);
+                            int targetOffset = (targetRow * targetStride) + (x * 4);
+
+                            byte blue = sourcePixels[sourceOffset];
+                            byte green = sourcePixels[sourceOffset + 1];
+                            byte red = sourcePixels[sourceOffset + 2];
+                            byte alpha = sourcePixels[sourceOffset + 3];
+
+                            if (alpha <= 0)
+                            {
+                                targetPixels[targetOffset] = 0;
+                                targetPixels[targetOffset + 1] = 0;
+                                targetPixels[targetOffset + 2] = 0;
+                                targetPixels[targetOffset + 3] = 0;
+                                continue;
+                            }
+
+                            double luminance = ((red * 0.2126D) + (green * 0.7152D) + (blue * 0.0722D)) / 255D;
+                            int maxChannel = Math.Max(red, Math.Max(green, blue));
+                            int minChannel = Math.Min(red, Math.Min(green, blue));
+                            double saturation = maxChannel <= 0
+                                ? 0D
+                                : (maxChannel - minChannel) / (double)maxChannel;
+
+                            double highlightWeight = Clamp01((luminance - 0.22D) / 0.78D);
+                            double accentWeight = Clamp01((saturation - 0.45D) / 0.55D) * 0.45D;
+                            double preserveWeight = Clamp01(Math.Max(highlightWeight, accentWeight));
+                            double effectiveAlphaRatio = baseAlphaRatio + ((1D - baseAlphaRatio) * preserveWeight);
+                            int effectiveAlpha = (int)Math.Round(alpha * effectiveAlphaRatio);
+
+                            targetPixels[targetOffset] = blue;
+                            targetPixels[targetOffset + 1] = green;
+                            targetPixels[targetOffset + 2] = red;
+                            targetPixels[targetOffset + 3] = (byte)Math.Max(0, Math.Min(255, effectiveAlpha));
+                        }
                     }
 
-                    double luminance = ((pixel.R * 0.2126D) + (pixel.G * 0.7152D) + (pixel.B * 0.0722D)) / 255D;
-                    int maxChannel = Math.Max(pixel.R, Math.Max(pixel.G, pixel.B));
-                    int minChannel = Math.Min(pixel.R, Math.Min(pixel.G, pixel.B));
-                    double saturation = maxChannel <= 0
-                        ? 0D
-                        : (maxChannel - minChannel) / (double)maxChannel;
-
-                    double highlightWeight = Clamp01((luminance - 0.22D) / 0.78D);
-                    double accentWeight = Clamp01((saturation - 0.45D) / 0.55D) * 0.45D;
-                    double preserveWeight = Clamp01(Math.Max(highlightWeight, accentWeight));
-                    double effectiveAlphaRatio = baseAlphaRatio + ((1D - baseAlphaRatio) * preserveWeight);
-                    int effectiveAlpha = (int)Math.Round(pixel.A * effectiveAlphaRatio);
-
-                    adjustedBitmap.SetPixel(
-                        x,
-                        y,
-                        Color.FromArgb(
-                            Math.Max(0, Math.Min(255, effectiveAlpha)),
-                            pixel.R,
-                            pixel.G,
-                            pixel.B));
+                    Marshal.Copy(targetPixels, 0, targetData.Scan0, targetPixels.Length);
                 }
+                finally
+                {
+                    adjustedBitmap.UnlockBits(targetData);
+                }
+            }
+            finally
+            {
+                sourceBitmap.UnlockBits(sourceData);
             }
 
             return adjustedBitmap;

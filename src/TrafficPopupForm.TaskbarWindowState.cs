@@ -127,11 +127,22 @@ namespace TrafficView
             this.taskbarNoSpaceMessageVisible = true;
             try
             {
-                MessageBox.Show(
-                    "Kein Platz auf der Taskleiste",
-                    "TrafficView",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
+                if (requestedByUser)
+                {
+                    MessageBox.Show(
+                        UiLanguage.Get("Taskbar.NoSpace", "Kein Platz auf der Taskleiste"),
+                        "TrafficView",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                else
+                {
+                    // Automatischer Timer-Pfad: niemals modal blockieren. Der Kontext
+                    // zeigt einen Balloon und deaktiviert die Integration.
+                    AppLog.WarnOnce(
+                        "taskbar-no-space-automatic",
+                        "Kein Platz auf der Taskleiste; die Taskleisten-Integration wird deaktiviert.");
+                }
 
                 EventHandler handler = this.TaskbarIntegrationNoSpaceAcknowledged;
                 if (handler != null)

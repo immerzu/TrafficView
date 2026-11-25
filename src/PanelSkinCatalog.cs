@@ -118,10 +118,20 @@ namespace TrafficView
 
         public static bool IsProtectedSkinId(string panelSkinId)
         {
-            return string.Equals(
-                NormalizeSkinId(panelSkinId),
-                GetDefaultOrFirstSkinId(),
-                StringComparison.OrdinalIgnoreCase);
+            // Nur der echte Standardskin ist geschuetzt. Existiert er nicht, ist der
+            // erste Skin der Anzeige-Fallback, aber nicht automatisch unloeschbar;
+            // "mindestens einer bleibt" deckt TryDeleteSkin bereits ab.
+            string normalizedId = NormalizeSkinId(panelSkinId);
+            PanelSkinDefinition[] definitions = GetAvailableSkins();
+            for (int i = 0; i < definitions.Length; i++)
+            {
+                if (string.Equals(definitions[i].Id, normalizedId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return string.Equals(definitions[i].Id, DefaultSkinId, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+
+            return false;
         }
 
         public static bool TryDeleteSkin(string panelSkinId, out string errorMessage)
@@ -132,20 +142,20 @@ namespace TrafficView
 
             if (definition == null || string.IsNullOrWhiteSpace(definition.DirectoryPath))
             {
-                errorMessage = "Der ausgewaehlte Skin konnte nicht gefunden werden.";
+                errorMessage = UiLanguage.Get("Skin.Error.NotFound", "Der ausgewaehlte Skin konnte nicht gefunden werden.");
                 return false;
             }
 
             PanelSkinDefinition[] definitions = GetAvailableSkins();
             if (definitions.Length <= 1)
             {
-                errorMessage = "Mindestens ein Skin muss erhalten bleiben.";
+                errorMessage = UiLanguage.Get("Skin.Error.LastSkin", "Mindestens ein Skin muss erhalten bleiben.");
                 return false;
             }
 
             if (IsProtectedSkinId(normalizedId))
             {
-                errorMessage = "Der Standardskin kann nicht geloescht werden.";
+                errorMessage = UiLanguage.Get("Skin.Error.DefaultProtected", "Der Standardskin kann nicht geloescht werden.");
                 return false;
             }
 
@@ -154,13 +164,13 @@ namespace TrafficView
                 List<SkinDeleteTarget> deleteTargets = GetDeleteTargets(normalizedId, definition);
                 if (deleteTargets == null)
                 {
-                    errorMessage = "Der Skin-Pfad konnte nicht aufgeloest werden.";
+                    errorMessage = UiLanguage.Get("Skin.Error.PathUnresolved", "Der Skin-Pfad konnte nicht aufgeloest werden.");
                     return false;
                 }
 
                 if (deleteTargets.Count == 0)
                 {
-                    errorMessage = "Der Skin-Ordner ist nicht mehr vorhanden.";
+                    errorMessage = UiLanguage.Get("Skin.Error.FolderMissing", "Der Skin-Ordner ist nicht mehr vorhanden.");
                     return false;
                 }
 
@@ -228,7 +238,7 @@ namespace TrafficView
                     "skin-delete-failed-" + normalizedId,
                     string.Format("Skin '{0}' konnte nicht geloescht werden.", normalizedId),
                     ex);
-                errorMessage = "Der Skin konnte nicht vollstaendig geloescht werden.";
+                errorMessage = UiLanguage.Get("Skin.Error.DeleteIncomplete", "Der Skin konnte nicht vollstaendig geloescht werden.");
                 return false;
             }
         }
@@ -239,7 +249,7 @@ namespace TrafficView
             errorMessage = string.Empty;
             if (string.IsNullOrWhiteSpace(skinDirectoryPath))
             {
-                errorMessage = "Der Skin-Ordner ist leer oder ungueltig.";
+                errorMessage = UiLanguage.Get("Skin.Error.FolderEmpty", "Der Skin-Ordner ist leer oder ungueltig.");
                 return false;
             }
 
@@ -255,14 +265,14 @@ namespace TrafficView
 
             if (!Directory.Exists(skinDirectoryPath))
             {
-                errorMessage = "Der Skin-Ordner wurde nicht gefunden.";
+                errorMessage = UiLanguage.Get("Skin.Error.FolderNotFound", "Der Skin-Ordner wurde nicht gefunden.");
                 return false;
             }
 
             string settingsPath = Path.Combine(skinDirectoryPath, SkinSettingsFileName);
             if (!File.Exists(settingsPath))
             {
-                errorMessage = "Die skin.ini fehlt.";
+                errorMessage = UiLanguage.Get("Skin.Error.IniMissing", "Die skin.ini fehlt.");
                 return false;
             }
 
@@ -310,30 +320,50 @@ namespace TrafficView
                     return false;
                 }
 
+                // Abmessungen aus dem IHDR-Header lesen, bevor dekodiert wird: ein
+                // praepariertes PNG mit extremen Massen wuerde sonst den Speicher fuellen.
+                int headerWidth;
+                int headerHeight;
+                if (!TryReadPngDimensions(assetPath, out headerWidth, out headerHeight))
+                {
+                    errorMessage = string.Format(
+                        "Die Skin-Datei '{0}' hat keinen lesbaren PNG-Header.",
+                        fileName);
+                    return false;
+                }
+
+                if (headerWidth > MaxBitmapDimension || headerHeight > MaxBitmapDimension)
+                {
+                    errorMessage = string.Format(
+                        "Die Skin-Datei '{0}' hat zu grosse Abmessungen ({1}x{2}, Maximum {3}x{3}).",
+                        fileName,
+                        headerWidth,
+                        headerHeight,
+                        MaxBitmapDimension);
+                    return false;
+                }
+
+                if (headerWidth != expectedSize.Width || headerHeight != expectedSize.Height)
+                {
+                    errorMessage = string.Format(
+                        "Die Skin-Datei '{0}' hat die falsche Groesse ({1}x{2} statt {3}x{4}).",
+                        fileName,
+                        headerWidth,
+                        headerHeight,
+                        expectedSize.Width,
+                        expectedSize.Height);
+                    return false;
+                }
+
                 try
                 {
                     using (Bitmap bitmap = new Bitmap(assetPath))
                     {
-                        if (bitmap.Width > MaxBitmapDimension || bitmap.Height > MaxBitmapDimension)
+                        if (bitmap.Width != headerWidth || bitmap.Height != headerHeight)
                         {
                             errorMessage = string.Format(
-                                "Die Skin-Datei '{0}' hat zu grosse Abmessungen ({1}x{2}, Maximum {3}x{3}).",
-                                fileName,
-                                bitmap.Width,
-                                bitmap.Height,
-                                MaxBitmapDimension);
-                            return false;
-                        }
-
-                        if (bitmap.Width != expectedSize.Width || bitmap.Height != expectedSize.Height)
-                        {
-                            errorMessage = string.Format(
-                                "Die Skin-Datei '{0}' hat die falsche Groesse ({1}x{2} statt {3}x{4}).",
-                                fileName,
-                                bitmap.Width,
-                                bitmap.Height,
-                                expectedSize.Width,
-                                expectedSize.Height);
+                                "Die Skin-Datei '{0}' hat widerspruechliche Abmessungen.",
+                                fileName);
                             return false;
                         }
                     }
@@ -356,6 +386,84 @@ namespace TrafficView
         {
             0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
         };
+
+        internal static bool TryReadPngDimensions(string filePath, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+
+            try
+            {
+                using (System.IO.FileStream stream = new System.IO.FileStream(
+                    filePath, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read))
+                using (System.IO.BinaryReader reader = new System.IO.BinaryReader(stream))
+                {
+                    byte[] signature = reader.ReadBytes(PngSignature.Length);
+                    if (signature.Length < PngSignature.Length)
+                    {
+                        return false;
+                    }
+
+                    for (int i = 0; i < PngSignature.Length; i++)
+                    {
+                        if (signature[i] != PngSignature[i])
+                        {
+                            return false;
+                        }
+                    }
+
+                    uint chunkLength = ReadBigEndianUInt32(reader);
+                    if (chunkLength < 13U)
+                    {
+                        return false;
+                    }
+
+                    byte[] chunkType = reader.ReadBytes(4);
+                    if (chunkType.Length != 4 ||
+                        chunkType[0] != (byte)'I' ||
+                        chunkType[1] != (byte)'H' ||
+                        chunkType[2] != (byte)'D' ||
+                        chunkType[3] != (byte)'R')
+                    {
+                        return false;
+                    }
+
+                    uint parsedWidth = ReadBigEndianUInt32(reader);
+                    uint parsedHeight = ReadBigEndianUInt32(reader);
+                    if (parsedWidth == 0U || parsedHeight == 0U ||
+                        parsedWidth > int.MaxValue || parsedHeight > int.MaxValue)
+                    {
+                        return false;
+                    }
+
+                    width = (int)parsedWidth;
+                    height = (int)parsedHeight;
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "skin-png-header-read-failed-" + filePath,
+                    string.Format("PNG-Header konnte nicht gelesen werden: '{0}'.", filePath),
+                    ex);
+                return false;
+            }
+        }
+
+        private static uint ReadBigEndianUInt32(System.IO.BinaryReader reader)
+        {
+            byte[] bytes = reader.ReadBytes(4);
+            if (bytes.Length < 4)
+            {
+                return 0U;
+            }
+
+            return ((uint)bytes[0] << 24) |
+                ((uint)bytes[1] << 16) |
+                ((uint)bytes[2] << 8) |
+                bytes[3];
+        }
 
         private static bool HasPngSignature(string filePath)
         {
@@ -415,6 +523,31 @@ namespace TrafficView
             return (int)Math.Floor(((value * percentage) / 100.0) + 0.5);
         }
 
+        private static bool IsValidSkinId(string skinId)
+        {
+            if (string.IsNullOrWhiteSpace(skinId) || skinId.Length > 64)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < skinId.Length; i++)
+            {
+                char character = skinId[i];
+                bool isSafe =
+                    (character >= 'a' && character <= 'z') ||
+                    (character >= 'A' && character <= 'Z') ||
+                    (character >= '0' && character <= '9') ||
+                    character == '_' ||
+                    character == '-';
+                if (!isSafe)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         private static bool TryReadClientSizeOverride(string settingsPath, out Size? clientSize, out string errorMessage)
         {
             clientSize = null;
@@ -465,11 +598,13 @@ namespace TrafficView
 
                     if (!TryParseSize(value, out clientSize))
                     {
-                        errorMessage = "ClientSize ist ungueltig.";
+                        errorMessage = UiLanguage.Format("Skin.Error.InvalidValue", "Der Wert fuer {0} ist ungueltig.", "ClientSize");
                         return false;
                     }
 
-                    return true;
+                    // Weiterlesen statt return: Bei doppeltem Schluessel gilt wie im
+                    // Definitionsparser der letzte Wert.
+                    continue;
                 }
 
                 return true;
@@ -480,7 +615,7 @@ namespace TrafficView
                     "skin-clientsize-read-failed-" + settingsPath,
                     string.Format("ClientSize konnte nicht aus '{0}' gelesen werden.", settingsPath),
                     ex);
-                errorMessage = "skin.ini konnte nicht gelesen werden.";
+                errorMessage = UiLanguage.Get("Skin.Error.IniUnreadable", "skin.ini konnte nicht gelesen werden.");
                 return false;
             }
         }
@@ -828,7 +963,9 @@ namespace TrafficView
 
                     if (string.Equals(key, "Id", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (!string.IsNullOrWhiteSpace(value))
+                        // Die Id wird fuer Datei-/Ordnernamen verwendet. Nur harmlose
+                        // Zeichen zulassen, sonst bleibt der Ordnername maßgeblich.
+                        if (IsValidSkinId(value))
                         {
                             id = value.Trim();
                         }
@@ -858,7 +995,7 @@ namespace TrafficView
                     {
                         if (!TryParseSize(value, out clientSize))
                         {
-                            errorMessage = "ClientSize ist ungueltig.";
+                            errorMessage = UiLanguage.Format("Skin.Error.InvalidValue", "Der Wert fuer {0} ist ungueltig.", "ClientSize");
                             return false;
                         }
 
@@ -869,7 +1006,7 @@ namespace TrafficView
                     {
                         if (!TryParseRectangle(value, out downloadCaptionBounds))
                         {
-                            errorMessage = "DownloadCaptionBounds ist ungueltig.";
+                            errorMessage = UiLanguage.Format("Skin.Error.InvalidValue", "Der Wert fuer {0} ist ungueltig.", "DownloadCaptionBounds");
                             return false;
                         }
 
@@ -880,7 +1017,7 @@ namespace TrafficView
                     {
                         if (!TryParseRectangle(value, out downloadValueBounds))
                         {
-                            errorMessage = "DownloadValueBounds ist ungueltig.";
+                            errorMessage = UiLanguage.Format("Skin.Error.InvalidValue", "Der Wert fuer {0} ist ungueltig.", "DownloadValueBounds");
                             return false;
                         }
 
@@ -891,7 +1028,7 @@ namespace TrafficView
                     {
                         if (!TryParseRectangle(value, out uploadCaptionBounds))
                         {
-                            errorMessage = "UploadCaptionBounds ist ungueltig.";
+                            errorMessage = UiLanguage.Format("Skin.Error.InvalidValue", "Der Wert fuer {0} ist ungueltig.", "UploadCaptionBounds");
                             return false;
                         }
 
@@ -902,7 +1039,7 @@ namespace TrafficView
                     {
                         if (!TryParseRectangle(value, out uploadValueBounds))
                         {
-                            errorMessage = "UploadValueBounds ist ungueltig.";
+                            errorMessage = UiLanguage.Format("Skin.Error.InvalidValue", "Der Wert fuer {0} ist ungueltig.", "UploadValueBounds");
                             return false;
                         }
 
@@ -913,7 +1050,7 @@ namespace TrafficView
                     {
                         if (!TryParseRectangle(value, out meterBounds))
                         {
-                            errorMessage = "MeterBounds ist ungueltig.";
+                            errorMessage = UiLanguage.Format("Skin.Error.InvalidValue", "Der Wert fuer {0} ist ungueltig.", "MeterBounds");
                             return false;
                         }
 
@@ -924,7 +1061,7 @@ namespace TrafficView
                     {
                         if (!TryParseRectangle(value, out sparklineBounds))
                         {
-                            errorMessage = "SparklineBounds ist ungueltig.";
+                            errorMessage = UiLanguage.Format("Skin.Error.InvalidValue", "Der Wert fuer {0} ist ungueltig.", "SparklineBounds");
                             return false;
                         }
 
@@ -935,7 +1072,7 @@ namespace TrafficView
                     {
                         if (!TryParseBoolean(value, out drawDynamicRing))
                         {
-                            errorMessage = "DrawDynamicRing ist ungueltig.";
+                            errorMessage = UiLanguage.Format("Skin.Error.InvalidValue", "Der Wert fuer {0} ist ungueltig.", "DrawDynamicRing");
                             return false;
                         }
 
@@ -946,7 +1083,7 @@ namespace TrafficView
                     {
                         if (!TryParseBoolean(value, out drawCenterArrows))
                         {
-                            errorMessage = "DrawCenterArrows ist ungueltig.";
+                            errorMessage = UiLanguage.Format("Skin.Error.InvalidValue", "Der Wert fuer {0} ist ungueltig.", "DrawCenterArrows");
                             return false;
                         }
 
@@ -957,7 +1094,7 @@ namespace TrafficView
                     {
                         if (!TryParseBoolean(value, out drawSparkline))
                         {
-                            errorMessage = "DrawSparkline ist ungueltig.";
+                            errorMessage = UiLanguage.Format("Skin.Error.InvalidValue", "Der Wert fuer {0} ist ungueltig.", "DrawSparkline");
                             return false;
                         }
 
@@ -968,7 +1105,7 @@ namespace TrafficView
                     {
                         if (!TryParseBoolean(value, out drawMeterValueSupport))
                         {
-                            errorMessage = "DrawMeterValueSupport ist ungueltig.";
+                            errorMessage = UiLanguage.Format("Skin.Error.InvalidValue", "Der Wert fuer {0} ist ungueltig.", "DrawMeterValueSupport");
                             return false;
                         }
 
@@ -982,13 +1119,13 @@ namespace TrafficView
                     "skin-definition-read-failed-" + skinDirectoryPath,
                     string.Format("Skin-Definition konnte nicht aus '{0}' gelesen werden.", settingsPath),
                     ex);
-                errorMessage = "skin.ini konnte nicht gelesen werden.";
+                errorMessage = UiLanguage.Get("Skin.Error.IniUnreadable", "skin.ini konnte nicht gelesen werden.");
                 return false;
             }
 
             if (string.IsNullOrWhiteSpace(id))
             {
-                errorMessage = "Die Skin-ID in der skin.ini ist leer.";
+                errorMessage = UiLanguage.Get("Skin.Error.IdEmpty", "Die Skin-ID in der skin.ini ist leer.");
                 return false;
             }
 
@@ -1182,6 +1319,16 @@ namespace TrafficView
 
             SkinPathPolicy.EnsurePortableSkinPathAllowed(deleteStagingDirectoryPath, "Skin-Staging-Verzeichnis");
             SkinPathPolicy.EnsurePortableSkinPathAllowed(stagedSkinDirectoryPath, "temporäres Skin-Staging-Verzeichnis");
+
+            if (!Path.GetFullPath(deleteStagingDirectoryPath)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .StartsWith(comparisonPrefix, StringComparison.OrdinalIgnoreCase) ||
+                !Path.GetFullPath(stagedSkinDirectoryPath)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .StartsWith(comparisonPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Der Staging-Pfad des Skins liegt ausserhalb des Skin-Ordners.");
+            }
 
             return new SkinDeleteTarget(
                 fullSkinsDirectoryPath,

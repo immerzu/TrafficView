@@ -68,6 +68,9 @@ namespace TrafficView
                 TestDiagnosticsExportProtectsInternalFiles();
                 TestStoragePathContainment();
                 TestDialogsAreNotTopMostAndAccessible();
+                TestTrafficBaselinePolicyHandlesSourceAndAdapterChanges();
+                TestTrafficBaselinePolicyKeepsSameDisplayNameButDifferentId();
+                TestSkinPngHeaderValidation();
                 TestOverlayMouseUpPolicy();
                 TestTrafficUsageShutdownUsesNewGenerationWhenRescueFileIsLocked();
                 TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded();
@@ -2163,6 +2166,129 @@ namespace TrafficView
             {
                 AssertTrue(!calibrationForm.TopMost, "The calibration dialog must not be top most.");
                 AssertEqual(System.Windows.Forms.AccessibleRole.Dialog, calibrationForm.AccessibleRole, "The calibration dialog must expose the dialog role.");
+            }
+        }
+
+        private static void TestTrafficBaselinePolicyHandlesSourceAndAdapterChanges()
+        {
+            string reason;
+
+            AssertTrue(
+                TrafficSnapshotBaselinePolicy.ShouldResetBaseline(
+                    1000L,
+                    1000L,
+                    2000L,
+                    "adapter-id",
+                    1100L,
+                    1100L,
+                    2200L,
+                    "adapter-id",
+                    NetworkSnapshot.CounterSourceInterfaceOctets,
+                    NetworkSnapshot.CounterSourceIpv4Fallback,
+                    out reason),
+                "A counter source change must reset the baseline.");
+            AssertEqual("counter-source-change", reason, "The reset reason must name the counter source change.");
+
+            AssertTrue(
+                TrafficSnapshotBaselinePolicy.ShouldResetBaseline(
+                    1000L,
+                    1000L,
+                    2000L,
+                    "adapter-id",
+                    1100L,
+                    1100L,
+                    2200L,
+                    "other-adapter-id",
+                    NetworkSnapshot.CounterSourceInterfaceOctets,
+                    NetworkSnapshot.CounterSourceInterfaceOctets,
+                    out reason),
+                "A stable adapter key change must reset the baseline.");
+            AssertEqual("adapter-change", reason, "The reset reason must name the adapter change.");
+
+            AssertTrue(
+                !TrafficSnapshotBaselinePolicy.ShouldResetBaseline(
+                    1000L,
+                    1000L,
+                    2000L,
+                    "adapter-id",
+                    1100L,
+                    1100L,
+                    2200L,
+                    "adapter-id",
+                    NetworkSnapshot.CounterSourceInterfaceOctets,
+                    NetworkSnapshot.CounterSourceInterfaceOctets,
+                    out reason),
+                "An unchanged source and adapter must not reset the baseline.");
+
+            AssertTrue(
+                TrafficSnapshotBaselinePolicy.ShouldResetBaseline(
+                    1000L,
+                    1000L,
+                    2000L,
+                    "adapter-id",
+                    900L,
+                    1000L,
+                    1900L,
+                    "adapter-id",
+                    NetworkSnapshot.CounterSourceNone,
+                    NetworkSnapshot.CounterSourceNone,
+                    out reason),
+                "A counter reset must still reset the baseline.");
+            AssertEqual("counter-reset", reason, "The reset reason must name the counter reset.");
+        }
+
+        private static void TestTrafficBaselinePolicyKeepsSameDisplayNameButDifferentId()
+        {
+            // Gleicher Anzeigename, andere stabile Kennung: muss als Adapterwechsel gelten.
+            string reason;
+            AssertTrue(
+                TrafficSnapshotBaselinePolicy.ShouldResetBaseline(
+                    1000L,
+                    1000L,
+                    2000L,
+                    "id-old",
+                    1000L,
+                    1000L,
+                    3000L,
+                    "id-new",
+                    NetworkSnapshot.CounterSourceInterfaceOctets,
+                    NetworkSnapshot.CounterSourceInterfaceOctets,
+                    out reason),
+                "Reused display names must not hide an adapter change.");
+            AssertEqual("adapter-change", reason, "The stable identifier decides the adapter change.");
+        }
+
+        private static void TestSkinPngHeaderValidation()
+        {
+            string pngPath = Path.Combine(BaseDirectory, "skin-header-test.png");
+            string invalidPath = Path.Combine(BaseDirectory, "skin-header-test.bin");
+            CleanupFile(pngPath);
+            CleanupFile(invalidPath);
+
+            try
+            {
+                using (Bitmap bitmap = new Bitmap(120, 40, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                {
+                    bitmap.Save(pngPath, System.Drawing.Imaging.ImageFormat.Png);
+                }
+
+                int width;
+                int height;
+                AssertTrue(
+                    PanelSkinCatalog.TryReadPngDimensions(pngPath, out width, out height),
+                    "A valid PNG header must be readable.");
+                AssertEqual(120, width, "The PNG header width must match the bitmap.");
+                AssertEqual(40, height, "The PNG header height must match the bitmap.");
+
+                File.WriteAllBytes(invalidPath, new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 });
+                AssertTrue(
+                    !PanelSkinCatalog.TryReadPngDimensions(invalidPath, out width, out height),
+                    "A file without a PNG signature must be rejected before decoding.");
+            }
+            finally
+            {
+                CleanupFile(pngPath);
+                CleanupFile(invalidPath);
             }
         }
 

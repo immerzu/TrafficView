@@ -9,12 +9,26 @@ namespace TrafficView
     {
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == WmNcHitTest && this.ShouldPassMouseToUnderlyingDesktop())
+            try
             {
-                m.Result = new IntPtr(HtTransparent);
-                return;
+                this.WndProcCore(ref m);
             }
+            catch (Exception ex)
+            {
+                // Eine Ausnahme in der Nachrichtenverarbeitung darf die Fensterprozedur
+                // nicht verlassen; sie wird protokolliert und die Nachricht bleibt
+                // unbeantwortet (wie bisher, aber ohne Abbruch).
+                AppLog.WarnOnce(
+                    "popup-wndproc-failed-" + m.Msg,
+                    string.Format(
+                        "Fenster-Nachricht 0x{0:X4} konnte nicht verarbeitet werden.",
+                        m.Msg),
+                    ex);
+            }
+        }
 
+        private void WndProcCore(ref Message m)
+        {
             if (m.Msg == WmContextMenu)
             {
                 m.Result = IntPtr.Zero;

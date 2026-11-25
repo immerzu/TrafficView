@@ -15,7 +15,7 @@ namespace TrafficView
             double visualDownloadFillRatio,
             double visualUploadFillRatio)
         {
-            double animationSeconds = DateTime.UtcNow.TimeOfDay.TotalSeconds;
+            double animationSeconds = this.animationElapsedSeconds;
             float arrowWidth = Math.Max(2.2F, (iconBounds.Width * 0.24F) - this.ScaleFloat(1.2F));
             float arrowHeight = Math.Max(5.8F, (iconBounds.Height * 0.58F) - this.ScaleFloat(1F));
             float shaftWidth = Math.Max(1.2F, arrowWidth * 0.34F);

@@ -20,13 +20,13 @@ namespace TrafficView
                 return false;
             }
 
-            NativeRect foregroundRect;
-            if (!GetWindowRect(foregroundWindow, out foregroundRect))
+            Rectangle foregroundBounds;
+            if (!TryGetVisibleWindowBounds(foregroundWindow, out foregroundBounds))
             {
                 return false;
             }
 
-            Rectangle visibleForeground = Rectangle.Intersect(foregroundRect.ToRectangle(), screenBounds);
+            Rectangle visibleForeground = Rectangle.Intersect(foregroundBounds, screenBounds);
             if (visibleForeground.Width <= 0 || visibleForeground.Height <= 0)
             {
                 return false;

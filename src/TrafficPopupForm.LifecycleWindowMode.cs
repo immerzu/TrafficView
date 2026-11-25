@@ -16,18 +16,7 @@ namespace TrafficView
 
         protected override bool ShowWithoutActivation
         {
-            get { return this.ShouldUsePassiveDesktopOverlayBehavior() || this.IsTaskbarIntegratedMode(); }
-        }
-
-        private bool ShouldUsePassiveDesktopOverlayBehavior()
-        {
-            return false;
-        }
-
-        private bool ShouldPassMouseToUnderlyingDesktop()
-        {
-            return this.ShouldUsePassiveDesktopOverlayBehavior() &&
-                (Control.ModifierKeys & Keys.Shift) != Keys.Shift;
+            get { return this.IsTaskbarIntegratedMode(); }
         }
 
         private bool IsTaskbarIntegratedMode()

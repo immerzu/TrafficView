@@ -203,15 +203,20 @@ namespace TrafficView
                     continue;
                 }
 
-                if (line.StartsWith("[", StringComparison.Ordinal) && line.EndsWith("]", StringComparison.Ordinal))
+                if (line.StartsWith("[", StringComparison.Ordinal))
                 {
-                    currentSection = NormalizeLanguageCode(line.Substring(1, line.Length - 2));
-                    if (!parsedTranslations.ContainsKey(currentSection))
+                    // Abschnittszeile mit optionalem Kommentar dahinter: [en] ; Hinweis
+                    int sectionEnd = line.IndexOf(']');
+                    if (sectionEnd > 1)
                     {
-                        parsedTranslations[currentSection] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    }
+                        currentSection = NormalizeLanguageCode(line.Substring(1, sectionEnd - 1));
+                        if (!parsedTranslations.ContainsKey(currentSection))
+                        {
+                            parsedTranslations[currentSection] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        }
 
-                    continue;
+                        continue;
+                    }
                 }
 
                 int splitIndex = line.IndexOf('=');
@@ -221,11 +226,22 @@ namespace TrafficView
                 }
 
                 string key = line.Substring(0, splitIndex).Trim();
-                string value = line.Substring(splitIndex + 1);
+                string value = line.Substring(splitIndex + 1).Trim();
 
                 if (!parsedTranslations.ContainsKey(currentSection))
                 {
                     parsedTranslations[currentSection] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                }
+
+                if (parsedTranslations[currentSection].ContainsKey(key))
+                {
+                    // Letzter Wert gewinnt (wie bisher), aber nicht mehr still.
+                    AppLog.WarnOnce(
+                        "translations-duplicate-key-" + currentSection + "-" + key,
+                        string.Format(
+                            "Doppelter Sprachschluessel '{0}' im Abschnitt [{1}]; der letzte Wert wird verwendet.",
+                            key,
+                            currentSection));
                 }
 
                 parsedTranslations[currentSection][key] = value;

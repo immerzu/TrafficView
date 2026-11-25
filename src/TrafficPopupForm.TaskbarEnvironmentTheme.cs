@@ -26,7 +26,8 @@ namespace TrafficView
         {
             sampledTaskbarColor = Color.Empty;
 
-            Rectangle sampleBounds = Rectangle.Intersect(taskbarBounds, Screen.PrimaryScreen.Bounds);
+            Screen taskbarScreen = Screen.FromRectangle(taskbarBounds);
+            Rectangle sampleBounds = Rectangle.Intersect(taskbarBounds, taskbarScreen.Bounds);
             if (sampleBounds.Width <= 0 || sampleBounds.Height <= 0)
             {
                 return false;

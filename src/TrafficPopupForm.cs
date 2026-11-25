@@ -89,11 +89,6 @@ namespace TrafficView
             this.taskbarRefreshDebounceTimer.Tick += this.TaskbarRefreshDebounceTimer_Tick;
             this.taskbarRefreshDebounceTimer.Enabled = false;
 
-            this.manualDragMoveTimer = new Timer();
-            this.manualDragMoveTimer.Interval = ManualDragMoveIntervalMs;
-            this.manualDragMoveTimer.Tick += this.ManualDragMoveTimer_Tick;
-            this.manualDragMoveTimer.Enabled = false;
-
             this.ApplyDpiLayout(this.currentDpi);
             this.ApplySettings(this.settings);
         }

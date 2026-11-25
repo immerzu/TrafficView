@@ -748,6 +748,155 @@ function Test-ImportSkinRejectsOversizedBitmapDimensions {
     }
 }
 
+function Test-CodeRepositoryBackupSandbox {
+    $tempRoot = Join-Path $env:TEMP ("TrafficViewCodeBackup_" + [Guid]::NewGuid().ToString("N"))
+    $repoDir = Join-Path $tempRoot "repo"
+    $backupRoot = Join-Path $tempRoot "backups"
+
+    try {
+        New-Item -ItemType Directory -Force -Path $repoDir | Out-Null
+        New-Item -ItemType Directory -Force -Path (Join-Path $tempRoot "TrafficView\docs") | Out-Null
+        Copy-Item -LiteralPath (Join-Path $repoRoot "Backup-CodeRepository.ps1") -Destination $repoDir -Force
+
+        Set-Content -LiteralPath (Join-Path $tempRoot "AGENTS.md") -Value "Sandbox" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $tempRoot "TrafficView\README.md") -Value "Sandbox" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $tempRoot "TrafficView\Manual.txt") -Value "Sandbox" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $tempRoot "TrafficView\docs\manual-test-log.md") -Value "Sandbox" -Encoding UTF8
+
+        Push-Location $repoDir
+        $previousErrorActionPreference = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            & git init 2>$null | Out-Null
+            & git config user.email "sandbox@example.invalid" 2>$null
+            & git config user.name "Sandbox" 2>$null
+            Set-Content -LiteralPath (Join-Path $repoDir "datei.txt") -Value "inhalt" -Encoding UTF8
+            & git add . 2>$null | Out-Null
+            & git commit -m "init" 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                throw "Sandbox-Repository konnte nicht initialisiert werden."
+            }
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+            Pop-Location
+        }
+
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoDir "Backup-CodeRepository.ps1") -Mode Backup -BackupRoot $backupRoot 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Backup-CodeRepository.ps1 ist in der Sandbox fehlgeschlagen."
+        }
+
+        $bundle = @(Get-ChildItem -LiteralPath $backupRoot -Recurse -File -Filter "TrafficView.git.bundle" -ErrorAction SilentlyContinue | Select-Object -First 1)
+        if ($bundle.Count -eq 0 -or $bundle[0].Length -le 0) {
+            throw "Backup-CodeRepository.ps1 hat kein Git-Bundle erzeugt."
+        }
+
+        $manifest = @(Get-ChildItem -LiteralPath $backupRoot -Recurse -File -Filter "TrafficView_CodeBackup.manifest.txt" -ErrorAction SilentlyContinue | Select-Object -First 1)
+        if ($manifest.Count -eq 0 -or $manifest[0].Length -le 0) {
+            throw "Backup-CodeRepository.ps1 hat kein Manifest erzeugt."
+        }
+
+        $manifestText = [System.IO.File]::ReadAllText($manifest[0].FullName)
+        if ($manifestText.IndexOf("HeadCommit=", [System.StringComparison]::Ordinal) -lt 0) {
+            throw "Das Backup-Manifest enthaelt keinen HeadCommit."
+        }
+
+        $zip = @(Get-ChildItem -LiteralPath $backupRoot -Filter "*.zip" -ErrorAction SilentlyContinue | Select-Object -First 1)
+        if ($zip.Count -eq 0) {
+            throw "Backup-CodeRepository.ps1 hat kein Backup-ZIP erzeugt."
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempRoot) {
+            Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Test-LanguageFileSyntax {
+    $path = Join-Path $repoRoot "TrafficView.languages.ini"
+    if (-not (Test-Path -LiteralPath $path)) {
+        throw "Sprachdatei fehlt: $path"
+    }
+
+    $bytes = [System.IO.File]::ReadAllBytes($path)
+    if ($bytes.Length -eq 0) {
+        throw "Sprachdatei ist leer."
+    }
+
+    if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+        throw "Sprachdatei beginnt mit einem BOM; erwartet wird UTF-8 ohne BOM."
+    }
+
+    $text = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+    $section = $null
+    $seen = @{}
+    $sections = @{}
+    $lines = $text -split "`n"
+
+    foreach ($rawLine in $lines) {
+        $line = $rawLine.TrimEnd("`r").Trim()
+        if ($line.Length -eq 0 -or $line.StartsWith(";") -or $line.StartsWith("#")) {
+            continue
+        }
+
+        if ($line.StartsWith("[")) {
+            $end = $line.IndexOf("]")
+            if ($end -le 1) {
+                throw "Ungueltige Abschnittszeile: $line"
+            }
+
+            $section = $line.Substring(1, $end - 1).Trim()
+            $sections[$section] = $true
+            continue
+        }
+
+        $equals = $line.IndexOf("=")
+        if ($equals -le 0 -or -not $section) {
+            throw "Ungueltige Zeile ausserhalb eines Abschnitts: $line"
+        }
+
+        $key = $line.Substring(0, $equals).Trim()
+        $uniqueKey = $section + "|" + $key
+        if ($seen.ContainsKey($uniqueKey)) {
+            throw "Doppelter Sprachschluessel: [$section] $key"
+        }
+
+        $seen[$uniqueKey] = $true
+    }
+
+    foreach ($expected in @("de", "en", "ru", "zh-Hans")) {
+        if (-not $sections.ContainsKey($expected)) {
+            throw "Sprachabschnitt fehlt: [$expected]"
+        }
+    }
+
+    $utf8Strict = New-Object System.Text.UTF8Encoding($false, $true)
+    try {
+        $utf8Strict.GetString($bytes) | Out-Null
+    }
+    catch {
+        throw "Sprachdatei ist kein gueltiges UTF-8."
+    }
+}
+
+function Test-ImportSkinRejectsInvalidTargetId {
+    $scriptPath = Join-Path $repoRoot "Import-Skin.ps1"
+    $scriptText = [System.IO.File]::ReadAllText($scriptPath)
+    if ($scriptText.IndexOf('$TargetSkinId', [System.StringComparison]::Ordinal) -lt 0) {
+        throw "Import-Skin.ps1 verwendet -TargetSkinId nicht."
+    }
+
+    if ($scriptText.IndexOf('^[A-Za-z0-9_-]{1,64}$', [System.StringComparison]::Ordinal) -lt 0) {
+        throw "Import-Skin.ps1 validiert die Ziel-ID nicht."
+    }
+
+    if ($scriptText.IndexOf('.backup-', [System.StringComparison]::Ordinal) -lt 0) {
+        throw "Import-Skin.ps1 legt den vorhandenen Skin nicht beiseite."
+    }
+}
+
 function Test-PortableReleaseSha256 {
     $tempRoot = Join-Path $env:TEMP ("TrafficViewSha256_" + [Guid]::NewGuid().ToString("N"))
     $releaseName = "TrafficView_Portable_ShaTest"
@@ -808,6 +957,9 @@ Test-UserDataRestoreInterruptedKeepsPreviousState
 Test-UserDataRestoreRequiresManifest
 Test-UserDataBackupRefusesRunningApp
 Test-CodeRepositoryRestoreSafety
+Test-CodeRepositoryBackupSandbox
+Test-LanguageFileSyntax
+Test-ImportSkinRejectsInvalidTargetId
 Test-PortableReleaseSha256
 Test-ImportSkinRejectsOversizedIni
 Test-ImportSkinRejectsOversizedPng

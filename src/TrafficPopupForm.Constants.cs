@@ -38,7 +38,7 @@ namespace TrafficView
         private const int SimpleSparklineHeight = 5;
         private const int BaseDragThreshold = 4;
         private const int BasePopupVisibleMargin = 8;
-        private const int TaskbarMonitorIntervalMs = 350;
+        private const int TaskbarMonitorIntervalMs = 700;
         private const int TaskbarRefreshDebounceMs = 220;
         private const int TaskbarInsetThickness = 2;
         private const int MinimumVisibleTaskbarThickness = 8;
@@ -51,7 +51,6 @@ namespace TrafficView
         private const int TaskbarDragSnapDistance = 36;
         private const int TaskbarDragBreakThroughDepth = 60;
         private const int TaskbarDragSnapshotRefreshMs = 120;
-        private const int ManualDragMoveIntervalMs = 15;
         private const int NoSpaceMessageCooldownMs = 1800;
         private const int TaskbarTransientFailureGraceMs = 900;
         private const int DesktopToTaskbarBlinkSuppressionMs = 1200;
@@ -71,11 +70,9 @@ namespace TrafficView
         private const int WmNclButtonDown = 0xA1;
         private const int HtCaption = 0x2;
         private const int WmContextMenu = 0x007B;
-        private const int WmNcHitTest = 0x0084;
         private const int WmDpiChanged = 0x02E0;
         private const int WmDisplayChange = 0x007E;
         private const int WmSettingChange = 0x001A;
-        private const int HtTransparent = -1;
         private const int WsExLayered = 0x00080000;
         private const uint AbmGetTaskbarPos = 0x00000005;
         private const uint AbmGetState = 0x00000004;
@@ -123,11 +120,10 @@ namespace TrafficView
         {
             return string.Format(
                 System.Globalization.CultureInfo.InvariantCulture,
-                "Timers: refresh=1000 ms; animation=140 ms; top-most guard={0} ms; taskbar monitor={1} ms; taskbar debounce={2} ms; manual drag={3} ms",
+                "Timers: refresh=1000 ms; animation=140 ms; top-most guard={0} ms; taskbar monitor={1} ms; taskbar debounce={2} ms",
                 KeepTopMostRefreshIntervalMs,
                 TaskbarMonitorIntervalMs,
-                TaskbarRefreshDebounceMs,
-                ManualDragMoveIntervalMs);
+                TaskbarRefreshDebounceMs);
         }
         private static readonly Color MeterCenterColor = Color.FromArgb(11, 24, 60);
         private static readonly Color MeterCenterBorderColor = Color.FromArgb(84, 132, 196);
@@ -227,8 +223,8 @@ namespace TrafficView
         private static readonly int[] PanelBackgroundPreparedScalePercents = new int[] { 90, 100, 110, 125, 150 };
         private static readonly Dictionary<string, Dictionary<string, Bitmap>> CachedPanelBackgroundAssetsByDirectory =
             new Dictionary<string, Dictionary<string, Bitmap>>(StringComparer.OrdinalIgnoreCase);
-        private static readonly Dictionary<string, bool> PanelBackgroundAssetLoadAttemptedByDirectory =
-            new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, DateTime> PanelBackgroundAssetLoadAttemptedByDirectory =
+            new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private static readonly object MeterCenterAssetSync = new object();
         private static string cachedMeterCenterAssetPath = string.Empty;
         private static Bitmap cachedMeterCenterAsset;

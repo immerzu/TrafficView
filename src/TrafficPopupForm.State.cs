@@ -12,7 +12,6 @@ namespace TrafficView
         private readonly Timer topMostGuardTimer;
         private readonly Timer taskbarMonitorTimer;
         private readonly Timer taskbarRefreshDebounceTimer;
-        private readonly Timer manualDragMoveTimer;
         private readonly Label downloadCaptionLabel;
         private readonly Label uploadCaptionLabel;
         private readonly Label downloadValueLabel;
@@ -22,6 +21,8 @@ namespace TrafficView
         private long lastSentBytes;
         private DateTime lastSampleUtc;
         private string lastTrafficSnapshotAdapterKey = string.Empty;
+        private byte lastTrafficCounterSource = NetworkSnapshot.CounterSourceNone;
+        private double animationElapsedSeconds;
         private int currentDpi;
         private Font captionFont;
         private Font valueFont;

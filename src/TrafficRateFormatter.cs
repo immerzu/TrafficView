@@ -7,10 +7,17 @@ namespace TrafficView
         public static string FormatSpeed(double bytesPerSecond)
         {
             string[] units = new string[] { "B/s", "KB/s", "MB/s", "GB/s" };
+            if (double.IsNaN(bytesPerSecond) || double.IsInfinity(bytesPerSecond))
+            {
+                bytesPerSecond = 0D;
+            }
+
             double value = Math.Max(0D, bytesPerSecond);
             int unitIndex = 0;
 
-            while (value >= 1024D && unitIndex < units.Length - 1)
+            // Schwelle knapp unter 1024: sonst rundet die Anzeige 1023.6 als
+            // "1024 B/s" statt als "1.0 KB/s".
+            while (value >= 1023.95D && unitIndex < units.Length - 1)
             {
                 value /= 1024D;
                 unitIndex++;

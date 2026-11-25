@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
@@ -115,6 +116,15 @@ namespace TrafficView
             pictureBox.Padding = Padding.Empty;
             pictureBox.TabStop = false;
             pictureBox.Image = trimmedLogoImage;
+            if (!object.ReferenceEquals(trimmedLogoImage, logoImage))
+            {
+                // Der zugeschnittene Klon gehoert dem PictureBox und wird mit ihm frei.
+                pictureBox.Disposed += delegate
+                {
+                    pictureBox.Image.Dispose();
+                };
+            }
+
             pictureBox.SizeMode = PictureBoxSizeMode.Zoom;
             pictureBox.BackColor = SystemColors.Menu;
             pictureBox.Anchor = AnchorStyles.Left | AnchorStyles.Top;
@@ -304,41 +314,61 @@ namespace TrafficView
             int maxX = -1;
             int maxY = -1;
 
-            for (int y = 0; y < sourceBitmap.Height; y++)
+            BitmapData sourceData = sourceBitmap.LockBits(
+                new Rectangle(0, 0, sourceBitmap.Width, sourceBitmap.Height),
+                ImageLockMode.ReadOnly,
+                PixelFormat.Format32bppArgb);
+            try
             {
-                for (int x = 0; x < sourceBitmap.Width; x++)
+                int stride = Math.Abs(sourceData.Stride);
+                byte[] pixels = new byte[stride * sourceBitmap.Height];
+                System.Runtime.InteropServices.Marshal.Copy(sourceData.Scan0, pixels, 0, pixels.Length);
+
+                for (int y = 0; y < sourceBitmap.Height; y++)
                 {
-                    Color pixel = sourceBitmap.GetPixel(x, y);
-                    if (pixel.A <= 8)
+                    int row = sourceData.Stride >= 0 ? y : (sourceBitmap.Height - 1 - y);
+                    for (int x = 0; x < sourceBitmap.Width; x++)
                     {
-                        continue;
-                    }
+                        int offset = (row * stride) + (x * 4);
+                        byte blue = pixels[offset];
+                        byte green = pixels[offset + 1];
+                        byte red = pixels[offset + 2];
+                        byte alpha = pixels[offset + 3];
+                        if (alpha <= 8)
+                        {
+                            continue;
+                        }
 
-                    if (pixel.R >= 245 && pixel.G >= 245 && pixel.B >= 245)
-                    {
-                        continue;
-                    }
+                        if (red >= 245 && green >= 245 && blue >= 245)
+                        {
+                            continue;
+                        }
 
-                    if (x < minX)
-                    {
-                        minX = x;
-                    }
+                        if (x < minX)
+                        {
+                            minX = x;
+                        }
 
-                    if (y < minY)
-                    {
-                        minY = y;
-                    }
+                        if (y < minY)
+                        {
+                            minY = y;
+                        }
 
-                    if (x > maxX)
-                    {
-                        maxX = x;
-                    }
+                        if (x > maxX)
+                        {
+                            maxX = x;
+                        }
 
-                    if (y > maxY)
-                    {
-                        maxY = y;
+                        if (y > maxY)
+                        {
+                            maxY = y;
+                        }
                     }
                 }
+            }
+            finally
+            {
+                sourceBitmap.UnlockBits(sourceData);
             }
 
             if (maxX < minX || maxY < minY)

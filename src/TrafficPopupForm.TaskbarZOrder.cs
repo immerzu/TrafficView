@@ -59,6 +59,10 @@ namespace TrafficView
             IntPtr insertAfterHandle = this.GetTaskbarLocalInsertAfterHandle(anchorHandle);
             if (insertAfterHandle == IntPtr.Zero || insertAfterHandle == this.Handle)
             {
+                // Kein Vorgaengerfenster unter dem Anker: es gibt nichts zu reparieren.
+                // Ohne diese Ruecknahme bliebe das Pending-Flag dauerhaft gesetzt und
+                // wuerde bei jedem Zyklus erneut erfolglos anfragen.
+                this.taskbarLocalZOrderRepairPending = false;
                 return;
             }
 

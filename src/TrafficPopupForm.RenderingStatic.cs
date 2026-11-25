@@ -13,7 +13,7 @@ namespace TrafficView
             graphics.CompositingQuality = CompositingQuality.HighQuality;
 
             int outerInset = this.ScaleValue(this.GetPanelOuterInset());
-            int separatorY = this.ScaleValue(BaseSeparatorY);
+            int separatorY = this.ScaleOffset(BaseSeparatorY);
             int separatorInset = this.ScaleValue(BaseSeparatorInset);
             int cornerRadius = this.ScaleValue(BaseWindowCornerRadius);
             float strokeWidth = Math.Max(1F, this.ScaleFloat(1F));

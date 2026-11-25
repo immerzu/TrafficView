@@ -15,6 +15,17 @@ namespace TrafficView
                     MidpointRounding.AwayFromZero));
         }
 
+        /// <summary>
+        /// Skaliert eine Koordinate ohne Untergrenze: Null muss Null bleiben, sonst
+        /// verschieben sich Nullpositionen bei 125/150 % um ein Pixel.
+        /// </summary>
+        private int ScaleOffset(int value)
+        {
+            return (int)Math.Round(
+                DpiHelper.Scale(value, this.currentDpi) * this.GetPopupScaleFactor(),
+                MidpointRounding.AwayFromZero);
+        }
+
         private float ScaleFloat(float value)
         {
             return DpiHelper.Scale(value, this.currentDpi) * (float)this.GetPopupScaleFactor();

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace TrafficView
@@ -44,7 +45,8 @@ namespace TrafficView
             out Rectangle[] visualBounds)
         {
             visualBounds = Array.Empty<Rectangle>();
-            Rectangle sampleBounds = Rectangle.Intersect(taskbarBounds, Screen.PrimaryScreen.Bounds);
+            Screen taskbarScreen = Screen.FromRectangle(taskbarBounds);
+            Rectangle sampleBounds = Rectangle.Intersect(taskbarBounds, taskbarScreen.Bounds);
             if (sampleBounds.Width <= 0 || sampleBounds.Height <= 0)
             {
                 return false;
@@ -99,51 +101,73 @@ namespace TrafficView
             int runStart = -1;
             int lastHit = -1;
 
-            for (int main = 0; main < mainLength; main++)
+            // Einmal sperren und rohe Bytes lesen: GetPixel kostet pro Aufruf einen
+            // GDI+-Uebergang (bei 1920x48 rund 69 000 Aufrufe je Scan).
+            BitmapData bitmapData = bitmap.LockBits(
+                new Rectangle(0, 0, bitmap.Width, bitmap.Height),
+                ImageLockMode.ReadOnly,
+                PixelFormat.Format32bppArgb);
+
+            try
             {
-                int hitCount = 0;
-                for (int cross = crossStart; cross <= crossEnd; cross++)
+                int stride = bitmapData.Stride;
+                int absoluteStride = Math.Abs(stride);
+                byte[] pixels = new byte[absoluteStride * bitmap.Height];
+                Marshal.Copy(bitmapData.Scan0, pixels, 0, pixels.Length);
+
+                for (int main = 0; main < mainLength; main++)
                 {
-                    int localX = isVertical ? cross : main;
-                    int localY = isVertical ? main : cross;
-                    Point screenPoint = new Point(screenOrigin.X + localX, screenOrigin.Y + localY);
-                    if ((!ownWindowBounds.IsEmpty && IsPointInPaddedRectangle(ownWindowBounds, screenPoint, safetyPadding)) ||
-                        IsPointInAnyPaddedRectangle(structuralBounds, screenPoint, safetyPadding))
+                    int hitCount = 0;
+                    for (int cross = crossStart; cross <= crossEnd; cross++)
                     {
+                        int localX = isVertical ? cross : main;
+                        int localY = isVertical ? main : cross;
+                        Point screenPoint = new Point(screenOrigin.X + localX, screenOrigin.Y + localY);
+                        if ((!ownWindowBounds.IsEmpty && IsPointInPaddedRectangle(ownWindowBounds, screenPoint, safetyPadding)) ||
+                            IsPointInAnyPaddedRectangle(structuralBounds, screenPoint, safetyPadding))
+                        {
+                            continue;
+                        }
+
+                        int row = stride >= 0 ? localY : (bitmap.Height - 1 - localY);
+                        int offset = (row * absoluteStride) + (localX * 4);
+                        Color pixel = Color.FromArgb(pixels[offset + 3], pixels[offset + 2], pixels[offset + 1], pixels[offset]);
+                        if (IsTaskbarForegroundPixel(pixel, taskbarBackgroundColor))
+                        {
+                            hitCount++;
+                        }
+                    }
+
+                    if (hitCount >= requiredHits)
+                    {
+                        if (runStart < 0)
+                        {
+                            runStart = main;
+                        }
+
+                        lastHit = main;
                         continue;
                     }
 
-                    if (IsTaskbarForegroundPixel(bitmap.GetPixel(localX, localY), taskbarBackgroundColor))
+                    if (runStart >= 0 && main - lastHit > allowedGap)
                     {
-                        hitCount++;
+                        AddDetectedTaskbarVisualRun(
+                            detectedBounds,
+                            screenOrigin,
+                            isVertical,
+                            runStart,
+                            lastHit,
+                            crossLength,
+                            safetyPadding,
+                            minimumVisualRun);
+                        runStart = -1;
+                        lastHit = -1;
                     }
                 }
-
-                if (hitCount >= requiredHits)
-                {
-                    if (runStart < 0)
-                    {
-                        runStart = main;
-                    }
-
-                    lastHit = main;
-                    continue;
-                }
-
-                if (runStart >= 0 && main - lastHit > allowedGap)
-                {
-                    AddDetectedTaskbarVisualRun(
-                        detectedBounds,
-                        screenOrigin,
-                        isVertical,
-                        runStart,
-                        lastHit,
-                        crossLength,
-                        safetyPadding,
-                        minimumVisualRun);
-                    runStart = -1;
-                    lastHit = -1;
-                }
+            }
+            finally
+            {
+                bitmap.UnlockBits(bitmapData);
             }
 
             if (runStart >= 0)

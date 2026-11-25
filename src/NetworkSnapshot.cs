@@ -94,12 +94,46 @@ namespace TrafficView
             this.BytesSent = bytesSent;
             this.AdapterCount = adapterCount;
             this.DisplayName = displayName ?? string.Empty;
+            this.AdapterKey = string.Empty;
+            this.CounterSource = CounterSourceNone;
         }
+
+        public NetworkSnapshot(
+            long bytesReceived,
+            long bytesSent,
+            int adapterCount,
+            string displayName,
+            string adapterKey,
+            byte counterSource)
+        {
+            this.BytesReceived = bytesReceived;
+            this.BytesSent = bytesSent;
+            this.AdapterCount = adapterCount;
+            this.DisplayName = displayName ?? string.Empty;
+            this.AdapterKey = adapterKey ?? string.Empty;
+            this.CounterSource = counterSource;
+        }
+
+        public const byte CounterSourceNone = 0;
+        public const byte CounterSourceInterfaceOctets = 1;
+        public const byte CounterSourceIpv4Fallback = 2;
 
         public long BytesReceived;
         public long BytesSent;
         public int AdapterCount;
         public string DisplayName;
+
+        /// <summary>
+        /// Stabile Adapterkennung (NetworkInterface.Id, sonst Name). Der Anzeigename
+        /// allein ist nicht eindeutig, weil Windows freigewordene Namen neu vergibt.
+        /// </summary>
+        public string AdapterKey;
+
+        /// <summary>
+        /// Quelle der Zaehlerwerte. Ein Wechsel zwischen den Quellen ist keine echte
+        /// Traffic-Aenderung und muss die Baseline zuruecksetzen.
+        /// </summary>
+        public byte CounterSource;
 
         public bool HasAdapters
         {
@@ -291,15 +325,29 @@ namespace TrafficView
 
             List<NetworkInterface> candidateAdapters = GetAutomaticAdapterCandidates(interfaces);
             primaryAdapter = ApplyAutomaticAdapterHysteresis(primaryAdapter, candidateAdapters);
+            if (primaryAdapter == null)
+            {
+                // Waehrend des Bestaetigungsfensters nach einem Adapterwechsel wird
+                // bewusst kein Messwert geliefert: sonst entstuende eine Fehlspitze aus
+                // dem Zaehlerstand des neuen Adapters.
+                return new NetworkSnapshot(0L, 0L, 0, string.Empty);
+            }
 
             long bytesReceived;
             long bytesSent;
-            if (!TryReadStatistics(primaryAdapter, out bytesReceived, out bytesSent))
+            byte counterSource;
+            if (!TryReadStatistics(primaryAdapter, out bytesReceived, out bytesSent, out counterSource))
             {
-                return new NetworkSnapshot(0L, 0L, 0, primaryAdapter.Name);
+                return new NetworkSnapshot(0L, 0L, 0, primaryAdapter.Name, CreateAutomaticAdapterKey(primaryAdapter), CounterSourceNone);
             }
 
-            return new NetworkSnapshot(bytesReceived, bytesSent, 1, primaryAdapter.Name);
+            return new NetworkSnapshot(
+                bytesReceived,
+                bytesSent,
+                1,
+                primaryAdapter.Name,
+                CreateAutomaticAdapterKey(primaryAdapter),
+                counterSource);
         }
 
         private static NetworkSnapshot CaptureSelectedAdapter(NetworkInterface[] interfaces, MonitorSettings settings)
@@ -318,17 +366,24 @@ namespace TrafficView
 
                 if (!NetworkAdapterClassifier.IsCapturable(networkInterface))
                 {
-                    return new NetworkSnapshot(0L, 0L, 0, networkInterface.Name);
+                    return new NetworkSnapshot(0L, 0L, 0, networkInterface.Name, networkInterface.Id, CounterSourceNone);
                 }
 
                 long bytesReceived;
                 long bytesSent;
-                if (!TryReadStatistics(networkInterface, out bytesReceived, out bytesSent))
+                byte counterSource;
+                if (!TryReadStatistics(networkInterface, out bytesReceived, out bytesSent, out counterSource))
                 {
-                    return new NetworkSnapshot(0L, 0L, 0, networkInterface.Name);
+                    return new NetworkSnapshot(0L, 0L, 0, networkInterface.Name, networkInterface.Id, CounterSourceNone);
                 }
 
-                return new NetworkSnapshot(bytesReceived, bytesSent, 1, networkInterface.Name);
+                return new NetworkSnapshot(
+                    bytesReceived,
+                    bytesSent,
+                    1,
+                    networkInterface.Name,
+                    networkInterface.Id,
+                    counterSource);
             }
 
             return new NetworkSnapshot(0L, 0L, 0, settings.AdapterName);
@@ -481,6 +536,35 @@ namespace TrafficView
                         }
                     }
                 }
+                else
+                {
+                    // Der bestaetigte Adapter ist verschwunden (Roaming, Reconnect). Auch
+                    // dieser Wechsel braucht das Bestaetigungsfenster, sonst pendelt die
+                    // Auswahl und jede Baseline wird zurueckgesetzt.
+                    if (string.Equals(pendingAutomaticAdapterKey, selectedKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        pendingAutomaticAdapterConfirmationCount++;
+                    }
+                    else
+                    {
+                        pendingAutomaticAdapterKey = selectedKey;
+                        pendingAutomaticAdapterConfirmationCount = 1;
+                    }
+
+                    if (pendingAutomaticAdapterConfirmationCount < AutomaticAdapterSwitchConfirmationSamples)
+                    {
+                        AppLog.WarnOnce(
+                            "automatic-adapter-disappeared-pending-" + SanitizeAutomaticAdapterLogKey(selectedKey),
+                            string.Format(
+                                "Confirmed automatic adapter is unavailable. Candidate='{0}', Confirmation={1}/{2}.",
+                                selectedKey,
+                                pendingAutomaticAdapterConfirmationCount,
+                                AutomaticAdapterSwitchConfirmationSamples));
+
+                        // Kein Messwert, bis der neue Adapter bestaetigt ist.
+                        return null;
+                    }
+                }
 
                 confirmedAutomaticAdapterKey = selectedKey;
                 pendingAutomaticAdapterKey = string.Empty;
@@ -578,10 +662,12 @@ namespace TrafficView
         private static bool TryReadStatistics(
             NetworkInterface networkInterface,
             out long bytesReceived,
-            out long bytesSent)
+            out long bytesSent,
+            out byte counterSource)
         {
             bytesReceived = 0L;
             bytesSent = 0L;
+            counterSource = CounterSourceNone;
 
             if (networkInterface == null)
             {
@@ -590,6 +676,7 @@ namespace TrafficView
 
             if (TryReadInterfaceOctetStatistics(networkInterface, out bytesReceived, out bytesSent))
             {
+                counterSource = CounterSourceInterfaceOctets;
                 return true;
             }
 
@@ -604,6 +691,7 @@ namespace TrafficView
                 IPv4InterfaceStatistics statistics = networkInterface.GetIPv4Statistics();
                 bytesReceived = statistics.BytesReceived;
                 bytesSent = statistics.BytesSent;
+                counterSource = CounterSourceIpv4Fallback;
                 return true;
             }
             catch (NetworkInformationException)
@@ -647,13 +735,15 @@ namespace TrafficView
                 uint result = GetIfEntry2(ref row);
                 if (result != NoError)
                 {
+                    // GetIfEntry2 liefert den Fehlercode direkt zurueck; der letzte
+                    // Win32-Fehler der DLL ist hier nicht aussagekraeftig.
                     AppLog.WarnOnce(
                         "network-getifentry2-result-" + interfaceIndex.ToString(),
                         string.Format(
-                            "GetIfEntry2 failed for interface index {0} with result {1} (Win32 error 0x{2:X8}); falling back if possible.",
+                            "GetIfEntry2 failed for interface index {0} with result {1} (0x{2:X8}); falling back if possible.",
                             interfaceIndex,
                             result,
-                            System.Runtime.InteropServices.Marshal.GetLastWin32Error()));
+                            result));
                     return false;
                 }
 

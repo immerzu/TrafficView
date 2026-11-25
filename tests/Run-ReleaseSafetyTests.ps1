@@ -311,6 +311,64 @@ try {
     }
 
     Write-Host "OK  Versionspflege: AssemblyInfo, READMEs, Manual und Verteilkopien konsistent"
+
+    # --- Gruppe F: vollstaendiger Rollback beider Legacy-ZIPs ---------------------------
+    $rollbackSandbox = Join-Path $tempRoot "rollback"
+    $rollbackOutput = Join-Path $tempRoot "rollback-out"
+    New-ReleaseSandbox -TargetRoot $rollbackSandbox
+
+    $exitCode = Invoke-ScriptProcess -ScriptPath (Join-Path $rollbackSandbox "portable-release.ps1") -OutputPrefix (Join-Path $tempRoot "rollback-first") -Arguments @(
+        "-OutputRoot", $rollbackOutput
+    )
+    if ($exitCode -ne 0) {
+        throw "Erster Legacy-Release-Lauf fuer den Rollback-Test ist fehlgeschlagen."
+    }
+
+    $versionMatch = Select-String -LiteralPath (Join-Path $rollbackSandbox "src\AssemblyInfo.cs") `
+        -Pattern 'AssemblyVersion\("(?<Version>\d+\.\d+\.\d+)\.\d+"\)' | Select-Object -First 1
+    $version = $versionMatch.Matches[0].Groups["Version"].Value
+
+    $firstZip = Join-Path $rollbackOutput ("TrafficView_Portable_{0}.zip" -f $version)
+    $secondZip = Join-Path $rollbackOutput ("TrafficView_Portable_{0}_Standard.zip" -f $version)
+
+    foreach ($zip in @($firstZip, $secondZip)) {
+        if (-not (Test-Path -LiteralPath $zip)) {
+            throw "Legacy-ZIP fuer den Rollback-Test fehlt: $zip"
+        }
+    }
+
+    $firstHash = (Get-FileHash -LiteralPath $firstZip -Algorithm SHA256).Hash
+    $secondHash = (Get-FileHash -LiteralPath $secondZip -Algorithm SHA256).Hash
+
+    # Inhalt aendern, damit ein erfolgreicher zweiter Lauf andere ZIPs erzeugen wuerde.
+    Set-Content -LiteralPath (Join-Path $rollbackSandbox "dist\Manual.txt") -Value "Rollback-Test" -Encoding UTF8
+
+    $lock = [System.IO.File]::Open($secondZip, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+    try {
+        $exitCode = Invoke-ScriptProcess -ScriptPath (Join-Path $rollbackSandbox "portable-release.ps1") -OutputPrefix (Join-Path $tempRoot "rollback-second") -Arguments @(
+            "-OutputRoot", $rollbackOutput
+        )
+    }
+    finally {
+        $lock.Close()
+        $lock.Dispose()
+    }
+
+    if ($exitCode -eq 0) {
+        throw "Der zweite Legacy-Release-Lauf haette am gesperrten ZIP scheitern muessen."
+    }
+
+    $firstHashAfter = (Get-FileHash -LiteralPath $firstZip -Algorithm SHA256).Hash
+    $secondHashAfter = (Get-FileHash -LiteralPath $secondZip -Algorithm SHA256).Hash
+    if ($firstHashAfter -ne $firstHash -or $secondHashAfter -ne $secondHash) {
+        throw "Rollback unvollstaendig: mindestens ein Legacy-ZIP wurde trotz Fehler ersetzt."
+    }
+
+    if (@(Get-ChildItem -LiteralPath $rollbackOutput -Filter "*.vorher-*" -Force).Count -gt 0) {
+        throw "Rollback liess Zwischenstaende (.vorher-*) im Ausgabeordner zurueck."
+    }
+
+    Write-Host "OK  Rollback: Fehler beim zweiten ZIP laesst beide Altpakete unveraendert"
 }
 finally {
     if (Test-Path -LiteralPath $tempRoot) {

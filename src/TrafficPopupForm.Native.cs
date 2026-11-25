@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Drawing;
 using System.Runtime.InteropServices;
 
 namespace TrafficView
@@ -58,13 +59,6 @@ namespace TrafficView
         private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
 
         [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool SetLayeredWindowAttributes(
-            IntPtr hwnd,
-            uint crKey,
-            byte bAlpha,
-            uint dwFlags);
-
-        [DllImport("user32.dll", SetLastError = true)]
         private static extern bool UpdateLayeredWindow(
             IntPtr hwnd,
             IntPtr hdcDst,
@@ -121,10 +115,50 @@ namespace TrafficView
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
 
         [DllImport("shell32.dll", SetLastError = true)]
-        private static extern uint SHAppBarMessage(uint dwMessage, ref AppBarData pData);
+        private static extern UIntPtr SHAppBarMessage(uint dwMessage, ref AppBarData pData);
 
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmGetColorizationColor(out uint pcrColorization, out bool pfOpaqueBlend);
+
+        [DllImport("dwmapi.dll", PreserveSig = true)]
+        private static extern int DwmGetWindowAttribute(
+            IntPtr hwnd,
+            int dwAttribute,
+            out NativeRect pvAttribute,
+            int cbAttribute);
+
+        private const int DwmwaExtendedFrameBounds = 9;
+
+        /// <summary>
+        /// Liefert die tatsaechlich sichtbaren Fenstergrenzen. Bei maximierten Fenstern
+        /// reicht GetWindowRect ueber die Taskleiste hinaus; der erweiterte DWM-Rahmen
+        /// entspricht dem sichtbaren Bereich.
+        /// </summary>
+        private static bool TryGetVisibleWindowBounds(IntPtr hwnd, out Rectangle bounds)
+        {
+            NativeRect extendedFrameBounds;
+            if (DwmGetWindowAttribute(
+                    hwnd,
+                    DwmwaExtendedFrameBounds,
+                    out extendedFrameBounds,
+                    Marshal.SizeOf(typeof(NativeRect))) == 0 &&
+                extendedFrameBounds.Right > extendedFrameBounds.Left &&
+                extendedFrameBounds.Bottom > extendedFrameBounds.Top)
+            {
+                bounds = extendedFrameBounds.ToRectangle();
+                return true;
+            }
+
+            NativeRect windowRect;
+            if (GetWindowRect(hwnd, out windowRect))
+            {
+                bounds = windowRect.ToRectangle();
+                return true;
+            }
+
+            bounds = Rectangle.Empty;
+            return false;
+        }
 
         private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
     }

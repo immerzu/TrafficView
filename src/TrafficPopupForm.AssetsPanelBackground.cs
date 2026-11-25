@@ -26,18 +26,28 @@ namespace TrafficView
 
             lock (PanelBackgroundAssetSync)
             {
-                bool loadAttempted;
-                if (!PanelBackgroundAssetLoadAttemptedByDirectory.TryGetValue(normalizedDirectoryPath, out loadAttempted) || !loadAttempted)
+                Dictionary<string, Bitmap> cachedAssets;
+                bool hasCachedAssets =
+                    CachedPanelBackgroundAssetsByDirectory.TryGetValue(normalizedDirectoryPath, out cachedAssets) &&
+                    cachedAssets != null &&
+                    cachedAssets.Count > 0;
+
+                DateTime lastAttemptUtc;
+                bool hasAttempt = PanelBackgroundAssetLoadAttemptedByDirectory.TryGetValue(
+                    normalizedDirectoryPath,
+                    out lastAttemptUtc);
+
+                // Ein Fehlversuch wird hoechstens alle 5 Sekunden wiederholt, damit
+                // nachtraeglich erzeugte Panels nicht bis zum Neustart ignoriert werden.
+                if (!hasCachedAssets &&
+                    (!hasAttempt || (DateTime.UtcNow - lastAttemptUtc).TotalSeconds >= 5D))
                 {
-                    Dictionary<string, Bitmap> assets = LoadPanelBackgroundAssets(normalizedDirectoryPath);
-                    CachedPanelBackgroundAssetsByDirectory[normalizedDirectoryPath] = assets;
-                    PanelBackgroundAssetLoadAttemptedByDirectory[normalizedDirectoryPath] = true;
+                    cachedAssets = LoadPanelBackgroundAssets(normalizedDirectoryPath);
+                    CachedPanelBackgroundAssetsByDirectory[normalizedDirectoryPath] = cachedAssets;
+                    PanelBackgroundAssetLoadAttemptedByDirectory[normalizedDirectoryPath] = DateTime.UtcNow;
                 }
 
-                Dictionary<string, Bitmap> cachedAssets;
-                if (!CachedPanelBackgroundAssetsByDirectory.TryGetValue(normalizedDirectoryPath, out cachedAssets) ||
-                    cachedAssets == null ||
-                    cachedAssets.Count == 0)
+                if (cachedAssets == null || cachedAssets.Count == 0)
                 {
                     return null;
                 }

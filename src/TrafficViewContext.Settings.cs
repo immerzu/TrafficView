@@ -207,6 +207,23 @@ namespace TrafficView
         private void PopupForm_TaskbarIntegrationNoSpaceAcknowledged(object sender, EventArgs e)
         {
             this.SetTaskbarIntegrationEnabled(false, true);
+
+            try
+            {
+                this.notifyIcon.BalloonTipTitle = "TrafficView";
+                this.notifyIcon.BalloonTipText = UiLanguage.Get(
+                    "Taskbar.NoSpace",
+                    "Kein Platz auf der Taskleiste");
+                this.notifyIcon.BalloonTipIcon = ToolTipIcon.Info;
+                this.notifyIcon.ShowBalloonTip(5000);
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "taskbar-no-space-balloon-failed",
+                    "Der Hinweis auf den fehlenden Platz auf der Taskleiste konnte nicht angezeigt werden.",
+                    ex);
+            }
         }
 
         private void PopupForm_TaskbarSectionModeChangeRequested(object sender, TaskbarSectionModeChangeRequestedEventArgs e)

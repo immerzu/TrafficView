@@ -71,7 +71,7 @@ namespace TrafficView
         private const string UsageRescueFilePattern = "Verbrauch.notgespeichert*.txt";
         private const string UsageRescueTransactionSuffix = ".meta";
         private const int FlushPendingRecordThreshold = 8;
-        private const int FlushIntervalSeconds = 15;
+        private const int FlushIntervalSeconds = 5;
         private const int FlushWorkerPollIntervalMs = 1000;
         private const int FlushRetryBaseDelayMs = 5000;
         private const int FlushRetryMaxDelayMs = 60000;
@@ -1279,24 +1279,11 @@ namespace TrafficView
             return summaries;
         }
 
-        public TrafficUsageSummary GetSummary(MonitorSettings settings, TrafficUsagePeriod period)
-        {
-            TrafficUsageSummaries summaries = this.GetSummaries(settings);
-
-            switch (period)
-            {
-                case TrafficUsagePeriod.Daily:
-                    return summaries.Daily;
-                case TrafficUsagePeriod.Weekly:
-                    return summaries.Weekly;
-                case TrafficUsagePeriod.Monthly:
-                    return summaries.Monthly;
-                default:
-                    return new TrafficUsageSummary();
-            }
-        }
-
-        public bool ExportCsv(MonitorSettings settings, string adapterDisplayName, string targetPath)
+        /// <summary>
+        /// Exportiert die Verbrauchsdaten als CSV. Wird von den Regressionstests genutzt;
+        /// der Fenster-Export auf demselben Schutz (Zielpruefung, atomares Schreiben).
+        /// </summary>
+        internal bool ExportCsv(MonitorSettings settings, string adapterDisplayName, string targetPath)
         {
             lock (this.operationGate)
             {
@@ -1492,28 +1479,6 @@ namespace TrafficView
                 Math.Max(0L, downloadBytes),
                 Math.Max(0L, uploadBytes));
             return true;
-        }
-
-        private static bool MatchesPeriod(
-            DateTime timestampUtc,
-            TrafficUsagePeriod period,
-            DateTime nowLocal,
-            DateTime currentWeekStart)
-        {
-            DateTime localTimestamp = timestampUtc.ToLocalTime();
-
-            switch (period)
-            {
-                case TrafficUsagePeriod.Daily:
-                    return localTimestamp.Date == nowLocal.Date;
-                case TrafficUsagePeriod.Weekly:
-                    return GetStartOfWeek(localTimestamp) == currentWeekStart;
-                case TrafficUsagePeriod.Monthly:
-                    return localTimestamp.Year == nowLocal.Year &&
-                        localTimestamp.Month == nowLocal.Month;
-                default:
-                    return false;
-            }
         }
 
         private static bool IsActiveUsageFileTooLarge(string path)
@@ -2861,6 +2826,7 @@ namespace TrafficView
             long size = 0L;
             int openRescueFileCount = 0;
             bool maintenanceBlockedByRescue = false;
+            long openRescueTransactionAgeMinutes = 0L;
 
             try
             {
@@ -2883,7 +2849,13 @@ namespace TrafficView
             try
             {
                 openRescueFileCount = EnumerateRescueFilePaths().Count;
-                maintenanceBlockedByRescue = File.Exists(GetUsageRescueTransactionFilePath());
+                string transactionPath = GetUsageRescueTransactionFilePath();
+                maintenanceBlockedByRescue = File.Exists(transactionPath);
+                if (maintenanceBlockedByRescue)
+                {
+                    TimeSpan transactionAge = DateTime.UtcNow - File.GetLastWriteTimeUtc(transactionPath);
+                    openRescueTransactionAgeMinutes = Math.Max(0L, (long)transactionAge.TotalMinutes);
+                }
             }
             catch (Exception ex)
             {
@@ -2900,7 +2872,8 @@ namespace TrafficView
                 size,
                 MaxActiveUsageFileBytes,
                 openRescueFileCount,
-                maintenanceBlockedByRescue);
+                maintenanceBlockedByRescue,
+                openRescueTransactionAgeMinutes);
         }
     }
 
@@ -2913,7 +2886,8 @@ namespace TrafficView
             long activeFileBytes,
             long maxActiveFileBytes,
             int openRescueFileCount,
-            bool maintenanceBlockedByRescue)
+            bool maintenanceBlockedByRescue,
+            long openRescueTransactionAgeMinutes)
         {
             this.PendingRecordCount = pendingRecordCount;
             this.LastMaintenanceUtc = lastMaintenanceUtc;
@@ -2922,6 +2896,7 @@ namespace TrafficView
             this.MaxActiveFileBytes = maxActiveFileBytes;
             this.OpenRescueFileCount = openRescueFileCount;
             this.MaintenanceBlockedByRescue = maintenanceBlockedByRescue;
+            this.OpenRescueTransactionAgeMinutes = openRescueTransactionAgeMinutes;
         }
 
         public int PendingRecordCount { get; private set; }
@@ -2931,5 +2906,6 @@ namespace TrafficView
         public long MaxActiveFileBytes { get; private set; }
         public int OpenRescueFileCount { get; private set; }
         public bool MaintenanceBlockedByRescue { get; private set; }
+        public long OpenRescueTransactionAgeMinutes { get; private set; }
     }
 }

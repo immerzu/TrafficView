@@ -205,6 +205,7 @@ namespace TrafficView
                 try
                 {
                     this.ShowStorageWarningIfNeeded();
+                    this.ShowPendingExitWarningIfNeeded();
                     this.PromptInitialLanguageOnFirstStart();
                     this.BringPopupToFront();
                     this.PromptInitialCalibrationOnFirstStart();
@@ -234,21 +235,9 @@ namespace TrafficView
                 AppLog.Error(message, null);
 
                 // Bewusst nicht modal: ein unbeaufsichtigter Rechner darf beim Beenden
-                // nicht auf einen Klick warten. Der Hinweis bleibt zusaetzlich im Log.
-                try
-                {
-                    this.notifyIcon.BalloonTipTitle = "TrafficView";
-                    this.notifyIcon.BalloonTipText = message;
-                    this.notifyIcon.BalloonTipIcon = ToolTipIcon.Warning;
-                    this.notifyIcon.ShowBalloonTip(10000);
-                }
-                catch (Exception ex)
-                {
-                    AppLog.WarnOnce(
-                        "traffic-usage-exit-message-failed",
-                        "Der Hinweis auf nicht gespeicherte Verbrauchsdaten konnte nicht angezeigt werden.",
-                        ex);
-                }
+                // nicht auf einen Klick warten. Der Hinweis wird fuer den naechsten
+                // Start abgelegt; ein Balloon beim Beenden wird sofort verworfen.
+                this.WriteExitWarning(message);
             }
 
             this.notifyIcon.Visible = false;
