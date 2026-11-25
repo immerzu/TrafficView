@@ -69,6 +69,10 @@ namespace TrafficView
                 TestTrafficUsageShutdownKeepsOpenTransactionSeparate();
                 TestTrafficUsageRescueDeleteFailureKeepsTransaction();
                 TestTrafficUsageUnstoredUsageMessage();
+                TestTrafficUsageMaintenanceSkipsFullScanForRecentFile();
+                TestTrafficUsageMaintenanceScansLargeFileOnlyOnce();
+                TestTrafficUsageMaintenanceRotatesRecordsOlderThanRetention();
+                TestTrafficUsageMaintenanceRunsAfterRescueImportOfOldRecords();
                 TestTrafficUsageShutdownUsesNewGenerationWhenRescueFileIsLocked();
                 TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded();
                 TestTrafficUsageExportDuringBackgroundFlush();
@@ -1618,6 +1622,160 @@ namespace TrafficView
             }
 
             return condition();
+        }
+
+        private static void TestTrafficUsageMaintenanceSkipsFullScanForRecentFile()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+            CleanupCompressedUsageArchives();
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-maint-small",
+                "Maintenance Small Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            for (int i = 0; i < 12; i++)
+            {
+                AssertTrue(log.QueueUsage(settings, 10L, 5L), "Maintenance test sample should be queued.");
+                AssertTrue(log.FlushPending(), "Maintenance test sample should flush.");
+            }
+
+            AssertEqual(0, log.RotationScanCount, "Flushing a small recent usage file must not trigger a full file scan.");
+            AssertEqual(0L, log.RotationScanBytes, "No bytes should be scanned for a small recent usage file.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+            AssertEqual(120L, summaries.Daily.DownloadBytes, "Sums must stay correct without maintenance scans.");
+            AssertEqual(60L, summaries.Daily.UploadBytes, "Sums must stay correct without maintenance scans.");
+            AssertEqual(12, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "All flushed records must be stored.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the maintenance test.");
+        }
+
+        private static void TestTrafficUsageMaintenanceScansLargeFileOnlyOnce()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+            CleanupCompressedUsageArchives();
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-maint-large",
+                "Maintenance Large Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            const int existingRecords = 60000;
+            string timestamp = DateTime.UtcNow.AddMinutes(-5).ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+            StringBuilder builder = new StringBuilder(existingRecords * 64);
+            for (int i = 0; i < existingRecords; i++)
+            {
+                builder.Append(timestamp).Append("|adapter-maint-large|1|1\r\n");
+            }
+
+            File.WriteAllText(TrafficUsageLog.GetUsageFilePath(), builder.ToString(), new UTF8Encoding(false));
+            long fileBytes = new FileInfo(TrafficUsageLog.GetUsageFilePath()).Length;
+            AssertTrue(fileBytes > 2L * 1024L * 1024L, "The test file must exceed the size limit.");
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            for (int i = 0; i < 10; i++)
+            {
+                AssertTrue(log.QueueUsage(settings, 10L, 5L), "Large-file sample should be queued.");
+                AssertTrue(log.FlushPending(), "Large-file sample should flush.");
+            }
+
+            AssertEqual(1, log.RotationScanCount, "An oversized file must be analysed at most once, not on every flush.");
+            AssertTrue(log.RotationScanBytes >= fileBytes, "The single scan must cover the oversized file.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+            AssertEqual(existingRecords + 100L, summaries.Daily.DownloadBytes, "Sums must stay correct with a large usage file.");
+            AssertEqual(existingRecords + 50L, summaries.Daily.UploadBytes, "Sums must stay correct with a large usage file.");
+            AssertEqual(existingRecords + 10, File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length, "No record may be lost.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the large-file test.");
+        }
+
+        private static void TestTrafficUsageMaintenanceRotatesRecordsOlderThanRetention()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+            CleanupCompressedUsageArchives();
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-maint-rotate",
+                "Maintenance Rotate Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            string oldLine = string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "{0}|adapter-maint-rotate|1000|500",
+                DateTime.UtcNow.AddDays(-400).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+            string recentLine = CreateRescueLine("adapter-maint-rotate", 10L, 5L, 5);
+            File.WriteAllLines(TrafficUsageLog.GetUsageFilePath(), new string[] { oldLine, recentLine });
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+
+            AssertEqual(1, log.RotationScanCount, "Records older than retention must trigger one full scan.");
+            AssertTrue(
+                !File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Contains(oldLine),
+                "Old records must be rotated out of the active file.");
+            AssertTrue(
+                Directory.GetFiles(BaseDirectory, "Verbrauch.archiv.*.txt.gz", SearchOption.TopDirectoryOnly).Length > 0,
+                "Rotated records must be archived and compressed.");
+            AssertEqual(10L, summaries.Daily.DownloadBytes, "Only the recent record must count for the day.");
+
+            log.GetSummaries(settings);
+            AssertEqual(1, log.RotationScanCount, "A second maintenance pass must not rescan the file.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the rotation test.");
+        }
+
+        private static void TestTrafficUsageMaintenanceRunsAfterRescueImportOfOldRecords()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+            CleanupCompressedUsageArchives();
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-maint-import",
+                "Maintenance Import Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            string recentLine = CreateRescueLine("adapter-maint-import", 10L, 5L, 5);
+            File.WriteAllLines(TrafficUsageLog.GetUsageFilePath(), new string[] { recentLine });
+
+            string oldRescuedLine = string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "{0}|adapter-maint-import|20|10",
+                DateTime.UtcNow.AddDays(-400).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+            WriteRescueFile(oldRescuedLine);
+            WriteRescueTransactionFile(1, BuildRescuePayload(oldRescuedLine), -1L);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            log.RequestRescueImport();
+            AssertTrue(WaitForRescueFilesRemoved(15000), "The rescued record should be imported.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+
+            AssertEqual(1, log.RotationScanCount, "Imported old records must trigger a rotation scan.");
+            AssertTrue(
+                !File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Contains(oldRescuedLine),
+                "Imported old records must be rotated into the archive.");
+            AssertEqual(10L, summaries.Daily.DownloadBytes, "Only the recent record must count for the day.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the import/rotation test.");
         }
 
         private static void TestAppLogRotatesLargeLogFile()

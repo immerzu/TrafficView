@@ -85,6 +85,25 @@ namespace TrafficView
         private DateTime nextRescueImportAttemptUtc = DateTime.MinValue;
         private Thread flushWorker;
         private bool shutdownRequested;
+        private long rotationScanCount;
+        private long rotationScanBytes;
+        private volatile int rotationRequestedAfterImport;
+
+        /// <summary>
+        /// Anzahl der vollstaendigen Dateianalysen (Rotation) seit dem Start; fuer Tests und Diagnose.
+        /// </summary>
+        internal int RotationScanCount
+        {
+            get { return (int)Interlocked.Read(ref this.rotationScanCount); }
+        }
+
+        /// <summary>
+        /// Summe der dabei gelesenen Bytes; fuer Tests und Diagnose.
+        /// </summary>
+        internal long RotationScanBytes
+        {
+            get { return Interlocked.Read(ref this.rotationScanBytes); }
+        }
 
         public int PendingRecordCount
         {
@@ -258,11 +277,6 @@ namespace TrafficView
             {
                 EnsureUsageDirectoryExists();
                 AppendAllLinesDirect(path, linesToWrite.ToArray());
-
-                if (IsActiveUsageFileTooLarge(path))
-                {
-                    this.ForceMaintenanceSoon();
-                }
 
                 this.RunMaintenanceIfNeeded();
                 this.RegisterFlushResult(true);
@@ -671,6 +685,7 @@ namespace TrafficView
                         IsPayloadPresentAtOffset(usagePath, transaction.TargetOffset, payload, payloadHash))
                     {
                         // Der Anhang dieser Transaktion ist nachweislich vorhanden.
+                        this.RequestRotationIfImportedRecordsAreOld(validLines);
                         return this.CompleteRescueImport(rescuePath, transactionPath, invalidLines);
                     }
                 }
@@ -702,6 +717,7 @@ namespace TrafficView
                     return false;
                 }
 
+                this.RequestRotationIfImportedRecordsAreOld(validLines);
                 return this.CompleteRescueImport(rescuePath, transactionPath, invalidLines);
             }
             catch (Exception ex)
@@ -1423,14 +1439,6 @@ namespace TrafficView
             }
         }
 
-        private void ForceMaintenanceSoon()
-        {
-            lock (this.syncRoot)
-            {
-                this.lastMaintenanceUtc = DateTime.MinValue;
-            }
-        }
-
         private static bool IsActiveUsageFileTooLarge(string path)
         {
             if (string.IsNullOrWhiteSpace(path))
@@ -1458,6 +1466,119 @@ namespace TrafficView
             }
         }
 
+        /// <summary>
+        /// Prueft mit guenstigen Zustandsabfragen, ob eine Rotation ueberhaupt etwas
+        /// archivieren koennte. Nur dann wird die Datei vollstaendig gelesen.
+        /// </summary>
+        private bool NeedsActiveFileRotation()
+        {
+            string activePath = GetUsageFilePath();
+
+            if (!File.Exists(activePath))
+            {
+                return false;
+            }
+
+            try
+            {
+                if (new FileInfo(activePath).Length <= 0L)
+                {
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "usage-size-check-failed",
+                    "Usage file size check failed.",
+                    ex);
+            }
+
+            if (this.rotationRequestedAfterImport != 0)
+            {
+                // Nach einer Uebernahme koennen aeltere Zeilen am Dateiende stehen.
+                return true;
+            }
+
+            DateTime retentionStartLocal = GetRetentionStartLocal(DateTime.Now);
+            DateTime? firstTimestampUtc = TryReadFirstUsageTimestampUtc(activePath);
+
+            if (firstTimestampUtc.HasValue)
+            {
+                // Die Datei wird fortlaufend angehaengt; die erste Zeile ist die aelteste.
+                if (firstTimestampUtc.Value.ToLocalTime() < retentionStartLocal)
+                {
+                    return true;
+                }
+
+                // Uebergrosse Dateien werden weiterhin im 12-h-Takt geprueft, damit
+                // nachtraeglich angehaengte aeltere Zeilen nicht liegen bleiben.
+                return IsActiveUsageFileTooLarge(activePath);
+            }
+
+            // Leere oder nicht lesbare erste Zeile: konservativ pruefen.
+            return true;
+        }
+
+        private bool NeedsArchiveCompression()
+        {
+            try
+            {
+                string archivePath = GetUsageArchiveFilePath();
+                if (!File.Exists(archivePath))
+                {
+                    return false;
+                }
+
+                return new FileInfo(archivePath).Length > 0L;
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "usage-archive-size-check-failed",
+                    "Usage archive size check failed.",
+                    ex);
+                return true;
+            }
+        }
+
+        private static DateTime? TryReadFirstUsageTimestampUtc(string path)
+        {
+            try
+            {
+                using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (StreamReader reader = new StreamReader(stream, new UTF8Encoding(false), true))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        string trimmedLine = line.Trim();
+                        if (trimmedLine.Length == 0)
+                        {
+                            continue;
+                        }
+
+                        TrafficUsageRecord record;
+                        if (TryParseRecord(trimmedLine, out record))
+                        {
+                            return record.TimestampUtc;
+                        }
+
+                        return null;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "usage-first-line-check-failed",
+                    "Die erste Zeile der Verbrauchsdatei konnte nicht gelesen werden.",
+                    ex);
+            }
+
+            return null;
+        }
+
         private void RunMaintenanceIfNeeded()
         {
             // Eine offene Uebernahme-Transaktion darf nicht durch Rotation verschoben werden:
@@ -1467,17 +1588,62 @@ namespace TrafficView
                 return;
             }
 
+            bool rotationRequired = this.rotationRequestedAfterImport != 0;
             DateTime nowUtc = DateTime.UtcNow;
-            if (this.lastMaintenanceUtc != DateTime.MinValue &&
+            if (!rotationRequired &&
+                this.lastMaintenanceUtc != DateTime.MinValue &&
                 (nowUtc - this.lastMaintenanceUtc).TotalHours < 12D)
             {
                 return;
             }
 
-            if (this.RotateActiveUsageFile() && this.CompressArchiveUsageFiles())
+            bool rotationSucceeded = true;
+            if (this.NeedsActiveFileRotation())
+            {
+                rotationSucceeded = this.RotateActiveUsageFile();
+            }
+
+            bool compressionSucceeded = true;
+            if (rotationSucceeded && this.NeedsArchiveCompression())
+            {
+                compressionSucceeded = this.CompressArchiveUsageFiles();
+            }
+
+            if (rotationSucceeded && compressionSucceeded)
             {
                 this.lastMaintenanceUtc = nowUtc;
+                this.rotationRequestedAfterImport = 0;
             }
+        }
+
+        private void RequestRotationIfImportedRecordsAreOld(List<string> lines)
+        {
+            if (this.ContainsRecordsOlderThanRetention(lines))
+            {
+                this.rotationRequestedAfterImport = 1;
+            }
+        }
+
+        private bool ContainsRecordsOlderThanRetention(List<string> lines)
+        {
+            if (lines == null || lines.Count == 0)
+            {
+                return false;
+            }
+
+            DateTime retentionStartLocal = GetRetentionStartLocal(DateTime.Now);
+
+            for (int i = 0; i < lines.Count; i++)
+            {
+                TrafficUsageRecord record;
+                if (TryParseRecord(lines[i], out record) &&
+                    record.TimestampUtc.ToLocalTime() < retentionStartLocal)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private bool RotateActiveUsageFile()
@@ -1486,6 +1652,19 @@ namespace TrafficView
             if (!File.Exists(activePath))
             {
                 return true;
+            }
+
+            Interlocked.Increment(ref this.rotationScanCount);
+            try
+            {
+                Interlocked.Add(ref this.rotationScanBytes, new FileInfo(activePath).Length);
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "usage-rotation-scan-size-failed",
+                    "Die Groesse der Verbrauchsdatei konnte nicht ermittelt werden.",
+                    ex);
             }
 
             DateTime retentionStartLocal = GetRetentionStartLocal(DateTime.Now);

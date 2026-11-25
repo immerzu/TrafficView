@@ -201,7 +201,7 @@ Remove-Item -LiteralPath ($settingsOutputFile + ".build_backup") -Force -ErrorAc
 - **Auswirkung:** Bei Dauerlast entsteht die 2-MB-Grenze nach wenigen Stunden; danach steigt der UI-Thread-Aufwand mit der Dateigröße (bei 50 MB ~alle 15 s ein vollständiger Parse). Zusätzlich wächst `GetSummaries` (Verbrauchsfenster) linear mit allen Archiven.
 - **Nachweis:** Codepfad oben; `ForceMaintenanceSoon` (`:442-448`) setzt das Gate zurück; Retention erklärt, warum keine Archivierung stattfindet.
 - **Vorschlag:** Tagesaggregat statt Sekundenzeilen (oder Aggregation beim Flush), Rotation nach Größe unabhängig von der Retention, Maintenance in den Hintergrund.
-- **Status 2026-11-25:** **teilweise behoben** durch TV-FIX-003 — die Maintenance läuft jetzt im Hintergrundauftrag und blockiert den UI-Thread nicht mehr; der vollständige Datei-Parse alle 15 s besteht weiterhin (offen).
+- **Status 2026-11-25:** **behoben** — TV-FIX-003 hat die Maintenance in den Hintergrundauftrag verlagert, TV-FIX-004 hat den vollständigen Datei-Parse alle 15 s beseitigt (siehe §18): Wartungsbedarf wird jetzt über eine Zustandsprüfung der ersten Zeile und die Dateigröße erkannt, vollständige Analysen laufen nur noch bei tatsächlichem Bedarf im 12-h-Takt.
 
 #### H-05 — Release-Skript ignoriert den Exit-Code von Build und Asset-Erzeugung
 **Datei:** `Create-PortableRelease.ps1:391-393` **[V]**
@@ -923,3 +923,55 @@ A wurde also doppelt gebucht. Zusätzlich konnte ein fehlgeschlagenes Löschen d
 | `src\TrafficViewContext.cs` | fehlgeschlagenes `Shutdown()` wird protokolliert und gemeldet |
 | `tests\TrafficView.SmokeTests.cs` | drei neue Tests (offene Transaktion, Löschsperre, Meldung), zwei bestehende an die Getrennt-Strategie angepasst |
 | `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, §16.4 korrigiert |
+
+---
+
+## 18. Nachtrag TV-FIX-004 (2026-11-25): H-04 behoben
+
+### 18.1 Ursache
+
+Nach jedem Anhängen prüfte der Flush die Dateigröße. Überschritt die aktive Datei 2 MB, wurde `lastMaintenanceUtc` auf `MinValue` gesetzt. Damit griff das 12-h-Gate nicht mehr, und **jeder** Flush (alle 15 s) startete `RotateActiveUsageFile` — ein vollständiges `File.ReadLines` plus `TryParseRecord` jeder Zeile. Archivieren konnte die Rotation in diesem Fall nichts, weil alle Zeilen innerhalb der Retention lagen; der Zustand blieb also dauerhaft.
+
+### 18.2 Korrektur
+
+`RunMaintenanceIfNeeded` entscheidet jetzt anhand kostengünstiger Zustandsabfragen:
+
+| Prüfung | Aufwand |
+|---|---|
+| Offene Rettungstransaktion? | `File.Exists` auf die Metadatei (unverändert, blockiert Wartung) |
+| 12-h-Gate | Zeitvergleich (unverändert) |
+| Rotation nötig? | Dateigröße + **erste Zeile** der Verbrauchsdatei (eine Zeile lesen) |
+| Kompression nötig? | Archivdatei vorhanden und > 0 Byte |
+
+Vollständig gelesen wird nur noch, wenn die erste Zeile älter als die Retention ist, die Datei die Größenobergrenze überschreitet oder die erste Zeile unlesbar ist. Der Flush erzwingt keine Wartung mehr; `ForceMaintenanceSoon` ist entfallen.
+
+Zusätzlich: Werden bei einer Rettungsübernahme Datensätze angehängt, die älter als die Retention sind, wird eine Wartung angefordert (sie stehen am Dateiende und wären über die erste Zeile nicht erkennbar).
+
+Für Nachweis und Regression zählt `TrafficUsageLog` die vollständigen Analysen (`RotationScanCount`, `RotationScanBytes`, intern).
+
+### 18.3 Messung (identische Bedingungen, 5,0 MB / 120 000 Zeilen, 30 Flush-Zyklen)
+
+| Stand | Gesamtdauer | längster Zyklus | vollständige Analysen | gelesene Daten |
+|---|---|---|---|---|
+| vorher `30c381e` | **3 581 ms** | 245 ms | 30 (jeder Flush) | 30 × 5,0 MB |
+| nachher | **143 ms** | 138 ms | **1** | 5,0 MB |
+
+Summen und Datensatzanzahl sind in beiden Läufen identisch (120 030 Zeilen, 150 000/135 000 Bytes).
+
+### 18.4 Nachweise (Tests)
+
+| Test | Prüft |
+|---|---|
+| `TestTrafficUsageMaintenanceSkipsFullScanForRecentFile` | 12 Flushes, kleine aktuelle Datei → **0** Analysen, Summen exakt |
+| `TestTrafficUsageMaintenanceScansLargeFileOnlyOnce` | 60 000 Zeilen / > 2 MB, 10 Flushes → **genau 1** Analyse, keine Datenlücke |
+| `TestTrafficUsageMaintenanceRotatesRecordsOlderThanRetention` | alte Zeile wird archiviert und komprimiert, zweite Wartung scannt nicht erneut |
+| `TestTrafficUsageMaintenanceRunsAfterRescueImportOfOldRecords` | nach Übernahme alter Rettungsdaten wird rotiert |
+| bestehender Rotationstest mit offener Transaktion | Wartung bleibt gesperrt, bis die Transaktion abgeschlossen ist |
+
+### 18.5 Geänderte Dateien
+
+| Datei | Änderung |
+|---|---|
+| `src\TrafficUsageLog.cs` | Wartungsbedarf über erste Zeile/Größe/Archivgröße, `ForceMaintenanceSoon` entfernt, Rotationszähler, Wartungsanforderung nach Übernahme alter Datensätze |
+| `tests\TrafficView.SmokeTests.cs` | vier neue Wartungstests |
+| `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, H-04-Status auf behoben |
