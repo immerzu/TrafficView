@@ -1398,3 +1398,42 @@ P-01 ✅ · P-02 ✅ · P-03 ✅ · P-04 ✅ · P-05 ✅ · P-06 ✅ · P-07 ✅
 **Qualitätsbewertung: 8 von 10.** Begründung: Datenintegrität, Release-Sicherheit, Adapterlogik, Export und Pfadeschutz sind jetzt durch Tests belegt; die Darstellung blieb unverändert. Abzug für die nicht automatisierte Bedienprüfung, die vier nicht bestätigten Rendering-Punkte und die verbleibenden Restrisiken bei hartem Prozessende und gesperrten Dateien.
 
 **Freigabereife für 1.4.41:** technisch freigegeben. Offen sind ausschließlich dokumentierte Restrisiken und manuelle UI-Punkte; keine bekannten kritischen oder hohen Fehler.
+---
+
+## 27. Nachtrag TV-GROSS-003 (2026-11-25): Abschlusspruefung
+
+### 27.1 Technische Absicherung
+
+| Punkt | Ergebnis |
+|---|---|
+| Code-Repository-Restore | **Sandbox-Test ergaenzt** (`Test-CodeRepositoryRestoreSandbox`): echtes Repo, Backup, zweiter Commit, Restore mit Pipe-Eingaben; HEAD und Dateiinhalt wiederhergestellt, alter Stand als `*.vor-restore-*` erhalten. |
+| Gefundener Fehler | `git checkout -b` nach `git init` scheiterte am bereits angelegten Branch und `ErrorActionPreference=Stop` brach am stderr ab. Behoben: lokaler Branch wird erkannt, `reset --hard` statt Doppelanlage, git-Aufrufe mit `Continue`; zusaetzlich brach `Backup-CodeRepository.ps1` in Repos ohne `origin` ab (jetzt abgesichert). |
+| `-AllowRunningApp` | Backup-Manifest traegt jetzt `RunningAppWarning=1`; eine bewusst bei laufender App erstellte Sicherung ist damit nachvollziehbar markiert. |
+| `TrafficView.exitwarnung.txt` | Enthaelt nur UTC-Zeit und eine generische Meldung (keine personenbezogenen Daten). Beide Release-Skripte schliessen sie aus Verzeichnis- und ZIP-Pruefung aus, `.gitignore` deckt sie ab. Nachweis: Datenschutz-Szenario legt die Datei in `dist` und findet sie in keinem ZIP. |
+| Datenverlustgrenzen | Siehe 27.4. |
+
+### 27.2 Praktische Pruefung (isolierte Portable-Kopie)
+
+| Punkt | Ergebnis |
+|---|---|
+| Start | fuenf Starts, jeweils Prozess laeuft, Log `PortableMode=yes`, Startup bereit nach ~250 ms |
+| Anzeigemodi | Standard, MiniGraph, MiniSoft, Simple, SimpleBlue gestartet; Screenshots zeigen unterschiedliche Darstellungen (Ring vs. blaues Panel) |
+| Traffic | 30 MB Download: Anzeige 7,8 MB/s DL / 678 KB/s UL; `Verbrauch.txt` mit 38 Datensaetzen |
+| Instanzschutz | zweite Instanz blockiert, Log-Eintrag vorhanden |
+| Taskleiste | Start im Taskbar-Modus, eigenes Fenster sichtbar |
+| Transparenz 0 % | Start ohne Fehler |
+| Neustart | mit vorhandenen Daten erfolgreich |
+| Nicht durchgefuehrt | Menue, Kalibrierungsdialog, CSV-Export, Loeschbestaetigung, Sprachwechsel, Skin-Auswahl (keine Skins), DPI 125/150/200, Maustasten |
+
+**Testfehler korrigiert:** Ein erster Lauf schrieb `AdapterId=automatic` statt `__AUTO__` in die Test-INI; die App zeigte 0 B/s. Das war ein Fehler des Testaufbaus, nicht des Programms.
+
+### 27.3 Auditabschluss
+
+Zaehlung unveraendert: **103 Befunde**, 90 behoben, 3 teilweise (R-05, R-07, R-08), 4 widerlegt, 6 nicht bestaetigt/nicht relevant, 0 offen. Alle 13 Pakete abgeschlossen. Der vollstaendige Testlauf ist gruen; `git diff --check` ist 0.
+
+### 27.4 Unvermeidbare Datenverlustgrenzen
+
+- **Hartes Prozessende** (Task-Manager, Stromausfall): bis zu 5 s bzw. 8 Datensaetze; der `ProcessExit`-Hook greift nur bei regulaerem Ende.
+- **Dauerhaft ausgefallener Datentraeger**: weder Flush noch Rettungsdatei moeglich; die Meldung wird beim naechsten Start nachgeholt, wenn der Datentraeger wieder schreibbar ist.
+- **Dauerhaft gesperrte Rettungsdatei**: Die Archivierung bleibt gesperrt (Bytepositions-Nachweis), die Diagnose nennt Dateizahl und Alter der Transaktion.
+- **Kein Zustand garantiert Datenverlustfreiheit**; die Grenzen sind bewusst konservativ (keine Loeschung ungesicherter Daten).

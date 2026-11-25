@@ -181,7 +181,9 @@ function Write-BackupManifest {
 
         [Parameter(Mandatory = $true)]
         [AllowEmptyCollection()]
-        [object[]]$Files
+        [object[]]$Files,
+
+        [switch]$RunningAppWarning
     )
 
     $manifestLines = @(
@@ -191,6 +193,12 @@ function Write-BackupManifest {
         "FileCount=$($Files.Count)",
         "Files=Name|Length|Sha256"
     )
+
+    if ($RunningAppWarning.IsPresent) {
+        # Mit -AllowRunningApp kann die App waehrend der Sicherung schreiben; der
+        # Hinweis bleibt im Manifest nachvollziehbar.
+        $manifestLines += "RunningAppWarning=1"
+    }
 
     foreach ($file in @($Files | Sort-Object Name)) {
         $hash = Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256
@@ -359,7 +367,7 @@ if ($Mode -eq "Backup") {
             }
         }
 
-        Write-BackupManifest -TargetDirectory $targetDirectory -SourceDirectory $fullAppDirectory -Files $files
+        Write-BackupManifest -TargetDirectory $targetDirectory -SourceDirectory $fullAppDirectory -Files $files -RunningAppWarning:$AllowRunningApp
     }
     catch {
         if (Test-Path -LiteralPath $targetDirectory) {

@@ -19,6 +19,8 @@ dist/Verbrauch.txt
 dist/Verbrauch.archiv.txt
 dist/Verbrauch.archiv.*.txt.gz
 dist/Verbrauch.notgespeichert*
+/TrafficView.exitwarnung.txt
+dist/TrafficView.exitwarnung.txt
 
 /TrafficView.settings.ini
 /TrafficView.settings.ini_
@@ -27,6 +29,7 @@ dist/Verbrauch.notgespeichert*
 /Verbrauch.txt
 /Verbrauch.archiv.txt
 /Verbrauch.notgespeichert*
+/TrafficView.exitwarnung.txt
 *.build_backup
 *.txt_
 .reasonix/

@@ -814,6 +814,113 @@ function Test-CodeRepositoryBackupSandbox {
     }
 }
 
+function Test-CodeRepositoryRestoreSandbox {
+    $tempRoot = Join-Path $env:TEMP ("TrafficViewCodeRestore_" + [Guid]::NewGuid().ToString("N"))
+    $repoDir = Join-Path $tempRoot "repo"
+    $backupRoot = Join-Path $tempRoot "backups"
+    $scriptPath = Join-Path $repoDir "Backup-CodeRepository.ps1"
+
+    try {
+        New-Item -ItemType Directory -Force -Path $repoDir | Out-Null
+        New-Item -ItemType Directory -Force -Path (Join-Path $tempRoot "TrafficView\docs") | Out-Null
+        Copy-Item -LiteralPath (Join-Path $repoRoot "Backup-CodeRepository.ps1") -Destination $repoDir -Force
+
+        Set-Content -LiteralPath (Join-Path $tempRoot "AGENTS.md") -Value "Sandbox" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $tempRoot "TrafficView\README.md") -Value "Sandbox" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $tempRoot "TrafficView\Manual.txt") -Value "Sandbox" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $tempRoot "TrafficView\docs\manual-test-log.md") -Value "Sandbox" -Encoding UTF8
+
+        Push-Location $repoDir
+        $previousErrorActionPreference = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            & git init 2>$null | Out-Null
+            & git config user.email "sandbox@example.invalid" 2>$null
+            & git config user.name "Sandbox" 2>$null
+            Set-Content -LiteralPath (Join-Path $repoDir "datei.txt") -Value "alt" -Encoding UTF8
+            & git add . 2>$null | Out-Null
+            & git commit -m "alt" 2>$null | Out-Null
+            $headCommit = (& git rev-parse HEAD).Trim()
+            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($headCommit)) {
+                throw "Sandbox-Repository konnte nicht initialisiert werden."
+            }
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+            Pop-Location
+        }
+
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $scriptPath -Mode Backup -BackupRoot $backupRoot 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Backup-CodeRepository.ps1 ist in der Restore-Sandbox fehlgeschlagen."
+        }
+
+        $bundle = @(Get-ChildItem -LiteralPath $backupRoot -Recurse -File -Filter "TrafficView.git.bundle" | Select-Object -First 1)
+        if ($bundle.Count -eq 0) {
+            throw "Restore-Sandbox: kein Git-Bundle erzeugt."
+        }
+
+        $backupDirectory = Split-Path -Parent $bundle[0].FullName
+
+        # Neuer Commit nach dem Backup: Der Restore muss den gesicherten Stand liefern.
+        Push-Location $repoDir
+        $ErrorActionPreference = "Continue"
+        try {
+            Set-Content -LiteralPath (Join-Path $repoDir "datei.txt") -Value "neu" -Encoding UTF8
+            & git add . 2>$null | Out-Null
+            & git commit -m "neu" 2>$null | Out-Null
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+            Pop-Location
+        }
+
+        $inputPath = Join-Path $tempRoot "restore-input.txt"
+        $stdoutPath = Join-Path $tempRoot "restore-out.txt"
+        $stderrPath = Join-Path $tempRoot "restore-err.txt"
+        Set-Content -LiteralPath $inputPath -Value "`nj`nj" -NoNewline
+
+        $process = Start-Process -FilePath "powershell" `
+            -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $scriptPath, "-Mode", "Restore", "-BackupPath", $backupDirectory) `
+            -WorkingDirectory $tempRoot `
+            -RedirectStandardInput $inputPath `
+            -RedirectStandardOutput $stdoutPath `
+            -RedirectStandardError $stderrPath `
+            -PassThru `
+            -Wait
+
+        if ($process.ExitCode -ne 0) {
+            $errorText = ""
+            if (Test-Path -LiteralPath $stderrPath) { $errorText = [System.IO.File]::ReadAllText($stderrPath) }
+            throw "Restore in der Sandbox ist fehlgeschlagen (Exit $($process.ExitCode)): $errorText"
+        }
+
+        $restoredDirectory = Join-Path $tempRoot "TrafficView"
+        if (-not (Test-Path -LiteralPath (Join-Path $restoredDirectory ".git"))) {
+            throw "Restore-Sandbox: wiederhergestelltes Repository fehlt."
+        }
+
+        $restoredHead = (& git -C $restoredDirectory rev-parse HEAD).Trim()
+        if ($restoredHead -ne $headCommit) {
+            throw "Restore-Sandbox: HEAD '$restoredHead' entspricht nicht dem Backup-HEAD '$headCommit'."
+        }
+
+        $restoredContent = [System.IO.File]::ReadAllText((Join-Path $restoredDirectory "datei.txt"))
+        if ($restoredContent.Trim() -ne "alt") {
+            throw "Restore-Sandbox: der gesicherte Dateiinhalt wurde nicht wiederhergestellt."
+        }
+
+        if (@(Get-ChildItem -LiteralPath $tempRoot -Directory -Filter "TrafficView.vor-restore-*" -ErrorAction SilentlyContinue).Count -eq 0) {
+            throw "Restore-Sandbox: der vorhandene Stand wurde nicht beiseitegelegt."
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempRoot) {
+            Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Test-LanguageFileSyntax {
     $path = Join-Path $repoRoot "TrafficView.languages.ini"
     if (-not (Test-Path -LiteralPath $path)) {
@@ -958,6 +1065,7 @@ Test-UserDataRestoreRequiresManifest
 Test-UserDataBackupRefusesRunningApp
 Test-CodeRepositoryRestoreSafety
 Test-CodeRepositoryBackupSandbox
+Test-CodeRepositoryRestoreSandbox
 Test-LanguageFileSyntax
 Test-ImportSkinRejectsInvalidTargetId
 Test-PortableReleaseSha256

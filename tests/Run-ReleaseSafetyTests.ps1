@@ -204,6 +204,7 @@ try {
     Set-Content -LiteralPath (Join-Path $privacyDist "Verbrauch.archiv.2026-05.txt.gz") -Value "gz" -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $privacyDist "TrafficView.settings.ini") -Value "LanguageCode=de" -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $privacyDist "TrafficView.settings.ini.build_backup") -Value "backup" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $privacyDist "TrafficView.exitwarnung.txt") -Value "warnung" -Encoding ASCII
 
     $exitCode = Invoke-ScriptProcess -ScriptPath (Join-Path $privacySandbox "portable-release.ps1") -OutputPrefix (Join-Path $tempRoot "privacy-run") -Arguments @(
         "-OutputRoot", $privacyOutput
@@ -228,7 +229,7 @@ try {
 
         $entries = Get-ZipEntryNames -ZipPath $legacyZip
         $forbidden = @($entries | Where-Object {
-            $_ -match "Verbrauch\.notgespeichert" -or $_ -like "*.meta" -or $_ -match "(^|/)Verbrauch" -or $_ -like "*.build_backup"
+            $_ -match "Verbrauch\.notgespeichert" -or $_ -like "*.meta" -or $_ -match "(^|/)Verbrauch" -or $_ -like "*.build_backup" -or $_ -like "*exitwarnung*"
         })
 
         if ($forbidden.Count -gt 0) {

@@ -352,6 +352,8 @@ try {
 
     New-Item -ItemType Directory -Force -Path $targetRepoPath | Out-Null
     Push-Location $targetRepoPath
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     try {
         & git init
         if ($LASTEXITCODE -ne 0) { throw "git init fehlgeschlagen." }
@@ -367,9 +369,17 @@ try {
             $branches = @("main")
         }
 
+        $localBranches = @(& git branch --format='%(refname:short)')
         foreach ($branch in $branches) {
             Write-Host "  Stelle Branch wieder her: $branch"
-            & git checkout -b $branch "bundle-source/$branch" 2>$null
+            if ($localBranches -contains $branch) {
+                # git init legt bereits einen (ungeborenen) Branch an; Namen nicht doppelt anlegen.
+                & git checkout $branch 2>$null
+                & git reset --hard "bundle-source/$branch" 2>$null
+            }
+            else {
+                & git checkout -b $branch "bundle-source/$branch" 2>$null
+            }
         }
 
         $defaultBranch = $branches | Where-Object { $_ -eq "main" -or $_ -eq "master" } | Select-Object -First 1
@@ -385,6 +395,7 @@ try {
         & git tag -l
     }
     finally {
+        $ErrorActionPreference = $previousErrorActionPreference
         Pop-Location
     }
 

@@ -231,7 +231,8 @@ function Test-NoPrivateRuntimeFiles {
         $_.Name -like "Verbrauch*.txt_" -or
         $_.Name -like "Verbrauch*.txt.gz" -or
         $_.Name -like "Verbrauch*.meta" -or
-        $_.Name -like "*.build_backup"
+        $_.Name -like "*.build_backup" -or
+        $_.Name -eq "TrafficView.exitwarnung.txt"
     }
 
     if ($forbiddenFiles) {
@@ -323,7 +324,8 @@ function Test-ZipEntryIsForbidden {
         $leafName -like "Verbrauch*.txt_" -or
         $leafName -like "Verbrauch*.txt.gz" -or
         $leafName -like "Verbrauch*.meta" -or
-        $leafName -like "*.build_backup"
+        $leafName -like "*.build_backup" -or
+        $leafName -eq "TrafficView.exitwarnung.txt"
     )
 }
 
