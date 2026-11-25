@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Threading;
 
 namespace TrafficView
 {
@@ -50,6 +52,12 @@ namespace TrafficView
                 TestTrafficUsageLogRejectsEmptySamplesAndCountsPendingUsage();
                 TestTrafficUsageLogHandlesLargeFilesAndInvalidRecords();
                 TestTrafficUsageLogAppendsAfterPartialLine();
+                TestTrafficUsageBackgroundFlushStaysResponsive();
+                TestTrafficUsageBackgroundFlushHandlesConcurrentWriters();
+                TestTrafficUsageSummariesStayConsistentDuringBackgroundFlush();
+                TestTrafficUsageClearAllWaitsForBackgroundFlush();
+                TestTrafficUsageShutdownFlushesPendingRecords();
+                TestTrafficUsageShutdownKeepsPendingDataWhenFileIsLocked();
                 TestTrafficUsageLogRoundTrip();
                 TestTrafficUsageLogCsvInjectionPrevention();
                 TestTrafficUsageLogExportBlocksCompressedArchiveTarget();
@@ -78,6 +86,7 @@ namespace TrafficView
             CleanupFile(MonitorSettingsTestPaths.SettingsBackupPath);
             CleanupFile(TrafficUsageLog.GetUsageFilePath());
             CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
             CleanupCompressedUsageArchives();
             CleanupFile(ExportPath);
             CleanupDirectory(Path.Combine(BaseDirectory, "Skins"));
@@ -522,6 +531,325 @@ namespace TrafficView
             AssertEqual(8L, summaries.Daily.UploadBytes, "Appended usage should remain parseable after a partial invalid line.");
 
             AssertTrue(log.ClearAll(), "Usage data with a partial line should be clearable.");
+        }
+
+        private static void TestTrafficUsageBackgroundFlushStaysResponsive()
+        {
+            const int lockDurationSeconds = 30;
+            const int sampleIntervalMilliseconds = 100;
+            const long sampleDownloadBytes = 1000L;
+            const long sampleUploadBytes = 500L;
+
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-background",
+                "Background Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            long expectedDownloadBytes = 0L;
+            long expectedUploadBytes = 0L;
+            double worstMilliseconds = 0D;
+
+            using (FileStream lockStream = new FileStream(
+                TrafficUsageLog.GetUsageFilePath(),
+                FileMode.Create,
+                FileAccess.ReadWrite,
+                FileShare.None))
+            {
+                Stopwatch window = Stopwatch.StartNew();
+                int sampleCount = (lockDurationSeconds * 1000) / sampleIntervalMilliseconds;
+
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    Stopwatch sample = Stopwatch.StartNew();
+                    AssertTrue(
+                        log.QueueUsage(settings, sampleDownloadBytes, sampleUploadBytes),
+                        "A measurement sample should be queued while the usage file is locked.");
+                    log.RequestFlush();
+                    sample.Stop();
+
+                    if (sample.Elapsed.TotalMilliseconds > worstMilliseconds)
+                    {
+                        worstMilliseconds = sample.Elapsed.TotalMilliseconds;
+                    }
+
+                    expectedDownloadBytes += sampleDownloadBytes;
+                    expectedUploadBytes += sampleUploadBytes;
+
+                    int remainingMilliseconds = ((i + 1) * sampleIntervalMilliseconds) - (int)window.ElapsedMilliseconds;
+                    if (remainingMilliseconds > 0)
+                    {
+                        Thread.Sleep(remainingMilliseconds);
+                    }
+                }
+
+                while (window.Elapsed.TotalSeconds < lockDurationSeconds)
+                {
+                    Thread.Sleep(50);
+                }
+            }
+
+            AssertTrue(
+                worstMilliseconds < 50D,
+                string.Format(
+                    "A usage measurement event must stay below 50 ms while the usage file is locked. Worst={0:0.0} ms.",
+                    worstMilliseconds));
+
+            AssertTrue(
+                WaitForPendingUsage(log, 20000),
+                "Pending usage records should be written after the file lock is released.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+            AssertEqual(
+                expectedDownloadBytes,
+                summaries.Daily.DownloadBytes,
+                "Download bytes measured during the lock should be stored exactly once.");
+            AssertEqual(
+                expectedUploadBytes,
+                summaries.Daily.UploadBytes,
+                "Upload bytes measured during the lock should be stored exactly once.");
+
+            AssertTrue(
+                log.Shutdown(TimeSpan.FromSeconds(5)),
+                "Shutdown should succeed after the background flush caught up.");
+        }
+
+        private static void TestTrafficUsageBackgroundFlushHandlesConcurrentWriters()
+        {
+            const int writerCount = 4;
+            const int samplesPerWriter = 250;
+
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-concurrent",
+                "Concurrent Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            Exception writerFailure = null;
+            Thread[] writers = new Thread[writerCount];
+
+            for (int writerIndex = 0; writerIndex < writerCount; writerIndex++)
+            {
+                writers[writerIndex] = new Thread(delegate()
+                {
+                    try
+                    {
+                        for (int i = 0; i < samplesPerWriter; i++)
+                        {
+                            if (!log.QueueUsage(settings, 100L, 50L))
+                            {
+                                throw new InvalidOperationException("Concurrent usage sample was rejected.");
+                            }
+
+                            log.RequestFlush();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        writerFailure = ex;
+                    }
+                });
+                writers[writerIndex].Start();
+            }
+
+            for (int writerIndex = 0; writerIndex < writerCount; writerIndex++)
+            {
+                writers[writerIndex].Join();
+            }
+
+            AssertTrue(writerFailure == null, "Concurrent usage writers must not fail: " + writerFailure);
+
+            AssertTrue(
+                log.Shutdown(TimeSpan.FromSeconds(10)),
+                "Shutdown should flush all concurrently queued usage records.");
+
+            AssertEqual(0, log.PendingRecordCount, "No usage record should stay pending after shutdown.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+            AssertEqual(
+                (long)(writerCount * samplesPerWriter * 100),
+                summaries.Daily.DownloadBytes,
+                "Concurrent writers must not duplicate or lose download bytes.");
+            AssertEqual(
+                (long)(writerCount * samplesPerWriter * 50),
+                summaries.Daily.UploadBytes,
+                "Concurrent writers must not duplicate or lose upload bytes.");
+
+            string[] storedLines = File.ReadAllLines(TrafficUsageLog.GetUsageFilePath());
+            AssertEqual(
+                writerCount * samplesPerWriter,
+                storedLines.Length,
+                "Every concurrently queued usage record should be stored exactly once.");
+        }
+
+        private static void TestTrafficUsageSummariesStayConsistentDuringBackgroundFlush()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-statistics",
+                "Statistics Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            for (int i = 0; i < 200; i++)
+            {
+                AssertTrue(log.QueueUsage(settings, 10L, 5L), "Statistics sample should be queued.");
+            }
+
+            log.RequestFlush();
+
+            long previousTotalBytes = -1L;
+            for (int i = 0; i < 100; i++)
+            {
+                long currentTotalBytes = log.GetSummaries(settings).Daily.TotalBytes;
+                AssertTrue(
+                    currentTotalBytes >= previousTotalBytes,
+                    "Daily totals must never decrease while a background flush is running.");
+                previousTotalBytes = currentTotalBytes;
+                Thread.Sleep(5);
+            }
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should flush statistics samples.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+            AssertEqual(2000L, summaries.Daily.DownloadBytes, "Statistics download sum should match the queued samples.");
+            AssertEqual(1000L, summaries.Daily.UploadBytes, "Statistics upload sum should match the queued samples.");
+        }
+
+        private static void TestTrafficUsageClearAllWaitsForBackgroundFlush()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-clear",
+                "Clear Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            for (int i = 0; i < 100; i++)
+            {
+                AssertTrue(log.QueueUsage(settings, 10L, 1L), "Clear test sample should be queued.");
+            }
+
+            log.RequestFlush();
+
+            AssertTrue(log.ClearAll(), "Clearing usage data must succeed while a flush is running.");
+            AssertEqual(0, log.PendingRecordCount, "Clearing must also discard pending usage records.");
+            AssertTrue(!File.Exists(TrafficUsageLog.GetUsageFilePath()), "The active usage file should be gone after clearing.");
+            AssertEqual(0L, log.GetSummaries(settings).Daily.TotalBytes, "Totals should be zero right after clearing.");
+
+            for (int i = 0; i < 5; i++)
+            {
+                AssertTrue(log.QueueUsage(settings, 7L, 3L), "Usage after clearing should be queued again.");
+            }
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should flush usage recorded after clearing.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+            AssertEqual(35L, summaries.Daily.DownloadBytes, "Download bytes after clearing should be stored exactly once.");
+            AssertEqual(15L, summaries.Daily.UploadBytes, "Upload bytes after clearing should be stored exactly once.");
+        }
+
+        private static void TestTrafficUsageShutdownFlushesPendingRecords()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-shutdown",
+                "Shutdown Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            for (int i = 0; i < 5; i++)
+            {
+                AssertTrue(log.QueueUsage(settings, 11L, 13L), "Shutdown test sample should be queued.");
+            }
+
+            AssertTrue(
+                log.Shutdown(TimeSpan.FromSeconds(5)),
+                "Shutdown should flush pending usage records that were never requested for background flush.");
+
+            AssertEqual(0, log.PendingRecordCount, "Shutdown must not leave pending usage records behind.");
+
+            string[] storedLines = File.ReadAllLines(TrafficUsageLog.GetUsageFilePath());
+            AssertEqual(5, storedLines.Length, "Shutdown should store every pending usage record exactly once.");
+        }
+
+        private static void TestTrafficUsageShutdownKeepsPendingDataWhenFileIsLocked()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-rescue",
+                "Rescue Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            bool shutdownResult;
+
+            using (FileStream lockStream = new FileStream(
+                TrafficUsageLog.GetUsageFilePath(),
+                FileMode.Create,
+                FileAccess.ReadWrite,
+                FileShare.None))
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    AssertTrue(log.QueueUsage(settings, 20L, 30L), "Rescue test sample should be queued.");
+                }
+
+                shutdownResult = log.Shutdown(TimeSpan.FromSeconds(2));
+            }
+
+            AssertTrue(
+                shutdownResult,
+                "Shutdown should report that pending usage data was preserved in the rescue file.");
+            AssertEqual(0, log.PendingRecordCount, "Rescued usage records should no longer be pending.");
+
+            string rescuePath = TrafficUsageLog.GetUsageRescueFilePath();
+            AssertTrue(File.Exists(rescuePath), "A rescue file should be written when the usage file cannot be written at shutdown.");
+
+            string[] rescueLines = File.ReadAllLines(rescuePath);
+            AssertEqual(3, rescueLines.Length, "The rescue file should contain every pending usage record.");
+        }
+
+        private static bool WaitForPendingUsage(TrafficUsageLog log, int timeoutMilliseconds)
+        {
+            Stopwatch elapsed = Stopwatch.StartNew();
+            while (elapsed.ElapsedMilliseconds < timeoutMilliseconds)
+            {
+                if (log.PendingRecordCount == 0)
+                {
+                    return true;
+                }
+
+                Thread.Sleep(50);
+            }
+
+            return log.PendingRecordCount == 0;
         }
 
         private static void TestAppLogRotatesLargeLogFile()

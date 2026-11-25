@@ -57,7 +57,6 @@ namespace TrafficView
         private SharedMenuOpenSource sharedMenuOpenSource;
         private MonitorSettings settings;
         private readonly TrafficUsageLog trafficUsageLog;
-        private DateTime lastTrafficUsageFlushUtc = DateTime.MinValue;
 
         public TrafficViewContext()
         {
@@ -227,7 +226,7 @@ namespace TrafficView
         protected override void ExitThreadCore()
         {
             this.PersistCurrentSettings(true);
-            this.trafficUsageLog.FlushPending();
+            this.trafficUsageLog.Shutdown(TimeSpan.FromSeconds(5));
             this.notifyIcon.Visible = false;
             this.notifyIcon.Dispose();
             this.sharedMenu.Dispose();

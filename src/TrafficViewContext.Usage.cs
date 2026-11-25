@@ -8,11 +8,9 @@ namespace TrafficView
     {
         private UsageWindowData CreateUsageWindowData()
         {
-            if (this.trafficUsageLog.PendingRecordCount > 0 &&
-                this.trafficUsageLog.FlushPending())
-            {
-                this.lastTrafficUsageFlushUtc = DateTime.UtcNow;
-            }
+            // Speicherung anstossen und Summen unter demselben Schutz lesen; die
+            // ausstehenden Zeilen sind in den Summen enthalten.
+            this.trafficUsageLog.RequestFlush();
 
             TrafficUsageSummaries summaries = this.trafficUsageLog.GetSummaries(this.settings);
 
@@ -25,13 +23,7 @@ namespace TrafficView
 
         private bool ClearUsageData()
         {
-            bool cleared = this.trafficUsageLog.ClearAll();
-            if (cleared)
-            {
-                this.lastTrafficUsageFlushUtc = DateTime.UtcNow;
-            }
-
-            return cleared;
+            return this.trafficUsageLog.ClearAll();
         }
 
         private bool ExportUsageData(string targetPath)

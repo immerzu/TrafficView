@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Threading;
 
 namespace TrafficView
 {
@@ -59,9 +60,23 @@ namespace TrafficView
         private const string CompressedArchiveFileNamePrefix = "Verbrauch.archiv.";
         private const string CompressedArchiveFileNameSuffix = ".txt.gz";
         private const long MaxActiveUsageFileBytes = 2L * 1024L * 1024L;
+        private const string UsageRescueFileName = "Verbrauch.notgespeichert.txt";
+        private const int FlushPendingRecordThreshold = 8;
+        private const int FlushIntervalSeconds = 15;
+        private const int FlushWorkerPollIntervalMs = 1000;
+        private const int FlushRetryBaseDelayMs = 5000;
+        private const int FlushRetryMaxDelayMs = 60000;
         private readonly object syncRoot = new object();
+        private readonly object operationGate = new object();
+        private readonly object workerSync = new object();
         private readonly List<string> pendingLines = new List<string>();
+        private readonly AutoResetEvent flushSignal = new AutoResetEvent(false);
         private DateTime lastMaintenanceUtc = DateTime.MinValue;
+        private DateTime lastSuccessfulFlushUtc = DateTime.MinValue;
+        private DateTime nextFlushAttemptUtc = DateTime.MinValue;
+        private int consecutiveFlushFailures;
+        private Thread flushWorker;
+        private bool shutdownRequested;
 
         public int PendingRecordCount
         {
@@ -105,7 +120,77 @@ namespace TrafficView
             return true;
         }
 
+        /// <summary>
+        /// Fordert eine baldige Speicherung an, ohne den aufrufenden Thread zu blockieren.
+        /// Es laeuft immer hoechstens ein Hintergrundauftrag; weitere Anforderungen werden
+        /// zusammengefasst.
+        /// </summary>
+        public void RequestFlush()
+        {
+            if (this.IsShutdownRequested())
+            {
+                return;
+            }
+
+            this.EnsureFlushWorkerStarted();
+
+            if (this.IsShutdownRequested())
+            {
+                return;
+            }
+
+            this.flushSignal.Set();
+        }
+
+        /// <summary>
+        /// Beendet den Hintergrundauftrag und speichert ausstehende Daten im Rahmen der
+        /// angegebenen Frist. Gibt false zurueck, wenn Daten nicht gespeichert werden konnten.
+        /// </summary>
+        public bool Shutdown(TimeSpan timeout)
+        {
+            DateTime deadline = DateTime.UtcNow + timeout;
+            Thread worker;
+
+            lock (this.workerSync)
+            {
+                this.shutdownRequested = true;
+                worker = this.flushWorker;
+            }
+
+            if (worker != null)
+            {
+                this.flushSignal.Set();
+
+                TimeSpan remaining = deadline - DateTime.UtcNow;
+                if (remaining > TimeSpan.Zero && !worker.Join(remaining))
+                {
+                    AppLog.WarnOnce(
+                        "traffic-usage-flush-worker-stop-timeout",
+                        "Der Hintergrund-Schreibvorgang fuer Verbrauchsdaten wurde nicht rechtzeitig beendet.");
+                }
+            }
+
+            bool flushed = this.TryFlushPendingUntil(deadline);
+
+            if (!flushed)
+            {
+                // Letzter Ausweg: die Zeilen unveraendert in eine Rettungsdatei schreiben,
+                // damit sie beim Prozessende nicht verloren gehen.
+                flushed = this.TryPersistPendingToRescueFile();
+            }
+
+            return flushed;
+        }
+
         public bool FlushPending()
+        {
+            lock (this.operationGate)
+            {
+                return this.FlushPendingLocked();
+            }
+        }
+
+        private bool FlushPendingLocked()
         {
             this.RunMaintenanceIfNeeded();
 
@@ -134,6 +219,109 @@ namespace TrafficView
                 }
 
                 this.RunMaintenanceIfNeeded();
+                this.RegisterFlushResult(true);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                lock (this.syncRoot)
+                {
+                    this.pendingLines.InsertRange(0, linesToWrite);
+                }
+
+                this.RegisterFlushResult(false);
+
+                AppLog.WarnOnce(
+                    "traffic-usage-flush-failed",
+                    string.Format("Verbrauchsdaten konnten nicht nach '{0}' geschrieben werden.", path),
+                    ex);
+                return false;
+            }
+        }
+
+        private bool TryFlushPendingUntil(DateTime deadline)
+        {
+            TimeSpan remaining = deadline - DateTime.UtcNow;
+            if (remaining < TimeSpan.Zero)
+            {
+                remaining = TimeSpan.Zero;
+            }
+
+            if (!Monitor.TryEnter(this.operationGate, remaining))
+            {
+                return false;
+            }
+
+            try
+            {
+                return this.FlushPendingLocked();
+            }
+            finally
+            {
+                Monitor.Exit(this.operationGate);
+            }
+        }
+
+        private void RegisterFlushResult(bool succeeded)
+        {
+            if (succeeded)
+            {
+                lock (this.syncRoot)
+                {
+                    this.lastSuccessfulFlushUtc = DateTime.UtcNow;
+                }
+
+                lock (this.workerSync)
+                {
+                    this.consecutiveFlushFailures = 0;
+                    this.nextFlushAttemptUtc = DateTime.MinValue;
+                }
+
+                return;
+            }
+
+            lock (this.workerSync)
+            {
+                this.consecutiveFlushFailures++;
+                int delayMilliseconds = FlushRetryBaseDelayMs * this.consecutiveFlushFailures;
+                if (delayMilliseconds > FlushRetryMaxDelayMs)
+                {
+                    delayMilliseconds = FlushRetryMaxDelayMs;
+                }
+
+                this.nextFlushAttemptUtc = DateTime.UtcNow.AddMilliseconds(delayMilliseconds);
+            }
+        }
+
+        private bool TryPersistPendingToRescueFile()
+        {
+            // Bewusst ohne operationGate: die Rettungsdatei ist eine eigene Datei, und
+            // beim Beenden darf ein noch laufender Schreibvorgang das Retten nicht blockieren.
+            List<string> linesToWrite;
+            lock (this.syncRoot)
+            {
+                if (this.pendingLines.Count == 0)
+                {
+                    return true;
+                }
+
+                linesToWrite = new List<string>(this.pendingLines);
+                this.pendingLines.Clear();
+            }
+
+            string rescuePath = GetUsageRescueFilePath();
+
+            try
+            {
+                EnsureUsageDirectoryExists();
+                AtomicAppendAllLines(rescuePath, linesToWrite);
+
+                AppLog.WarnOnce(
+                    "traffic-usage-rescued",
+                    string.Format(
+                        "{0} Verbrauchssaetze wurden beim Beenden nach '{1}' gesichert, weil die Verbrauchsdatei nicht geschrieben werden konnte.",
+                        linesToWrite.Count,
+                        rescuePath));
                 return true;
             }
             catch (Exception ex)
@@ -144,13 +332,119 @@ namespace TrafficView
                 }
 
                 AppLog.WarnOnce(
-                    "traffic-usage-flush-failed",
-                    string.Format("Verbrauchsdaten konnten nicht nach '{0}' geschrieben werden.", path),
+                    "traffic-usage-rescue-failed",
+                    string.Format(
+                        "{0} Verbrauchssaetze konnten beim Beenden nicht gesichert werden.",
+                        linesToWrite.Count),
                     ex);
                 return false;
             }
         }
+
+        private bool IsShutdownRequested()
+        {
+            lock (this.workerSync)
+            {
+                return this.shutdownRequested;
+            }
+        }
+
+        private void EnsureFlushWorkerStarted()
+        {
+            lock (this.workerSync)
+            {
+                if (this.flushWorker != null || this.shutdownRequested)
+                {
+                    return;
+                }
+
+                Thread worker = new Thread(this.FlushWorkerLoop);
+                worker.IsBackground = true;
+                worker.Name = "TrafficView.UsageFlush";
+                this.flushWorker = worker;
+                worker.Start();
+            }
+        }
+
+        private void FlushWorkerLoop()
+        {
+            while (true)
+            {
+                try
+                {
+                    int waitMilliseconds = this.PendingRecordCount > 0
+                        ? FlushWorkerPollIntervalMs
+                        : Timeout.Infinite;
+                    this.flushSignal.WaitOne(waitMilliseconds);
+
+                    if (this.IsShutdownRequested())
+                    {
+                        lock (this.operationGate)
+                        {
+                            this.FlushPendingLocked();
+                        }
+
+                        return;
+                    }
+
+                    if (!this.IsFlushDue())
+                    {
+                        continue;
+                    }
+
+                    lock (this.operationGate)
+                    {
+                        this.FlushPendingLocked();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Der Hintergrundauftrag darf nie sterben, sonst wuerde nicht mehr gespeichert.
+                    AppLog.WarnOnce(
+                        "traffic-usage-flush-worker-failed",
+                        "Der Hintergrund-Schreibvorgang fuer Verbrauchsdaten ist unerwartet fehlgeschlagen.",
+                        ex);
+                    Thread.Sleep(FlushWorkerPollIntervalMs);
+                }
+            }
+        }
+
+        private bool IsFlushDue()
+        {
+            lock (this.workerSync)
+            {
+                if (this.nextFlushAttemptUtc != DateTime.MinValue &&
+                    DateTime.UtcNow < this.nextFlushAttemptUtc)
+                {
+                    return false;
+                }
+            }
+
+            lock (this.syncRoot)
+            {
+                if (this.pendingLines.Count == 0)
+                {
+                    return false;
+                }
+
+                if (this.pendingLines.Count >= FlushPendingRecordThreshold)
+                {
+                    return true;
+                }
+
+                return (DateTime.UtcNow - this.lastSuccessfulFlushUtc).TotalSeconds >= FlushIntervalSeconds;
+            }
+        }
+
         public bool ClearAll()
+        {
+            lock (this.operationGate)
+            {
+                return this.ClearAllLocked();
+            }
+        }
+
+        private bool ClearAllLocked()
         {
             List<string> pendingBackup;
             lock (this.syncRoot)
@@ -169,6 +463,7 @@ namespace TrafficView
                 {
                     MoveToDeleteBackupIfExists(activePath, deleteBackups);
                     MoveToDeleteBackupIfExists(archivePath, deleteBackups);
+                    MoveToDeleteBackupIfExists(GetUsageRescueFilePath(), deleteBackups);
                     foreach (string compressedArchivePath in EnumerateCompressedArchiveFilePaths())
                     {
                         MoveToDeleteBackupIfExists(compressedArchivePath, deleteBackups);
@@ -211,6 +506,14 @@ namespace TrafficView
         }
 
         public TrafficUsageSummaries GetSummaries(MonitorSettings settings)
+        {
+            lock (this.operationGate)
+            {
+                return this.GetSummariesLocked(settings);
+            }
+        }
+
+        private TrafficUsageSummaries GetSummariesLocked(MonitorSettings settings)
         {
             this.RunMaintenanceIfNeeded();
 
@@ -283,6 +586,14 @@ namespace TrafficView
         }
 
         public bool ExportCsv(MonitorSettings settings, string adapterDisplayName, string targetPath)
+        {
+            lock (this.operationGate)
+            {
+                return this.ExportCsvLocked(settings, adapterDisplayName, targetPath);
+            }
+        }
+
+        private bool ExportCsvLocked(MonitorSettings settings, string adapterDisplayName, string targetPath)
         {
             if (string.IsNullOrWhiteSpace(targetPath))
             {
@@ -365,6 +676,11 @@ namespace TrafficView
         public static string GetUsageArchiveFilePath()
         {
             return Path.Combine(GetUsageBaseDirectory(), UsageArchiveFileName);
+        }
+
+        public static string GetUsageRescueFilePath()
+        {
+            return Path.Combine(GetUsageBaseDirectory(), UsageRescueFileName);
         }
 
         public static string GetAdapterKey(MonitorSettings settings)
@@ -1471,10 +1787,13 @@ namespace TrafficView
             int pendingCount;
             DateTime lastMaintenance;
 
-            lock (this.syncRoot)
+            lock (this.operationGate)
             {
-                pendingCount = this.pendingLines.Count;
-                lastMaintenance = this.lastMaintenanceUtc;
+                lock (this.syncRoot)
+                {
+                    pendingCount = this.pendingLines.Count;
+                    lastMaintenance = this.lastMaintenanceUtc;
+                }
             }
 
             bool exists = false;

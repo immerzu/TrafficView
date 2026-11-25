@@ -113,15 +113,8 @@ namespace TrafficView
                 return;
             }
 
-            if (this.trafficUsageLog.PendingRecordCount >= 8 ||
-                this.lastTrafficUsageFlushUtc == DateTime.MinValue ||
-                (DateTime.UtcNow - this.lastTrafficUsageFlushUtc).TotalSeconds >= 15D)
-            {
-                if (this.trafficUsageLog.FlushPending())
-                {
-                    this.lastTrafficUsageFlushUtc = DateTime.UtcNow;
-                }
-            }
+            // Die Speicherung laeuft im Hintergrund; dieser Pfad bleibt frei von Dateizugriffen.
+            this.trafficUsageLog.RequestFlush();
         }
 
         private void ShowSharedMenuFromOverlayLeftClick()

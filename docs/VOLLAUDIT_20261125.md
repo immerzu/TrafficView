@@ -181,6 +181,7 @@ Remove-Item -LiteralPath ($settingsOutputFile + ".build_backup") -Force -ErrorAc
 - **Auswirkung:** Bei gesperrtem/vollem Datenträger ist die App ~0,5 s pro Sekunde blockiert (praktisch unbedienbar), der Puffer wächst mit jeder Messung weiter (1 Hz ⇒ ~86 400 Zeilen/Tag, ~55-90 B/Zeile ⇒ mehrere MB/Tag).
 - **Messung [M]:** `Verbrauch.txt` exklusiv gesperrt, 5 Sätze im Puffer → `FlushPending()` = **False nach 543 ms**, Pending danach **5**. Zweiter Lauf mit 2 000 Sätzen: **526 ms**, Pending **2 000**.
 - **Vorschlag:** Schreibversuche aus dem UI-Thread nehmen (Worker + Queue), Backoff statt 1-s-Retry, Pufferobergrenze mit Sampling/Aggregation.
+- **Status 2026-11-25:** **behoben** durch TV-FIX-003 (siehe §14) — Speicherung läuft in einem einzelnen Hintergrundauftrag, der Messpfad enthält keinen Dateizugriff mehr; Wiederholungen sind zeitlich begrenzt (5-60 s Backoff), ausstehende Zeilen bleiben erhalten.
 
 #### H-04 — Maintenance liest ab 2 MB Dateigröße alle 15 s die komplette Verbrauchsdatei auf dem UI-Thread
 **Datei:** `src\TrafficUsageLog.cs:61`, `:131-136`, `:442-448`, `:477-490`, `:893-897` **[V]**
@@ -200,6 +201,7 @@ Remove-Item -LiteralPath ($settingsOutputFile + ".build_backup") -Force -ErrorAc
 - **Auswirkung:** Bei Dauerlast entsteht die 2-MB-Grenze nach wenigen Stunden; danach steigt der UI-Thread-Aufwand mit der Dateigröße (bei 50 MB ~alle 15 s ein vollständiger Parse). Zusätzlich wächst `GetSummaries` (Verbrauchsfenster) linear mit allen Archiven.
 - **Nachweis:** Codepfad oben; `ForceMaintenanceSoon` (`:442-448`) setzt das Gate zurück; Retention erklärt, warum keine Archivierung stattfindet.
 - **Vorschlag:** Tagesaggregat statt Sekundenzeilen (oder Aggregation beim Flush), Rotation nach Größe unabhängig von der Retention, Maintenance in den Hintergrund.
+- **Status 2026-11-25:** **teilweise behoben** durch TV-FIX-003 — die Maintenance läuft jetzt im Hintergrundauftrag und blockiert den UI-Thread nicht mehr; der vollständige Datei-Parse alle 15 s besteht weiterhin (offen).
 
 #### H-05 — Release-Skript ignoriert den Exit-Code von Build und Asset-Erzeugung
 **Datei:** `Create-PortableRelease.ps1:391-393` **[V]**
@@ -457,8 +459,8 @@ Quelle: `memory\HANDOVER_20260906_hardening.md:22-40`.
 | 4 | Quellenwechsel GetIfEntry2 ↔ IPv4-Fallback | **offen** | `NetworkSnapshot.cs:591-607` (M-06) |
 | 5 | Adapter-Schlüssel = Anzeigename statt `Id` | **teilweise behoben** | Verbrauchslog nutzt jetzt `Id` (**[M]**); Baseline-Policy weiterhin `DisplayName` (`Monitoring.cs:243-246`, M-07) |
 | 6 | Flush-Duplikat bei Teil-Erfolg | **offen** | `TrafficUsageLog.cs:139-146` (Re-Insert des gesamten Batches) |
-| 7 | `lastMaintenanceUtc` ohne Lock | **offen** | `TrafficUsageLog.cs:477-490`; heute nur UI-Thread (Risiko latent) |
-| 8 | UI-Blockade/Retry + unbegrenzter Puffer | **offen, verschärft belegt** | **[M]** 543 ms Blockade, Puffer ohne Cap (H-03) |
+| 7 | `lastMaintenanceUtc` ohne Lock | **behoben** (TV-FIX-003) | Maintenance/Status laufen jetzt unter dem Vorgangs-Lock (`operationGate`) |
+| 8 | UI-Blockade/Retry + unbegrenzter Puffer | **behoben** (TV-FIX-003) | **[M]** Messpfad ohne Dateizugriff, Hintergrundauftrag mit begrenztem Backoff (H-03) |
 | 9 | `PopupLocationX/Y` ohne Clamp beim Laden | **offen** | **[M]** 999999 wird übernommen (N-02) |
 | 10 | CSV-Export nicht atomar | **offen** | `TrafficViewContext.Usage.cs:86-93` (M-09) |
 | 11 | Fonts nie disposed | **im Code offen, Auswirkung widerlegt** | **[M]** Finalizer vorhanden, kein GDI-Wachstum (N-03) |
@@ -679,3 +681,71 @@ Nicht Gegenstand dieses Auftrags und weiterhin offen: Fehler **nach** einem erfo
 | `tests\Run-AllTests.ps1` | neuer Testschritt "Release failure tests" |
 | `tests\Run-ToolingScriptTests.ps1` | neues Testskript in die Syntaxprüfung aufgenommen |
 | `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, Statusvermerk bei H-05 |
+
+---
+
+## 14. Nachtrag TV-FIX-003 (2026-11-25): H-03 behoben
+
+### 14.1 Ursache
+
+`PopupForm_TrafficUsageMeasured` schrieb die Verbrauchsdaten synchron: `QueueUsage` sammelt, `FlushPending` öffnet die Datei, hängt an und wiederholt bei Fehlern mit `FileRetry` (50+150+300 ms `Thread.Sleep`). Bei gesperrter Datei blockierte damit **jedes** Messereignis ~0,53 s auf dem UI-Thread; der ausstehende Puffer wuchs unbegrenzt, weil der Fehler jede Sekunde erneut versucht wurde.
+
+### 14.2 Lösung
+
+| Baustein | Umsetzung |
+|---|---|
+| Nicht blockierender Messpfad | `QueueUsage` + `RequestFlush()`; `RequestFlush` setzt nur ein Signal (`AutoResetEvent`) und startet einmalig einen Hintergrund-Thread |
+| Genau ein Vorgang | `operationGate` serialisiert Flush, Maintenance, Statistik (`GetSummaries`), Export (`ExportCsv`) und `ClearAll` |
+| Begrenzte Wiederholung | Nach einem Fehlschlag 5 s, 10 s, 15 s … maximal 60 s Pause; ausstehende Zeilen bleiben im Puffer |
+| Statistik/Export | gleiche Schranke; ausstehende Zeilen sind in den Summen enthalten, es entsteht kein Fenster ohne Zuordnung |
+| Programmende | `Shutdown(5 s)`: Signal, Join des Workers, letzter Flush unter der Schranke |
+| Kein stiller Verlust | Scheitert der letzte Flush, werden die Zeilen unverändert nach `Verbrauch.notgespeichert.txt` gerettet und protokolliert; `ClearAll` löscht auch diese Datei |
+
+Datenformat, Anzeige und Messlogik sind unverändert.
+
+### 14.3 Messung (30 s Dateisperre, isolierte Kopie der Assembly)
+
+| Pfad | Messwert |
+|---|---|
+| alt: `QueueUsage` + `FlushPending` | 531–559 ms pro Ereignis, Ergebnis `False` |
+| neu: `QueueUsage` + `RequestFlush` | 300 Ereignisse / 30 s: Median 7,3 ms, p95 8,8 ms, **max 11,6 ms** |
+| Erholung nach Freigabe | 1,97 s bis Pending = 0 |
+| Summen | 300 000 / 150 000 Bytes erwartet = gespeichert, 300 Zeilen, keine Rettungsdatei |
+| Anteil der Speicherung | `RequestFlush` allein ≤ 0,6 ms; die restliche Zeit ist die bestehende Adapter-Schlüssel-Ermittlung in `QueueUsage` (mit `__AUTO__` ~7-17 ms, mit fester ID < 0,1 ms) |
+
+Ein Lauf zeigte einen Ausreißer von 62,9 ms; die getrennte Messung zeigt, dass er aus der Adapter-Enumeration stammt, nicht aus dem Schreiben (das ist um Faktor >500 schneller).
+
+### 14.4 Nebenläufigkeit
+
+- `QueueUsage` bleibt unter `syncRoot`; Datei-I/O, Maintenance und Statistik unter `operationGate`.
+- Sperrreihenfolge ist immer `operationGate` → `syncRoot`; `workerSync` wird nie verschachtelt gehalten.
+- `FlushPendingLocked` hält die Schranke über Kopieren, Leeren und Anhängen — dadurch sieht `GetSummaries` nie einen Zustand, in dem Zeilen weder im Puffer noch in der Datei stehen.
+- `lastMaintenanceUtc` liegt jetzt ebenfalls unter der Schranke (Altbefund 7).
+
+### 14.5 Nachweis (Smoke-Tests, isolierte Verbrauchsdaten)
+
+| Test | Prüft |
+|---|---|
+| `TestTrafficUsageBackgroundFlushStaysResponsive` | 30 s Sperre, 300 Ereignisse, max < 50 ms, danach exakte Bytesummen |
+| `TestTrafficUsageBackgroundFlushHandlesConcurrentWriters` | 4 Threads × 250 Sätze: exakt 1000 Zeilen, keine Doppelbuchung |
+| `TestTrafficUsageSummariesStayConsistentDuringBackgroundFlush` | Tagessummen wachsen monoton, Endsumme exakt |
+| `TestTrafficUsageClearAllWaitsForBackgroundFlush` | Löschen während eines Flush, danach neue Daten korrekt |
+| `TestTrafficUsageShutdownFlushesPendingRecords` | Beenden speichert ausstehende Sätze |
+| `TestTrafficUsageShutdownKeepsPendingDataWhenFileIsLocked` | gesperrte Datei: Rettungsdatei mit allen Sätzen, Pending = 0 |
+
+### 14.6 Abgrenzung
+
+- Die Maintenance liest bei Dateien > 2 MB weiterhin alle 15 s die komplette Datei (H-04) — jetzt im Hintergrund, nicht mehr auf dem UI-Thread.
+- Die Adapter-Schlüssel-Ermittlung in `QueueUsage` enumeriert bei `__AUTO__` die Netzwerkadapter; sie ist Bestandteil der Messlogik und wurde nicht verändert.
+- Die Rettungsdatei wird beim nächsten Start nicht automatisch importiert; sie erhält die Zeilen unverändert und ist als `Verbrauch*.txt` von Release-Paketen ausgeschlossen.
+
+### 14.7 Geänderte Dateien
+
+| Datei | Änderung |
+|---|---|
+| `src\TrafficUsageLog.cs` | Hintergrund-Flush, `operationGate`, begrenzter Backoff, `Shutdown`, Rettungsdatei, Diagnose unter der Schranke |
+| `src\TrafficViewContext.Popup.cs` | Messereignis ruft nur noch `RequestFlush()` |
+| `src\TrafficViewContext.Usage.cs` | Statistik/Export ohne synchronen Flush, `lastTrafficUsageFlushUtc` entfällt |
+| `src\TrafficViewContext.cs` | Programmende über `Shutdown(5 s)`, Feld entfernt |
+| `tests\TrafficView.SmokeTests.cs` | sechs neue Nebenläufigkeits-/Blockadetests |
+| `docs\VOLLAUDIT_20261125.md` | dieser Nachtrag, Statusvermerke zu H-03/H-04 und Altbefund 7/8 |
