@@ -48,13 +48,41 @@ namespace TrafficView
             Color color,
             float glowWidth)
         {
-            if (sweepAngle <= 0.05F)
+            if (sweepAngle <= 0.5F)
             {
+                // GDI+ DrawArc wirft bei extrem kleinen Winkeln (0,05 Grad) unter
+                // AntiAlias eine OutOfMemoryException; solche Boegen sind ohnehin
+                // nicht sichtbar.
                 return;
             }
 
             float stableStrokeWidth = NormalizeStrokeWidth(strokeWidth);
             RectangleF stableBounds = GetStableArcBounds(bounds);
+            if (IsInvalidCoordinate(bounds.X) || IsInvalidCoordinate(bounds.Y) ||
+                IsInvalidCoordinate(bounds.Width) || IsInvalidCoordinate(bounds.Height) ||
+                IsInvalidCoordinate(strokeWidth) || IsInvalidCoordinate(startAngle) ||
+                IsInvalidCoordinate(sweepAngle) || IsInvalidCoordinate(glowWidth))
+            {
+                AppLog.WarnOnce(
+                    "ring-segment-invalid-geometry",
+                    string.Format(
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        "Ungueltige Ringgeometrie: bounds=({0},{1},{2},{3}) stroke={4} start={5} sweep={6} glow={7}",
+                        bounds.X,
+                        bounds.Y,
+                        bounds.Width,
+                        bounds.Height,
+                        strokeWidth,
+                        startAngle,
+                        sweepAngle,
+                        glowWidth));
+            }
+
+            if (stableBounds.Width <= 0F || stableBounds.Height <= 0F)
+            {
+                return;
+            }
+
             RectangleF accentBounds = GetStableArcBounds(
                 InflateRectangle(
                     stableBounds,
@@ -137,6 +165,28 @@ namespace TrafficView
                         graphics.DrawArc(corePen, accentBounds, stableStartAngle, stableSweepAngle);
                     }
                 }
+            }
+            catch (OutOfMemoryException ex)
+            {
+                // GDI+ meldet vereinzelt OutOfMemory fuer DrawArc. Ein einzelnes Segment
+                // darf den Frame nicht abbrechen; die Werte bleiben fuer die Diagnose.
+                AppLog.WarnOnce(
+                    "ring-segment-draw-oom-" + stableBounds.Width.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture),
+                    string.Format(
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        "DrawArc-OutOfMemory abgefangen: bounds=({0},{1},{2},{3}) accent=({4},{5},{6},{7}) stroke={8} start={9} sweep={10}",
+                        stableBounds.X,
+                        stableBounds.Y,
+                        stableBounds.Width,
+                        stableBounds.Height,
+                        accentBounds.X,
+                        accentBounds.Y,
+                        accentBounds.Width,
+                        accentBounds.Height,
+                        stableStrokeWidth,
+                        stableStartAngle,
+                        stableSweepAngle),
+                    ex);
             }
             finally
             {

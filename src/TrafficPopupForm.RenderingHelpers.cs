@@ -30,6 +30,12 @@ namespace TrafficView
             float top = AlignToHalfPixel(bounds.Top);
             float right = AlignToHalfPixel(bounds.Right);
             float bottom = AlignToHalfPixel(bounds.Bottom);
+            if (IsInvalidCoordinate(left) || IsInvalidCoordinate(top) ||
+                IsInvalidCoordinate(right) || IsInvalidCoordinate(bottom))
+            {
+                return RectangleF.Empty;
+            }
+
             return new RectangleF(
                 left,
                 top,
@@ -37,23 +43,48 @@ namespace TrafficView
                 Math.Max(1F, bottom - top));
         }
 
+        private static bool IsInvalidCoordinate(float value)
+        {
+            return float.IsNaN(value) || float.IsInfinity(value);
+        }
+
         private static float NormalizeArcAngle(float angle)
         {
+            if (IsInvalidCoordinate(angle))
+            {
+                return 0F;
+            }
+
             return (float)(Math.Round(angle * 4F, MidpointRounding.AwayFromZero) / 4D);
         }
 
         private static float NormalizeArcSweepAngle(float sweepAngle)
         {
-            return Math.Max(0.05F, (float)(Math.Round(sweepAngle * 4F, MidpointRounding.AwayFromZero) / 4D));
+            if (IsInvalidCoordinate(sweepAngle))
+            {
+                return 0.5F;
+            }
+
+            return Math.Max(0.5F, (float)(Math.Round(sweepAngle * 4F, MidpointRounding.AwayFromZero) / 4D));
         }
 
         private static float AlignToHalfPixel(float value)
         {
+            if (IsInvalidCoordinate(value))
+            {
+                return 0F;
+            }
+
             return (float)(Math.Round(value * 2F, MidpointRounding.AwayFromZero) / 2D);
         }
 
         private static float NormalizeStrokeWidth(float value)
         {
+            if (IsInvalidCoordinate(value))
+            {
+                return 0.5F;
+            }
+
             return Math.Max(0.5F, AlignToHalfPixel(value));
         }
 
