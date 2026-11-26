@@ -169,10 +169,10 @@ Prio: P1 = hoch, P2 = mittel, P3 = niedrig.
 | R-02 | Portable-Update-Anleitung nennt die Rettungsdateien nicht | `README.md:9-15`, `README_EN.md` | **P1** | **behoben (TV-P-01)** |
 | R-03 | Release-Filter deckten `*.meta`/Rettungsdateien nicht ab | `portable-release.ps1`, `Create-PortableRelease.ps1` | P2 | **behoben (TV-P-02)** |
 | R-04 | `build.ps1` löschte die Laufzeit-Logordner | `build.ps1` | P3 | **behoben (TV-P-02)** |
-| R-05 | Ein hartes Prozessende (Task-Manager, Stromausfall) verliert den kompletten Pending-Puffer; die Rettung greift nur im regulären `Shutdown`. | `TrafficUsageLog.Shutdown`; kein Signal-Handler | P2 | **teilweise behoben (TV-GROSS-001/B)** — `ProcessExit`-Hook; hartes Beenden bleibt Restrisiko |
+| R-05 | Ein hartes Prozessende (Task-Manager, Stromausfall) verliert den kompletten Pending-Puffer; die Rettung greift nur im regulären `Shutdown`. | `TrafficUsageLog.Shutdown`; kein Signal-Handler | P2 | **teilweise behoben (TV-GROSS-001/B, TV-GROSS-004)** — Schreibschwelle 1 Datensatz, Intervall 2 s, `FlushToDisk`; Verlustfenster jetzt ein Datensatz |
 | R-06 | Modale Exit-Meldung konnte das Beenden blockieren | `TrafficViewContext.cs` | P3 | **behoben (TV-GROSS-001/E)**: BalloonTip statt MessageBox |
-| R-07 | Solange eine Rettungstransaktion offen ist, wird die Wartung ausgesetzt. Bleibt die Übernahme dauerhaft gescheitert, wächst die aktive Datei unbegrenzt. | `TrafficUsageLog.RunMaintenanceIfNeeded` | P3 | **teilweise behoben (TV-GROSS-001/B)** — Warnung + Diagnose, Sperre bleibt |
-| R-08 | Mehrere Rettungsgenerationen können sich ansammeln (eine Datei je fehlgeschlagenem Shutdown, keine Obergrenze, keine Diagnose). | `TrafficUsageLog.CreateUniqueRescueFilePath` | P3 | **teilweise behoben (TV-GROSS-001/B)** — Diagnose/Warnung, keine Löschgrenze |
+| R-07 | Solange eine Rettungstransaktion offen ist, wird die Wartung ausgesetzt. Bleibt die Übernahme dauerhaft gescheitert, wächst die aktive Datei unbegrenzt. | `TrafficUsageLog.RunMaintenanceIfNeeded` | P3 | **teilweise behoben (TV-GROSS-001/B, TV-GROSS-004)** — Rotation bleibt gesperrt, Archivverdichtung läuft alle 10 min weiter |
+| R-08 | Mehrere Rettungsgenerationen können sich ansammeln (eine Datei je fehlgeschlagenem Shutdown, keine Obergrenze, keine Diagnose). | `TrafficUsageLog.CreateUniqueRescueFilePath` | P3 | **teilweise behoben (TV-GROSS-001/B, TV-GROSS-004)** — Anhängen an unübernommene Datei, Größen-/Anzahlwarnung; keine Löschgrenze |
 
 > R-09 (Rotation bis zu 12 h verzögert) ist eine beabsichtigte Folge von TV-FIX-004 und wird nicht als Risiko geführt; die erste Zeile wird bei jeder Wartungsgelegenheit geprüft.
 
@@ -367,3 +367,4 @@ Nur diese Datei ist neu. Kein Produktcode, keine Version, kein Push/Tag/Release.
 | Datei | Art | Zeilenbereich |
 |---|---|---|
 | `docs\AUDIT_MASSNAHMENPLAN_20261125.md` | neu | 1 – Ende |
+

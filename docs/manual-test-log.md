@@ -47,3 +47,18 @@ Dieses Log ist fuer kurze Release-Notizen nach der UI-Checkliste gedacht.
 - GitHub Actions CI: gruen
 - Manuelle UI-Checkliste: noch nicht erneut dokumentiert
 - Hinweise: aktueller Entwicklungsstand ist technisch abgesichert; vor der naechsten Veroeffentlichung `docs\ui-release-checklist.md` abarbeiten und Ergebnis hier nachtragen.
+
+## 1.4.42 (2026-11-26, TV-GROSS-004)
+
+- Datum: 2026-11-26
+- Gegenstand: Technische Restabsicherung; keine praktische Bedienpruefung
+- Automatisiert: `tests\Run-AllTests.ps1` Exit 0 (Build, 68 Smoke-Tests, Rendering-Test,
+  Build-UserData, Tooling, Release-Script, Release-Failure, Release-Safety)
+- Nicht durchgefuehrt: Menue, Kalibrierung, Transparenzdialog, CSV-Export,
+  Loeschbestaetigung, Sprachwechsel, Skin-Auswahl, Maustastenbelegung, Fensterziehen,
+  DPI 125/150/200, Mehrmonitorbetrieb
+- Begruendung: erfordert echte Maus-/Tastatureingabe auf dem produktiven Desktop;
+  auf Anweisung des Nutzers unterlassen
+- Hinweis: N-21 (doppelte DPI-Skalierung) ist per Code-Beleg ausgeschlossen
+  (`AutoScaleMode.None` im Overlay, keine zusaetzliche DPI-Multiplikation in den Dialogen),
+  nicht per Live-Messung

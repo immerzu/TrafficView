@@ -1459,3 +1459,144 @@ Zaehlung unveraendert: **103 Befunde**, 90 behoben, 3 teilweise (R-05, R-07, R-0
 ### 28.2 Nachtrag zur Zaehlung
 
 Mit N-65 sind es **104 Befunde**: 91 behoben, 3 teilweise, 4 widerlegt, 6 nicht bestaetigt/nicht relevant, 0 offen.
+
+---
+
+## 29. Nachtrag TV-GROSS-004 (2026-11-26): Technische Restabsicherung
+
+Ausgangscommit: `b48c139ab9da46bfa842a6602998d85da0ecf9ee` (Version 1.4.41).
+Ziel: R-05, R-07, R-08 weiter absichern, Dateisystemfehler pruefen, Rendering-Restbefunde
+nachpruefen. Praktische Bedienpruefung (Gruppe E) und DPI-Live-Pruefung (Gruppe F) wurden
+auf ausdrueckliche Anweisung des Nutzers nicht per Maus/Tastatur auf dem produktiven Desktop
+durchgefuehrt; sie werden unten als nicht geprueft gefuehrt.
+
+### 29.1 R-05 — Datenverlustgrenze beim abrupten Ende
+
+**Ursache der bisherigen Grenze:** Der Puffer wurde erst ab acht Datensaetzen oder nach fuenf
+Sekunden geschrieben (`FlushPendingRecordThreshold = 8`, `FlushIntervalSeconds = 5`). Ein hartes
+`TerminateProcess` verliert damit bis zu acht Datensaetze bzw. fuenf Sekunden; ein Stromausfall
+zusaetzlich die noch nicht per `FlushToDisk` geschriebenen Bytes.
+
+**Korrektur:**
+- Schreibschwelle 8 → **1** Datensatz, Intervall 5 → **2** s. Jeder Messwert (Standard 1 s) wird
+  sofort im Hintergrund geschrieben; der Messpfad bleibt unberuehrt (eigener Thread).
+- `AppendAllLinesDirect` schreibt mit `FileStream.Flush(true)` (FlushToDisk) ab. Damit reicht
+  ein Stromausfall hoechstens bis zum letzten abgeschlossenen Datensatz zurueck.
+
+**Messung (`%TEMP%`, 200 Anhaenge je Verfahren):**
+
+| Verfahren | Mittelwert je Datensatz |
+|---|---|
+| Anhang ohne FlushToDisk | 0,077 ms |
+| Anhang mit FlushToDisk | 0,489 ms |
+
+Bei einem Datensatz pro Sekunde sind das rund 0,5 ms/s Datentraegerzeit und rund ein zusaetzlicher
+Schreibvorgang je Sekunde. Keine Blockade von UI- oder Messpfad.
+
+**Nachweis:** `TestTrafficUsageFlushesSingleRecordImmediately` (ein Datensatz ist binnen zwei
+Sekunden in der Datei, genau einmal).
+
+**Restrisiko:** Ein hartes Ende zwischen `QueueUsage` und dem abgeschlossenen Schreibvorgang
+kostet den letzten Datensatz. Datenverlustfreiheit ist technisch nicht garantierbar.
+
+### 29.2 R-05/C — Speicherwachstum bei dauerhaftem Schreibfehler
+
+**Korrektur:** Ueberschreitet der Puffer `MaxPendingRecordsInMemory = 4096` Zeilen, lagert der
+Hintergrundauftrag die Zeilen in die Rettungsdatei aus (`TryPersistPendingToRescueFileLocked`).
+Die Verbrauchsdatei bleibt unangetastet; nichts wird verworfen. Warnung einmalig
+(`traffic-usage-pending-memory-limit`).
+
+**Restrisiko:** Ist auch das Verzeichnis nicht beschreibbar, bleibt der Puffer im Speicher.
+
+### 29.3 R-08 — Rettungsgenerationen
+
+**Korrektur:** Existiert genau eine Rettungsdatei **ohne** Transaktionsdatei, wurde sie noch nie
+uebernommen; die neuen Zeilen werden dann angehaengt und die Transaktion ueber den gesamten
+Dateiinhalt neu geschrieben. Damit entsteht keine weitere Generation. Ist die Datei gesperrt,
+bleibt der bisherige Weg (eigene Generation) erhalten - kein Datenverlust.
+
+**Korrektur (Diagnose):** `TrafficUsageLogDiagnostics` fuehrt jetzt `OpenRescueFileBytes` und
+`RescueStorageWarning`; die Diagnoseausgabe nennt Groesse und Warnstatus. Warnung ab 20 Dateien
+oder 2 MiB (`traffic-usage-rescue-storage-warning`).
+
+**Nachweis:** `TestTrafficUsageRescueAppendsToUnfinishedGeneration` (eine Datei, vier Datensaetze,
+jeder genau einmal nach der Uebernahme), `TestTrafficUsageDiagnosticsReportsRescueBytes`.
+
+**Bewusst unveraendert:** Keine Loeschgrenze fuer Rettungsgenerationen - eine Grenze wuerde
+ungesicherte Daten verwerfen.
+
+### 29.4 R-07 — Blockierte Archivierung
+
+**Korrektur:** Bei offener Rettungstransaktion bleibt die Rotation der aktiven Datei gesperrt
+(Bytepositions-Nachweis), die **Archivverdichtung** laeuft aber weiter, hoechstens alle zehn
+Minuten (`BlockedMaintenanceRetryMinutes`). Das Archiv waechst damit nicht unbegrenzt weiter,
+obwohl eine Uebernahme haengt.
+
+**Nachweis:** `TestTrafficUsageCompressesArchiveWhileRescueTransactionIsOpen` (Rotation 0,
+Archiv als `.gz` vorhanden, alter Datensatz enthalten, aktive Datei unveraendert).
+
+**Restrisiko:** Die aktive Datei waechst weiter, bis die Uebernahme gelingt; das ist durch
+Bytepositions-Nachweis und Warnung begruendet und wird nicht automatisch geloescht.
+
+### 29.5 Gruppe D — Dateisystemfehler
+
+| Fall | Nachweis | Ergebnis |
+|---|---|---|
+| Dateipfad durch Verzeichnis belegt (Schreiben unmoeglich) | `TestTrafficUsageRescuesWhenUsagePathIsNotAFile` | Shutdown rettet die Zeile, nach Freigabe wird sie genau einmal uebernommen |
+| Abgeschnittene Mehrbyte-Sequenz am Dateiende | `TestTrafficUsageRecoversFromTruncatedMultibyteTail` | Zeile bleibt unlesbar, neue Zeile wird korrekt angehaengt, Summen exakt |
+| Gesperrte Verbrauchsdatei | bestehende Tests + neuer Append-Test | Rettungsdatei, keine Doppelbuchung |
+| Voller Datentraeger | **nicht simuliert** | ohne Volume-Quota/Adminrechte nicht ohne Eingriff in das System moeglich; der Fehlerpfad ist derselbe wie bei gesperrter Datei (IOException → Rescue) |
+| Schreibgeschuetztes Verzeichnis (ACL) | **nicht simuliert** | wuerde eine Rechteaenderung am Testordner erfordern; gleicher Fehlerpfad (UnauthorizedAccessException → Rescue) |
+
+### 29.6 Gruppe G — Rendering
+
+- **N-66 (neu, behoben):** `GetStableArcBounds` prueft die Grenzen erst **nach**
+  `AlignToHalfPixel`; NaN war dort bereits zu 0 geworden, `RectangleF.Empty` wurde nie erreicht.
+  Die Rohwerte werden jetzt zuerst geprueft. Kein sichtbarer Unterschied im Normalbetrieb,
+  aber der dokumentierte Schutz greift tatsaechlich.
+- **Regressionstest:** `tests\Run-RenderingTests.ps1` prueft die echte Assembly per Reflektion:
+  Sweep-Untergrenze fuer 36 001 Winkelwerte, 0,25-Grad-Raster, NaN/Infinity, Rechteck- und
+  Strichnormalisierung, `InflateRectangle`-Zentrum. Zusaetzlich wird die GDI+-Grenze direkt
+  getestet: 0,5 Grad wirft keinen Fehler. Der 0,05-Grad-Bogen loeste auf dieser Maschine kein
+  `OutOfMemory` aus (umgebungsabhaengig); die Untergrenze ist unabhaengig davon durchgesetzt.
+- **N-56, N-58, N-59, N-61:** erneut geprueft, weiterhin **nicht bestaetigt** (kein
+  `Invalidate`/`Refresh`-Pfad, eine Popup-Instanz, kein beobachtbares GDI-Wachstum).
+  Keine spekulative Aenderung.
+
+### 29.7 Gruppe F — DPI und Mehrmonitor (nicht live geprueft)
+
+**Code-Beleg zum Verdacht N-21 (doppelte DPI-Skalierung):**
+- `TrafficPopupForm` verwendet `AutoScaleMode.None` und skaliert ausschliesslich manuell ueber
+  `currentDpi`/`ScaleValue` - keine zweite Skalierung durch WinForms.
+- `UsageSummaryForm`, `DialogForms`, `CalibrationForm` verwenden `AutoScaleMode.Dpi` bzw.
+  `Font` und enthalten **keine** zusaetzliche DPI-Multiplikation (`DpiHelper`/`ScaleFloat`
+  kommen dort nicht vor). Eine doppelte Skalierung ist damit ausgeschlossen.
+- `AutoScaleDimensions` ist in diesen Dialogen nicht gesetzt. WinForms skaliert dann nicht
+  relativ zu einer Design-DPI; das Risiko ist eine **zu kleine**, nicht eine doppelt skalierte
+  Darstellung. Ohne Messung bei 125/150/200 Prozent wurde nichts geaendert.
+
+**Nicht durchgefuehrt:** Live-Pruefung bei 125/150/200 Prozent, Mehrmonitorbetrieb,
+Taskleistenposition auf entfernten Monitoren. Begruendung: erfordert Aenderungen an der
+Systemanzeige bzw. echte Bedienung; auf Anweisung des Nutzers unterlassen.
+
+### 29.8 Gruppe E — Praktische Bedienpruefung (nicht durchgefuehrt)
+
+Nicht geprueft: Kontextmenue, Kalibrierung, Transparenzdialog, CSV-Export, Loeschbestaetigung,
+Sprachwechsel, Skin-Auswahl, Maustastenbelegung, Fensterziehen.
+
+**Begruendung:** Die Pruefung ist nur mit echter Maus-/Tastatureingabe auf dem laufenden Desktop
+moeglich. Ein erster Versuch griff in die Arbeit des Nutzers ein (Mauszeiger, Fokus, fremde
+Fenster) und wurde abgebrochen. Auf Anweisung des Nutzers werden keine Eingriffe mehr
+vorgenommen. Die betroffenen Funktionen bleiben durch Code-Belege und die Smoke-Tests
+abgesichert, aber **nicht** praktisch bestaetigt.
+
+### 29.9 Zaehlung nach TV-GROSS-004
+
+Mit N-66 sind es **105 Befunde**: 92 behoben, 3 teilweise (R-05, R-07, R-08),
+4 widerlegt (N-03, N-15, N-29, N-34), 6 nicht bestaetigt/nicht relevant
+(N-06, N-21, N-56, N-58, N-59, N-61), 0 offen.
+
+**Qualitaetsbewertung: 8 von 10** (unveraendert). Begruendung: Persistenz, Rettung und
+Rendering sind jetzt enger abgesichert und mit deterministischen Tests belegt; die praktische
+Bedienpruefung und die DPI-Live-Messung fehlen weiterhin, und die verbleibenden Restrisiken
+sind technisch nicht vollstaendig vermeidbar.
