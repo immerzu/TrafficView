@@ -1,4 +1,4 @@
-# TrafficView 1.4.41
+# TrafficView 1.4.42
 TrafficView allows only one active instance during normal operation. A second launch shows an informational message and keeps the already running instance active.
 
 ## Portable -> Portable: keep data-usage history
@@ -72,17 +72,17 @@ Restore a backup with `-Mode Restore -BackupPath <BackupFolder>` when needed.
 Each portable ZIP is accompanied by a `.sha256` file. After downloading, verify the ZIP integrity with:
 
 ```powershell
-Get-FileHash .\TrafficView_Portable_1.4.41.zip -Algorithm SHA256
+Get-FileHash .\TrafficView_Portable_1.4.42.zip -Algorithm SHA256
 ```
 
-The output hash must match the content of `TrafficView_Portable_1.4.41.zip.sha256`.
+The output hash must match the content of `TrafficView_Portable_1.4.42.zip.sha256`.
 
 ## Prepare a Release
 
 Version numbers are updated consistently in README files and AssemblyInfo with:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.41
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.42
 ```
 
 Before publishing a release, also walk through `docs\ui-release-checklist.md` and note the result in `docs\manual-test-log.md`.
