@@ -74,6 +74,12 @@ namespace TrafficView
                 TestOverlayMouseUpPolicy();
                 TestTrafficUsageShutdownUsesNewGenerationWhenRescueFileIsLocked();
                 TestTrafficUsageShutdownReportsFailureWhenWorkerTimeoutIsExceeded();
+                TestTrafficUsageFlushesSingleRecordImmediately();
+                TestTrafficUsageRescueAppendsToUnfinishedGeneration();
+                TestTrafficUsageCompressesArchiveWhileRescueTransactionIsOpen();
+                TestTrafficUsageDiagnosticsReportsRescueBytes();
+                TestTrafficUsageRescuesWhenUsagePathIsNotAFile();
+                TestTrafficUsageRecoversFromTruncatedMultibyteTail();
                 TestTrafficUsageExportDuringBackgroundFlush();
                 TestTrafficUsageLogRoundTrip();
                 TestTrafficUsageLogCsvInjectionPrevention();
@@ -2526,6 +2532,285 @@ namespace TrafficView
 
                 bitmap.Save(path, ImageFormat.Png);
             }
+        }
+
+        private static void TestTrafficUsageFlushesSingleRecordImmediately()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-flush-latency",
+                "Flush Latency Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            AssertTrue(log.QueueUsage(settings, 11L, 7L), "A single sample should be queued.");
+            log.RequestFlush();
+
+            AssertTrue(
+                WaitForCondition(
+                    delegate()
+                    {
+                        if (log.PendingRecordCount != 0)
+                        {
+                            return false;
+                        }
+
+                        try
+                        {
+                            return File.Exists(TrafficUsageLog.GetUsageFilePath()) &&
+                                File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length == 1;
+                        }
+                        catch (IOException)
+                        {
+                            // Waehrend des Anhaengens ist die Datei kurz exklusiv offen.
+                            return false;
+                        }
+                    },
+                    2000),
+                "A single record must reach the usage file within two seconds; a later hard process end then loses at most this one record.");
+
+            AssertEqual(
+                1,
+                File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length,
+                "The single flushed record should exist exactly once.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the immediate flush.");
+        }
+
+        private static void TestTrafficUsageRescueAppendsToUnfinishedGeneration()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-rescue-append",
+                "Rescue Append Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            string[] existingLines = new string[]
+            {
+                CreateRescueLine("adapter-rescue-append", 100L, 50L, 120),
+                CreateRescueLine("adapter-rescue-append", 200L, 60L, 60)
+            };
+
+            // Rettungsdatei ohne Transaktionsdatei: sie wurde noch nie uebernommen.
+            WriteRescueFile(existingLines);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            using (FileStream usageLock = new FileStream(
+                TrafficUsageLog.GetUsageFilePath(),
+                FileMode.Create,
+                FileAccess.ReadWrite,
+                FileShare.None))
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    AssertTrue(log.QueueUsage(settings, 10L, 5L), "Append-to-rescue sample should be queued.");
+                }
+
+                AssertTrue(log.Shutdown(TimeSpan.FromSeconds(2)), "Shutdown should preserve the new records in the rescue file.");
+            }
+
+            AssertEqual(
+                1,
+                TrafficUsageLog.EnumerateRescueFilePaths().Count,
+                "An unfinished rescue file must be extended instead of creating another generation.");
+            AssertEqual(
+                4,
+                File.ReadAllLines(TrafficUsageLog.GetUsageRescueFilePath()).Length,
+                "The rescue file must contain the old and the new records.");
+            AssertTrue(
+                File.Exists(TrafficUsageLog.GetUsageRescueTransactionFilePath()),
+                "A transaction file must describe the whole rescue file after appending.");
+
+            TrafficUsageLog importLog = new TrafficUsageLog();
+            importLog.RequestRescueImport();
+            AssertTrue(
+                WaitForFileRemoved(TrafficUsageLog.GetUsageRescueFilePath(), 15000),
+                "The extended rescue file should be imported and removed.");
+
+            AssertEqual(
+                4,
+                File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length,
+                "Every record of the extended rescue file must be imported exactly once.");
+            TrafficUsageSummaries summaries = importLog.GetSummaries(settings);
+            AssertEqual(320L, summaries.Daily.DownloadBytes, "Old and new rescued download bytes must be counted once.");
+            AssertEqual(120L, summaries.Daily.UploadBytes, "Old and new rescued upload bytes must be counted once.");
+
+            AssertTrue(importLog.Shutdown(TimeSpan.FromSeconds(5)), "Import log should shut down cleanly.");
+        }
+
+        private static void TestTrafficUsageCompressesArchiveWhileRescueTransactionIsOpen()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+            CleanupCompressedUsageArchives();
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-blocked-compress",
+                "Blocked Compress Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            string oldArchiveLine = CreateRescueLine("adapter-blocked-compress", 1000L, 400L, 60 * 24 * 400);
+            string activeLine = CreateRescueLine("adapter-blocked-compress", 10L, 5L, 1);
+
+            File.WriteAllLines(TrafficUsageLog.GetUsageArchiveFilePath(), new[] { oldArchiveLine });
+            File.WriteAllLines(TrafficUsageLog.GetUsageFilePath(), new[] { activeLine });
+
+            // Offene Uebernahme: Rotation ist gesperrt, die Archivverdichtung nicht.
+            WriteRescueTransactionFile(1, BuildRescuePayload(oldArchiveLine), 0L);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+
+            AssertEqual(0, log.RotationScanCount, "The active file must not be rotated while a rescue transaction is open.");
+            AssertEqual(
+                1,
+                File.ReadAllLines(TrafficUsageLog.GetUsageFilePath()).Length,
+                "The active file must stay unchanged while a rescue transaction is open.");
+            AssertTrue(
+                Directory.GetFiles(BaseDirectory, "Verbrauch.archiv.*.txt.gz").Length > 0,
+                "The archive must be compressed even while a rescue transaction blocks the rotation.");
+
+            List<string> archivedLines = new List<string>();
+            foreach (string compressedPath in Directory.GetFiles(BaseDirectory, "Verbrauch.archiv.*.txt.gz"))
+            {
+                using (FileStream fileStream = new FileStream(compressedPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (GZipStream gzipStream = new GZipStream(fileStream, CompressionMode.Decompress))
+                using (StreamReader reader = new StreamReader(gzipStream, Encoding.UTF8))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        archivedLines.Add(line);
+                    }
+                }
+            }
+
+            AssertTrue(archivedLines.Contains(oldArchiveLine), "The old record must survive in the compressed archive.");
+            AssertEqual(15L, summaries.Daily.DownloadBytes + summaries.Daily.UploadBytes, "The active record must still be counted.");
+
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+            CleanupCompressedUsageArchives();
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the blocked-compression test.");
+        }
+
+        private static void TestTrafficUsageDiagnosticsReportsRescueBytes()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+
+            string rescueLine = CreateRescueLine("adapter-diag-bytes", 4L, 2L, 5);
+            WriteRescueFile(rescueLine);
+            WriteRescueTransactionFile(1, BuildRescuePayload(rescueLine), -1L);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            TrafficUsageLogDiagnostics diagnostics = log.CreateDiagnostics();
+
+            AssertEqual(1, diagnostics.OpenRescueFileCount, "One open rescue file should be reported.");
+            AssertTrue(diagnostics.OpenRescueFileBytes > 0L, "The rescue file size should be reported.");
+            AssertTrue(!diagnostics.RescueStorageWarning, "A single small rescue file must not raise the storage warning.");
+            AssertTrue(diagnostics.MaintenanceBlockedByRescue, "An open rescue transaction must be reported as a maintenance block.");
+
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+        }
+
+        private static void TestTrafficUsageRescuesWhenUsagePathIsNotAFile()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+
+            string usagePath = TrafficUsageLog.GetUsageFilePath();
+            if (Directory.Exists(usagePath))
+            {
+                Directory.Delete(usagePath, true);
+            }
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-path-collision",
+                "Path Collision Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            // Ein Verzeichnis am Dateipfad simuliert einen Dateisystemfehler, ohne Rechte
+            // am System zu veraendern.
+            Directory.CreateDirectory(usagePath);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            AssertTrue(log.QueueUsage(settings, 30L, 12L), "A sample for the blocked path should be queued.");
+            AssertTrue(
+                log.Shutdown(TimeSpan.FromSeconds(2)),
+                "Shutdown must preserve the pending sample instead of reporting success silently.");
+            AssertEqual(1, CountRescueLines(), "The blocked sample must be rescued.");
+
+            Directory.Delete(usagePath, true);
+
+            TrafficUsageLog importLog = new TrafficUsageLog();
+            importLog.RequestRescueImport();
+            AssertTrue(
+                WaitForFileRemoved(TrafficUsageLog.GetUsageRescueFilePath(), 20000),
+                "The rescued sample should be imported once the usage path is usable again.");
+
+            AssertEqual(1, File.ReadAllLines(usagePath).Length, "The rescued sample must be stored exactly once.");
+            TrafficUsageSummaries summaries = importLog.GetSummaries(settings);
+            AssertEqual(30L, summaries.Daily.DownloadBytes, "The rescued download bytes must be counted.");
+            AssertEqual(12L, summaries.Daily.UploadBytes, "The rescued upload bytes must be counted.");
+
+            AssertTrue(importLog.Shutdown(TimeSpan.FromSeconds(5)), "Import log should shut down cleanly.");
+        }
+
+        private static void TestTrafficUsageRecoversFromTruncatedMultibyteTail()
+        {
+            CleanupFile(TrafficUsageLog.GetUsageFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageArchiveFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueFilePath());
+            CleanupFile(TrafficUsageLog.GetUsageRescueTransactionFilePath());
+
+            MonitorSettings settings = new MonitorSettings(
+                "adapter-truncated-tail",
+                "Truncated Tail Adapter",
+                900D,
+                panelSkinId: PanelSkinCatalog.DefaultSkinId);
+
+            string intactLine = CreateRescueLine("adapter-truncated-tail", 100L, 40L, 10);
+            byte[] prefix = Encoding.UTF8.GetBytes(intactLine + "\r\n");
+            byte[] truncatedCharacter = new byte[] { 0xE2, 0x82 };
+
+            using (FileStream stream = new FileStream(TrafficUsageLog.GetUsageFilePath(), FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(prefix, 0, prefix.Length);
+                stream.Write(truncatedCharacter, 0, truncatedCharacter.Length);
+            }
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            AssertTrue(log.QueueUsage(settings, 7L, 3L), "A sample after a truncated byte sequence should be queued.");
+            AssertTrue(log.FlushPending(), "A sample after a truncated byte sequence should flush successfully.");
+
+            TrafficUsageSummaries summaries = log.GetSummaries(settings);
+            AssertEqual(107L, summaries.Daily.DownloadBytes, "The intact record and the new record must be counted exactly.");
+            AssertEqual(43L, summaries.Daily.UploadBytes, "The intact record and the new record must be counted exactly.");
+
+            AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the truncated-tail test.");
+            AssertTrue(log.ClearAll(), "Usage data with a truncated tail should be clearable.");
         }
 
         private static void CleanupFile(string path)

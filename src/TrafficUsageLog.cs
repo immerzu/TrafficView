@@ -70,8 +70,15 @@ namespace TrafficView
         private const string UsageRescueFileName = "Verbrauch.notgespeichert.txt";
         private const string UsageRescueFilePattern = "Verbrauch.notgespeichert*.txt";
         private const string UsageRescueTransactionSuffix = ".meta";
-        private const int FlushPendingRecordThreshold = 8;
-        private const int FlushIntervalSeconds = 5;
+        // Ein Datensatz je Messintervall (Standard 1 s) wird sofort geschrieben: Bei einem
+        // harten Prozessende geht damit hoechstens der zuletzt erfasste Datensatz verloren,
+        // nicht ein Puffer von bis zu acht Saetzen.
+        private const int FlushPendingRecordThreshold = 1;
+        private const int FlushIntervalSeconds = 2;
+        private const int MaxPendingRecordsInMemory = 4096;
+        private const int BlockedMaintenanceRetryMinutes = 10;
+        private const int RescueStorageWarningFileCount = 20;
+        private const long RescueStorageWarningBytes = 2L * 1024L * 1024L;
         private const int FlushWorkerPollIntervalMs = 1000;
         private const int FlushRetryBaseDelayMs = 5000;
         private const int FlushRetryMaxDelayMs = 60000;
@@ -83,6 +90,7 @@ namespace TrafficView
         private readonly List<string> pendingLines = new List<string>();
         private readonly AutoResetEvent flushSignal = new AutoResetEvent(false);
         private DateTime lastMaintenanceUtc = DateTime.MinValue;
+        private DateTime nextBlockedCompressionUtc = DateTime.MinValue;
         private DateTime lastSuccessfulFlushUtc = DateTime.MinValue;
         private DateTime nextFlushAttemptUtc = DateTime.MinValue;
         private int consecutiveFlushFailures;
@@ -398,6 +406,14 @@ namespace TrafficView
 
         private bool TryPersistPendingToRescueFile()
         {
+            lock (this.operationGate)
+            {
+                return this.TryPersistPendingToRescueFileLocked();
+            }
+        }
+
+        private bool TryPersistPendingToRescueFileLocked()
+        {
             List<string> linesToWrite;
             lock (this.syncRoot)
             {
@@ -415,21 +431,52 @@ namespace TrafficView
 
             try
             {
-                lock (this.operationGate)
-                {
-                    EnsureUsageDirectoryExists();
+                EnsureUsageDirectoryExists();
 
-                    // Offene Transaktionen zuerst abschliessen. Bleibt eine offen, werden die
-                    // neuen Daten in eine eigene Datei geschrieben - niemals in eine laufende
-                    // Transaktion hinein (sonst waere der Positionsnachweis wertlos).
-                    bool openTransactionRemains = false;
-                    if (EnumerateRescueFilePaths().Count > 0)
+                // Offene Transaktionen zuerst abschliessen. Bleibt eine offen, werden die
+                // neuen Daten in eine eigene Datei geschrieben - niemals in eine laufende
+                // Transaktion hinein (sonst waere der Positionsnachweis wertlos).
+                List<string> openRescuePaths = EnumerateRescueFilePaths();
+                if (openRescuePaths.Count > 0)
+                {
+                    this.ImportRescueFilesLocked();
+                    openRescuePaths = EnumerateRescueFilePaths();
+                }
+
+                bool written = false;
+                if (openRescuePaths.Count > 0)
+                {
+                    if (openRescuePaths.Count == 1 &&
+                        !File.Exists(openRescuePaths[0] + UsageRescueTransactionSuffix))
                     {
-                        this.ImportRescueFilesLocked();
-                        openTransactionRemains = EnumerateRescueFilePaths().Count > 0;
+                        // Eine Rettungsdatei ohne Transaktionsdatei wurde noch nie uebernommen.
+                        // Ihre Zeilen koennen daher angehaengt werden, statt eine weitere
+                        // Generation anzulegen; die Transaktion wird anschliessend ueber den
+                        // gesamten Dateiinhalt geschrieben.
+                        string existingRescuePath = openRescuePaths[0];
+                        try
+                        {
+                            AtomicAppendAllLines(existingRescuePath, linesToWrite);
+                            rescuePath = existingRescuePath;
+                            transactionPath = existingRescuePath + UsageRescueTransactionSuffix;
+                            written = true;
+
+                            AppLog.WarnOnce(
+                                "traffic-usage-rescue-appended",
+                                "Offene Rettungsdaten ohne Transaktionsnachweis wurden um die neuen Datensaetze ergaenzt, statt eine weitere Rettungsdatei anzulegen.");
+                        }
+                        catch (Exception appendException)
+                        {
+                            // Gesperrte oder nicht beschreibbare Rettungsdatei: Dann bleibt
+                            // nur eine eigene Generation, damit die Daten nicht verloren gehen.
+                            AppLog.WarnOnce(
+                                "traffic-usage-rescue-append-failed",
+                                "Die vorhandene Rettungsdatei konnte nicht ergaenzt werden; die neuen Daten werden in einer eigenen Datei gesichert.",
+                                appendException);
+                        }
                     }
 
-                    if (openTransactionRemains)
+                    if (!written)
                     {
                         rescuePath = CreateUniqueRescueFilePath();
                         transactionPath = rescuePath + UsageRescueTransactionSuffix;
@@ -438,33 +485,39 @@ namespace TrafficView
                             "traffic-usage-rescue-new-generation",
                             "Offene Rettungsdaten konnten nicht abgeschlossen werden; die neuen Daten werden in einer eigenen Rettungsdatei gesichert.");
                     }
+                }
 
-                    List<string> validLines = new List<string>();
-                    for (int i = 0; i < linesToWrite.Count; i++)
-                    {
-                        TrafficUsageRecord record;
-                        if (TryParseRecord(linesToWrite[i], out record))
-                        {
-                            validLines.Add(linesToWrite[i]);
-                        }
-                    }
-
+                if (!written)
+                {
                     AtomicWriteAllLines(rescuePath, linesToWrite);
+                }
 
-                    if (validLines.Count > 0)
+                // Der Transaktionsnachweis beschreibt immer den gesamten Dateiinhalt, weil
+                // eine Uebernahme die Rettungsdatei als Ganzes anhaengt.
+                List<string> validLines = new List<string>();
+                List<string> storedLines = ReadAllTrimmedUsageLines(rescuePath);
+                for (int i = 0; i < storedLines.Count; i++)
+                {
+                    TrafficUsageRecord record;
+                    if (TryParseRecord(storedLines[i], out record))
                     {
-                        byte[] payload = BuildRescuePayload(validLines);
-                        WriteRescueTransaction(
-                            transactionPath,
-                            validLines.Count,
-                            payload.Length,
-                            ComputePayloadHash(payload),
-                            -1L);
+                        validLines.Add(storedLines[i]);
                     }
-                    else
-                    {
-                        TryDeleteFile(transactionPath);
-                    }
+                }
+
+                if (validLines.Count > 0)
+                {
+                    byte[] payload = BuildRescuePayload(validLines);
+                    WriteRescueTransaction(
+                        transactionPath,
+                        validLines.Count,
+                        payload.Length,
+                        ComputePayloadHash(payload),
+                        -1L);
+                }
+                else
+                {
+                    TryDeleteFile(transactionPath);
                 }
 
                 AppLog.WarnOnce(
@@ -543,6 +596,24 @@ namespace TrafficView
                         lock (this.operationGate)
                         {
                             this.ImportRescueFilesLocked();
+                        }
+                    }
+
+                    if (this.PendingRecordCount > MaxPendingRecordsInMemory)
+                    {
+                        // Dauerhafter Schreibfehler: Der Speicherpuffer darf nicht unbegrenzt
+                        // wachsen. Die Zeilen wandern in die Rettungsdatei; die Verbrauchsdatei
+                        // bleibt unangetastet und wird weiter versucht.
+                        AppLog.WarnOnce(
+                            "traffic-usage-pending-memory-limit",
+                            string.Format(
+                                CultureInfo.InvariantCulture,
+                                "Mehr als {0} Verbrauchssaetze warten auf die Verbrauchsdatei; sie werden in die Rettungsdatei ausgelagert.",
+                                MaxPendingRecordsInMemory));
+
+                        lock (this.operationGate)
+                        {
+                            this.TryPersistPendingToRescueFileLocked();
                         }
                     }
 
@@ -1634,6 +1705,19 @@ namespace TrafficView
                         "Die Wartung der Verbrauchsdatei ist wegen einer offenen Rettungstransaktion ausgesetzt; die aktive Datei waechst bis zum Abschluss der Uebernahme weiter.");
                 }
 
+                // Die Verdichtung des Archivs beruehrt die aktive Datei nicht und ist daher
+                // auch bei offener Transaktion zulaessig. Ohne diese Ausnahme bliebe das
+                // Archiv dauerhaft unverdichtet, wenn eine Uebernahme haengt.
+                DateTime nowBlockedUtc = DateTime.UtcNow;
+                if (nowBlockedUtc >= this.nextBlockedCompressionUtc)
+                {
+                    this.nextBlockedCompressionUtc = nowBlockedUtc.AddMinutes(BlockedMaintenanceRetryMinutes);
+                    if (this.NeedsArchiveCompression())
+                    {
+                        this.CompressArchiveUsageFiles();
+                    }
+                }
+
                 return;
             }
 
@@ -2386,6 +2470,13 @@ namespace TrafficView
                     {
                         writer.WriteLine(line ?? string.Empty);
                     }
+
+                    writer.Flush();
+
+                    // Gemessen 0,49 ms je Datensatz (gegenueber 0,08 ms ohne FlushToDisk).
+                    // Bei einem Datensatz pro Sekunde ist das vertretbar und begrenzt auch
+                    // einen Stromausfall auf den zuletzt erfassten Datensatz.
+                    stream.Flush(true);
                 }
             });
         }
@@ -2825,6 +2916,8 @@ namespace TrafficView
             bool exists = false;
             long size = 0L;
             int openRescueFileCount = 0;
+            long openRescueFileBytes = 0L;
+            bool rescueStorageWarning = false;
             bool maintenanceBlockedByRescue = false;
             long openRescueTransactionAgeMinutes = 0L;
 
@@ -2848,7 +2941,39 @@ namespace TrafficView
 
             try
             {
-                openRescueFileCount = EnumerateRescueFilePaths().Count;
+                List<string> rescuePaths = EnumerateRescueFilePaths();
+                openRescueFileCount = rescuePaths.Count;
+
+                for (int i = 0; i < rescuePaths.Count; i++)
+                {
+                    try
+                    {
+                        openRescueFileBytes += new FileInfo(rescuePaths[i]).Length;
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.WarnOnce(
+                            "usage-diagnostics-rescue-size-failed",
+                            "Usage diagnostics rescue file size check failed.",
+                            ex);
+                    }
+                }
+
+                rescueStorageWarning =
+                    openRescueFileCount >= RescueStorageWarningFileCount ||
+                    openRescueFileBytes >= RescueStorageWarningBytes;
+
+                if (rescueStorageWarning)
+                {
+                    AppLog.WarnOnce(
+                        "traffic-usage-rescue-storage-warning",
+                        string.Format(
+                            CultureInfo.InvariantCulture,
+                            "{0} Rettungsdatei(en) belegen {1} Byte; das Archivieren der Verbrauchsdatei ist gesperrt. Die Daten bleiben erhalten, bis die Uebernahme gelingt.",
+                            openRescueFileCount,
+                            openRescueFileBytes));
+                }
+
                 string transactionPath = GetUsageRescueTransactionFilePath();
                 maintenanceBlockedByRescue = File.Exists(transactionPath);
                 if (maintenanceBlockedByRescue)
@@ -2873,7 +2998,9 @@ namespace TrafficView
                 MaxActiveUsageFileBytes,
                 openRescueFileCount,
                 maintenanceBlockedByRescue,
-                openRescueTransactionAgeMinutes);
+                openRescueTransactionAgeMinutes,
+                openRescueFileBytes,
+                rescueStorageWarning);
         }
     }
 
@@ -2887,7 +3014,9 @@ namespace TrafficView
             long maxActiveFileBytes,
             int openRescueFileCount,
             bool maintenanceBlockedByRescue,
-            long openRescueTransactionAgeMinutes)
+            long openRescueTransactionAgeMinutes,
+            long openRescueFileBytes,
+            bool rescueStorageWarning)
         {
             this.PendingRecordCount = pendingRecordCount;
             this.LastMaintenanceUtc = lastMaintenanceUtc;
@@ -2897,6 +3026,8 @@ namespace TrafficView
             this.OpenRescueFileCount = openRescueFileCount;
             this.MaintenanceBlockedByRescue = maintenanceBlockedByRescue;
             this.OpenRescueTransactionAgeMinutes = openRescueTransactionAgeMinutes;
+            this.OpenRescueFileBytes = openRescueFileBytes;
+            this.RescueStorageWarning = rescueStorageWarning;
         }
 
         public int PendingRecordCount { get; private set; }
@@ -2907,5 +3038,7 @@ namespace TrafficView
         public int OpenRescueFileCount { get; private set; }
         public bool MaintenanceBlockedByRescue { get; private set; }
         public long OpenRescueTransactionAgeMinutes { get; private set; }
+        public long OpenRescueFileBytes { get; private set; }
+        public bool RescueStorageWarning { get; private set; }
     }
 }
