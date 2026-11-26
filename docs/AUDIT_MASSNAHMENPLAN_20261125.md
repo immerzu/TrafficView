@@ -367,4 +367,3 @@ Nur diese Datei ist neu. Kein Produktcode, keine Version, kein Push/Tag/Release.
 | Datei | Art | Zeilenbereich |
 |---|---|---|
 | `docs\AUDIT_MASSNAHMENPLAN_20261125.md` | neu | 1 – Ende |
-

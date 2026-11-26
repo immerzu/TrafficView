@@ -180,4 +180,3 @@ if ($failures.Count -gt 0) {
 }
 
 Write-Host ("Rendering-Pruefungen bestanden ({0} Pruefungen)." -f $checks)
-
