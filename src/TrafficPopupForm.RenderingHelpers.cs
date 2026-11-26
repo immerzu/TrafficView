@@ -26,6 +26,14 @@ namespace TrafficView
 
         private static RectangleF GetStableArcBounds(RectangleF bounds)
         {
+            // Rohwerte zuerst pruefen: AlignToHalfPixel ersetzt NaN bereits durch 0, eine
+            // spaetere Pruefung wuerde den Fehlerfall also nicht mehr erkennen.
+            if (IsInvalidCoordinate(bounds.Left) || IsInvalidCoordinate(bounds.Top) ||
+                IsInvalidCoordinate(bounds.Right) || IsInvalidCoordinate(bounds.Bottom))
+            {
+                return RectangleF.Empty;
+            }
+
             float left = AlignToHalfPixel(bounds.Left);
             float top = AlignToHalfPixel(bounds.Top);
             float right = AlignToHalfPixel(bounds.Right);
