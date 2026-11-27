@@ -446,21 +446,14 @@ namespace TrafficView
 
         private Control CreateCalibrationLogoControl(int logoHeight, int minimumWidth, int maximumWidth)
         {
-            string logoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "LOLO-SOFT_00_SW.png");
-            if (!File.Exists(logoPath))
+            Bitmap logoImage = AppStorage.TryLoadCompanyLogoImage();
+            if (logoImage == null)
             {
                 return null;
             }
 
             try
             {
-                Bitmap logoImage;
-                using (FileStream stream = new FileStream(logoPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                using (Image image = Image.FromStream(stream))
-                {
-                    logoImage = new Bitmap(image);
-                }
-
                 int logoWidth = Math.Max(minimumWidth, (int)Math.Round((double)logoImage.Width * logoHeight / Math.Max(1, logoImage.Height)));
                 logoWidth = Math.Min(maximumWidth, logoWidth);
 
@@ -491,7 +484,7 @@ namespace TrafficView
             {
                 AppLog.WarnOnce(
                     "calibration-logo-load-failed",
-                    string.Format("Kalibrationslogo konnte nicht aus '{0}' geladen werden.", logoPath),
+                    "Kalibrationslogo konnte nicht aufgebaut werden.",
                     ex);
                 return null;
             }
@@ -1373,6 +1366,7 @@ namespace TrafficView
     }
 
 }
+
 
 
 

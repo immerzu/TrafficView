@@ -245,49 +245,24 @@ namespace TrafficView
                 throw new ArgumentNullException("action");
             }
 
-            int[] delaysMilliseconds = new int[]
-            {
-                50,
-                150,
-                300
-            };
-
-            for (int attempt = 0; attempt <= delaysMilliseconds.Length; attempt++)
-            {
-                try
+            FileRetry.Execute(
+                operationName,
+                action,
+                delegate(Exception exception, int attempt)
                 {
-                    action();
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    if (!IsTransientLogFileException(ex) || attempt >= delaysMilliseconds.Length)
-                    {
-                        throw;
-                    }
-
                     try
                     {
                         Trace.WriteLine(string.Format(
-                            "[TrafficView] AppLog file operation '{0}' failed, retry {1}/{2}: {3}: {4}",
+                            "[TrafficView] AppLog file operation '{0}' failed, retry {1}: {2}: {3}",
                             operationName ?? "unknown",
                             attempt + 1,
-                            delaysMilliseconds.Length,
-                            ex.GetType().Name,
-                            ex.Message));
+                            exception.GetType().Name,
+                            exception.Message));
                     }
                     catch
                     {
                     }
-
-                    System.Threading.Thread.Sleep(delaysMilliseconds[attempt]);
-                }
-            }
-        }
-
-        private static bool IsTransientLogFileException(Exception exception)
-        {
-            return exception is IOException || exception is UnauthorizedAccessException;
+                });
         }
 
         private static string GetBackupLogPath(string logPath, int index)

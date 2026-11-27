@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.IO;
 
 namespace TrafficView
@@ -208,6 +209,36 @@ namespace TrafficView
             }
 
             return string.Empty;
+        }
+
+        /// <summary>
+        /// Laedt das Firmenlogo einmalig aus dem Basisordner (DUP-056). Liefert null,
+        /// wenn die Datei fehlt oder nicht lesbar ist; der Fehler wird protokolliert.
+        /// </summary>
+        internal static Bitmap TryLoadCompanyLogoImage()
+        {
+            string path = Path.Combine(BaseDirectory, "LOLO-SOFT_00_SW.png");
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            try
+            {
+                using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (Image image = Image.FromStream(stream))
+                {
+                    return new Bitmap(image);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "company-logo-load-failed",
+                    string.Format("Firmenlogo konnte nicht aus '{0}' geladen werden.", path),
+                    ex);
+                return null;
+            }
         }
 
         private static bool IsPathWithinDirectory(string path, string directoryPath)

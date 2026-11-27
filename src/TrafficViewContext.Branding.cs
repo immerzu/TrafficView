@@ -11,28 +11,7 @@ namespace TrafficView
     {
         private static Image LoadCompanyLogoImage()
         {
-            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, CompanyLogoFileName);
-            if (!File.Exists(path))
-            {
-                return null;
-            }
-
-            try
-            {
-                using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                using (Image image = Image.FromStream(stream))
-                {
-                    return new Bitmap(image);
-                }
-            }
-            catch (Exception ex)
-            {
-                AppLog.WarnOnce(
-                    "company-logo-load-failed",
-                    string.Format("Firmenlogo konnte nicht aus '{0}' geladen werden.", path),
-                    ex);
-                return null;
-            }
+            return AppStorage.TryLoadCompanyLogoImage();
         }
 
         private static string GetMenuVersionNumber()
@@ -381,3 +360,4 @@ namespace TrafficView
         }
     }
 }
+

@@ -844,25 +844,7 @@ namespace TrafficView
 
         private static Image TryLoadCornerLogo()
         {
-            try
-            {
-                string logoPath = Path.Combine(AppStorage.BaseDirectory, "LOLO-SOFT_00_SW.png");
-                if (!File.Exists(logoPath))
-                {
-                    return null;
-                }
-
-                using (FileStream stream = new FileStream(logoPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                using (Image original = Image.FromStream(stream))
-                {
-                    return new Bitmap(original);
-                }
-            }
-            catch
-            {
-                System.Diagnostics.Trace.WriteLine("[TrafficView] UsageSummaryForm Logo konnte nicht geladen werden.");
-                return null;
-            }
+            return AppStorage.TryLoadCompanyLogoImage();
         }
 
         private string GetDefaultExportFileName()
@@ -886,5 +868,6 @@ namespace TrafficView
         }
     }
 }
+
 
 
