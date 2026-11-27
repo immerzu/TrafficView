@@ -147,3 +147,72 @@ Taskbar-Darstellung bzw. Skin-Import angegangen werden.
 - Optische Gleichheit zusammengeführter Methoden ist nicht automatisiert prüfbar.
 - Acht der 39 funktionalen Fundstellen wurden bei der Prüfung zusammengefasst oder verworfen.
 - Kein Produktcode, keine Tests, keine Version geändert.
+
+---
+
+## 11. Nachtrag TV-DUP-GROSS-001 (2026-11-27): WP-01 bis WP-04 umgesetzt
+
+Ausgangscommit: `26bd980183c5000e90a6f65a55088f7a22037225`.
+Bearbeitet: 13 Befunde aus WP-01 bis WP-04. Alle 13 sind behoben; vier tragen ein
+dokumentiertes Restproblem. WP-05 bis WP-07 bleiben unangetastet.
+
+### 11.1 Ergebnis je Befund
+
+| ID | Status | Korrektur | Nachweis |
+|---|---|---|---|
+| DUP-039 (P1) | behoben | Taskbar-Ring nutzt `ScaleFloat` statt `DpiHelper.Scale` | Strukturtest in `Run-RenderingTests` |
+| DUP-001 (P1) | behoben (Restproblem) | gemeinsame `SkinValidation.ps1`; strengere Importgrenzen gelten auch im Build; Ordnernamen-Pruefung nur fuer installierte Skins | Tooling-, Build- und Release-Tests |
+| DUP-009 (P2) | behoben | gemeinsame `ReleaseCommon.ps1` (Pfad, Manifest, Commit, Version) | Release-Script/-Failure/-Safety-Tests |
+| DUP-010 (P2) | behoben | Test dot-sourct `ReleaseCommon.ps1` und prueft die echten Funktionen inkl. Negativfall | `Run-ReleaseScriptTests` |
+| DUP-002 (P1) | behoben | `AtomicFile` (Write/Replace/Delete); sieben Pfade delegieren | Smoke-Tests inkl. neuer Atomic-Tests |
+| DUP-003 (P1) | behoben | `PathIdentity` (Normalize/AreSame/IsWithin) | `TestStoragePathContainment`, neuer PathIdentity-Test |
+| DUP-012 (P2) | behoben | `PathIdentity.EnsureWithinPortableBase` fuer Log und Settings | Smoke-/Portable-Tests |
+| DUP-014 (P2) | behoben | `AppStorage.IsPathWithinDirectory` delegiert an `PathIdentity.IsWithin` | PathIdentity-Test |
+| DUP-027 (P3) | behoben | `AtomicFile.EnsureParentDirectory` an sieben Stellen | Build/Smoke |
+| DUP-028 (P3) | behoben | `AtomicFile.TryDelete`/`DeleteQuiet` | Smoke-Tests |
+| DUP-038 (P3) | behoben | `MathHelpers.Clamp01`/`ClampInt` | Build/Smoke |
+| DUP-004 (P2) | behoben | `ForEachMatchingRecord` fuer Datei, Archiv, gz und Puffer | Summen-/CSV-/gz-Tests mit exakten Werten |
+| DUP-030 (P3) | behoben | `ReadUsageSourceSafely` ersetzt drei try/catch-Bloecke | `IsIncomplete`-Test |
+
+### 11.2 Duplikationskennzahlen vorher/nachher
+
+jscpd mit identischen Parametern (min-lines 5, min-tokens 50):
+
+| Bereich | vorher | nachher |
+|---|---|---|
+| C# | 24 Klone, 306 Zeilen (1,74 %) | 24 Klone, 306 Zeilen (1,71 %) |
+| PowerShell | 14 Klone, 372 Zeilen (6,69 %) | 6 Klone, 97 Zeilen (1,85 %) |
+
+Die C#-Kennzahl bleibt gleich, weil WP-01 und WP-04 funktionale, nicht tokenidentische
+Dopplungen betrafen (Delegationen statt Loeschung). Die PowerShell-Klone sinken um 8 Klone
+und 275 Zeilen.
+
+**Zeilenbilanz:** 25 Dateien, +1.010 / -1.261 (netto -251). Neue Dateien:
+`SkinValidation.ps1`, `ReleaseCommon.ps1`, `src/PathIdentity.cs`, `src/AtomicFile.cs`,
+`src/MathHelpers.cs`.
+
+### 11.3 Bewusste Ausnahmen
+
+- `AppStorage`-Schreibprobe behaelt ihren eigenen Trace-Pfad (kein AppLog im Fehlerfall).
+- `EnsureUsageDirectoryExists` legt das Basisverzeichnis an, nicht ein Elternverzeichnis.
+- gz-Quellen melden unlesbare Zeilen weiterhin nicht einzeln (ein defektes Archiv setzt
+  `IsIncomplete`); damit bleibt das Log bei vielen Archiven ruhig.
+- Die Ordnernamen-Regel gilt nur fuer installierte Skins. Ein per `-TargetSkinId` umbenannter
+  Skin kann vom Build abgelehnt werden (Restproblem DUP-001).
+
+### 11.4 Tests und Nachweise
+
+- `tests/Run-AllTests.ps1` → Exit 0 (Build, 70 Smoke-Tests, Rendering, Build-UserData,
+  Tooling, Release-Script, Release-Failure, Release-Safety).
+- Summen- und CSV-Tests pruefen exakte Datensatzanzahlen und Bytes; die Rettungs-,
+  Rotations- und Kompressionstests bleiben unveraendert gruen.
+- Neu: PathIdentity-Test (Relative Pfade, Gross-/Kleinschreibung, Verzeichnisgrenze,
+  `..`-Ausbruch) und AtomicFile-Test (BOM-Option, Ersetzen, keine Temp-Reste, Loeschen).
+
+### 11.5 Verbleibende Risiken
+
+- Die optische Wirkung von DUP-039 (Ring bei PopupScale 100/125/150) wurde nicht am Bild
+  geprueft; der Code ist vereinheitlicht, die Sichtpruefung steht aus.
+- Die transaktionalen Schreibpfade (Rescue-Byteposition, GZip, Copy+Append) wurden bewusst
+  nicht in `AtomicFile` gezwungen; ihre Tests bleiben der Nachweis.
+- Ein per `-TargetSkinId` umbenannter Skin kann den Build ablehnen (DUP-001).

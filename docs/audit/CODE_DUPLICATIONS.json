@@ -58,7 +58,9 @@
     },
     "duplicatedLineEstimate": 2600,
     "duplicatedLineEstimatePercent": 11.2,
-    "estimateBasis": "678 tokenidentische Zeilen (jscpd) plus rund 1900 Zeilen funktional redundanter, nicht tokenidentischer Bloecke; Obergrenze, weil gemeinsame Strukturen nur teilweise als Kopie zaehlen"
+    "estimateBasis": "678 tokenidentische Zeilen (jscpd) plus rund 1900 Zeilen funktional redundanter, nicht tokenidentischer Bloecke; Obergrenze, weil gemeinsame Strukturen nur teilweise als Kopie zaehlen",
+    "resolvedInThisPass": 13,
+    "stillOpen": 46
   },
   "findings": [
     {
@@ -104,7 +106,8 @@
         "Test-SkinDirectory mit falschem Ordnernamen",
         "Build mit vorhandenen Skins"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: SkinValidation.ps1 als gemeinsame Regelquelle fuer build.ps1 und Import-Skin.ps1; die strengeren Import-Grenzen gelten jetzt auch im Build. Ordnernamen-Pruefung nur fuer installierte Skins (Switch -RequireDirectoryNameMatch). Restproblem: Ein per -TargetSkinId umbenannter Skin kann vom Build abgelehnt werden."
     },
     {
       "id": "DUP-002",
@@ -159,7 +162,8 @@
         "MonitorSettings-Save-Test",
         "abgebrochener Schreibvorgang"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: AtomicFile.WriteAllLinesAtomic/ReplaceFile/TryDelete/DeleteQuiet; sieben Schreibpfade delegieren. Transaktionale Append-/Rescue-Logik (Byteposition, GZip, Copy+Append) bleibt bewusst in TrafficUsageLog."
     },
     {
       "id": "DUP-003",
@@ -208,7 +212,8 @@
         "Diagnose-ZIP auf interne Datei blockiert",
         "Pfad mit mixed separators"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: PathIdentity.Normalize/AreSame/IsWithin; TrafficUsageLog, MonitorSettings und DiagnosticsExport delegieren."
     },
     {
       "id": "DUP-004",
@@ -251,7 +256,8 @@
         "defektes gz",
         "unlesbare Zeilen"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: ForEachMatchingRecord fuer Datei, Archiv, gz und Puffer; CSV und Summen teilen den Kern. gz-Quellen warnen weiterhin nicht ueber unlesbare Zeilen (bewusst, um je Archiv nicht zu spammen); IsIncomplete bleibt."
     },
     {
       "id": "DUP-005",
@@ -450,7 +456,8 @@
         "Run-ReleaseFailureTests",
         "Run-ReleaseSafetyTests"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: ReleaseCommon.ps1 mit Pfad-, Manifest-, Commit- und Versionsfunktionen; beide Release-Skripte dot-sourcen das Modul. Ablaeufe, Atomaritaet und Datenschutzfilter unveraendert."
     },
     {
       "id": "DUP-010",
@@ -508,7 +515,8 @@
       "requiredTests": [
         "alle Release-Tests nach Umbau"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: Run-ReleaseScriptTests dot-sourct ReleaseCommon.ps1, prueft Version und Pfade ueber die echten Funktionen und enthaelt einen Negativfall fuer Assert-PathIsInside."
     },
     {
       "id": "DUP-011",
@@ -601,7 +609,8 @@
         "TestStoragePathContainment",
         "Portable-Schreibziele"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: PathIdentity.EnsureWithinPortableBase; AppLog und MonitorSettings delegieren."
     },
     {
       "id": "DUP-013",
@@ -681,7 +690,8 @@
         "TestStoragePathContainment",
         "SkinPathPolicy-Test"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: AppStorage.IsPathWithinDirectory delegiert an PathIdentity.IsWithin (normalisiert beide Seiten)."
     },
     {
       "id": "DUP-015",
@@ -1217,7 +1227,8 @@
       "requiredTests": [
         "Schreibpfade mit fehlendem Ordner"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: AtomicFile.EnsureParentDirectory an sieben Stellen. Bewusst inline: AppStorage-Schreibprobe und EnsureUsageDirectoryExists (Basisverzeichnis)."
     },
     {
       "id": "DUP-028",
@@ -1267,7 +1278,8 @@
         "ClearAll",
         "Diagnose"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: AtomicFile.TryDelete (meldet) und DeleteQuiet (still); TrafficUsageLog und DiagnosticsExport delegieren. AppStorage-Schreibprobe bleibt bewusst eigener Trace-Pfad."
     },
     {
       "id": "DUP-029",
@@ -1339,7 +1351,8 @@
       "requiredTests": [
         "Summen mit defektem gz/Archiv/aktiv"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: ReadUsageSourceSafely ersetzt die drei kopierten try/catch-Bloecke; IsIncomplete-Semantik unveraendert."
     },
     {
       "id": "DUP-031",
@@ -1669,7 +1682,8 @@
         "Rendering-Smoke",
         "Einstellungsvalidierung"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: MathHelpers.Clamp01/ClampInt; RenderingHelpers, TaskbarPlacementBands und MonitorSettings delegieren."
     },
     {
       "id": "DUP-039",
@@ -1711,7 +1725,8 @@
       "requiredTests": [
         "Sichtpruefung Taskbar-Modus bei 100 und 125 Prozent"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben: Taskbar-Ring nutzt ScaleFloat statt DpiHelper.Scale; Strukturtest in Run-RenderingTests verhindert Rueckfall."
     },
     {
       "id": "DUP-040",
@@ -2803,5 +2818,45 @@
       "risk": "niedrig bis mittel",
       "note": "In kleinen Schritten je Datei."
     }
-  ]
+  ],
+  "followUpAudit": {
+    "auditId": "TV-DUP-GROSS-001",
+    "date": "2026-11-27",
+    "baseCommit": "26bd980183c5000e90a6f65a55088f7a22037225",
+    "scope": "WP-01 bis WP-04, 13 Befunde",
+    "resolved": 13,
+    "jscpdBefore": {
+      "csharp": {
+        "files": 92,
+        "clones": 24,
+        "duplicatedLines": 306,
+        "totalLines": 17619,
+        "percent": 1.74
+      },
+      "powershell": {
+        "files": 17,
+        "clones": 14,
+        "duplicatedLines": 372,
+        "totalLines": 5559,
+        "percent": 6.69
+      }
+    },
+    "jscpdAfter": {
+      "csharp": {
+        "files": 95,
+        "clones": 24,
+        "duplicatedLines": 306,
+        "totalLines": 17871,
+        "percent": 1.71
+      },
+      "powershell": {
+        "files": 19,
+        "clones": 6,
+        "duplicatedLines": 97,
+        "totalLines": 5245,
+        "percent": 1.85
+      }
+    },
+    "note": "C#-Kennzahl unveraendert, weil WP-01/04 funktionale, nicht tokenidentische Dopplungen betrafen; PowerShell-Klone von 14 auf 6 und 372 auf 97 Zeilen gesunken."
+  }
 }
