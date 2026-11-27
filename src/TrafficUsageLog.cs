@@ -1247,6 +1247,31 @@ namespace TrafficView
             }
         }
 
+        /// <summary>
+        /// Liest eine Verbrauchsquelle und markiert die Summen bei einem Fehler als
+        /// unvollstaendig, ohne die uebrigen Quellen abzubrechen (DUP-030).
+        /// </summary>
+        private static void ReadUsageSourceSafely(
+            TrafficUsageSummaries summaries,
+            Action read,
+            string warnKey,
+            string message)
+        {
+            try
+            {
+                read();
+            }
+            catch (Exception ex)
+            {
+                if (summaries != null)
+                {
+                    summaries.IsIncomplete = true;
+                }
+
+                AppLog.WarnOnce(warnKey, message, ex);
+            }
+        }
+
         private TrafficUsageSummaries GetSummariesLocked(MonitorSettings settings)
         {
             this.RunMaintenanceIfNeeded();
@@ -1256,70 +1281,47 @@ namespace TrafficView
             DateTime nowLocal = DateTime.Now;
             DateTime currentWeekStart = GetStartOfWeek(nowLocal);
 
-            try
-            {
-                AppendSummariesFromCompressedArchives(adapterKey, nowLocal, currentWeekStart, summaries);
-            }
-            catch (Exception ex)
-            {
-                summaries.IsIncomplete = true;
-                AppLog.WarnOnce(
-                    "traffic-usage-read-compressed-failed",
-                    "Komprimierte Verbrauchsarchive konnten nicht gelesen werden; die Summen sind unvollstaendig.",
-                    ex);
-            }
+            ReadUsageSourceSafely(
+                summaries,
+                delegate() { AppendSummariesFromCompressedArchives(adapterKey, nowLocal, currentWeekStart, summaries); },
+                "traffic-usage-read-compressed-failed",
+                "Komprimierte Verbrauchsarchive konnten nicht gelesen werden; die Summen sind unvollstaendig.");
 
-            try
-            {
-                string archivePath = GetUsageArchiveFilePath();
-                if (File.Exists(archivePath))
+            ReadUsageSourceSafely(
+                summaries,
+                delegate()
                 {
-                    AppendSummariesFromFile(archivePath, adapterKey, nowLocal, currentWeekStart, summaries);
-                }
-            }
-            catch (Exception ex)
-            {
-                summaries.IsIncomplete = true;
-                AppLog.WarnOnce(
-                    "traffic-usage-read-archive-failed",
-                    "Das Verbrauchsarchiv konnte nicht gelesen werden; die Summen sind unvollstaendig.",
-                    ex);
-            }
+                    string archivePath = GetUsageArchiveFilePath();
+                    if (File.Exists(archivePath))
+                    {
+                        AppendSummariesFromFile(archivePath, adapterKey, nowLocal, currentWeekStart, summaries);
+                    }
+                },
+                "traffic-usage-read-archive-failed",
+                "Das Verbrauchsarchiv konnte nicht gelesen werden; die Summen sind unvollstaendig.");
 
-            try
-            {
-                string path = GetUsageFilePath();
-                if (File.Exists(path))
+            ReadUsageSourceSafely(
+                summaries,
+                delegate()
                 {
-                    AppendSummariesFromFile(path, adapterKey, nowLocal, currentWeekStart, summaries);
-                }
-            }
-            catch (Exception ex)
-            {
-                summaries.IsIncomplete = true;
-                AppLog.WarnOnce(
-                    "traffic-usage-read-failed",
-                    "Verbrauch.txt konnte nicht gelesen werden; die Summen sind unvollstaendig.",
-                    ex);
-            }
+                    string path = GetUsageFilePath();
+                    if (File.Exists(path))
+                    {
+                        AppendSummariesFromFile(path, adapterKey, nowLocal, currentWeekStart, summaries);
+                    }
+                },
+                "traffic-usage-read-failed",
+                "Verbrauch.txt konnte nicht gelesen werden; die Summen sind unvollstaendig.");
 
             lock (this.syncRoot)
             {
-                for (int i = 0; i < this.pendingLines.Count; i++)
-                {
-                    TrafficUsageRecord record;
-                    if (!TryParseRecord(this.pendingLines[i], out record))
+                ForEachMatchingRecord(
+                    this.pendingLines,
+                    adapterKey,
+                    delegate(TrafficUsageRecord record)
                     {
-                        continue;
-                    }
-
-                    if (!string.Equals(record.AdapterKey, adapterKey, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    AccumulateSummaries(record, nowLocal, currentWeekStart, summaries);
-                }
+                        AccumulateSummaries(record, nowLocal, currentWeekStart, summaries);
+                    });
             }
 
             return summaries;
@@ -1367,21 +1369,13 @@ namespace TrafficView
 
                 lock (this.syncRoot)
                 {
-                    for (int i = 0; i < this.pendingLines.Count; i++)
-                    {
-                        TrafficUsageRecord record;
-                        if (!TryParseRecord(this.pendingLines[i], out record))
+                    ForEachMatchingRecord(
+                        this.pendingLines,
+                        adapterKey,
+                        delegate(TrafficUsageRecord record)
                         {
-                            continue;
-                        }
-
-                        if (!string.Equals(record.AdapterKey, adapterKey, StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
-
-                        lines.Add(ToCsvLine(record, adapterDisplayName));
-                    }
+                            lines.Add(ToCsvLine(record, adapterDisplayName));
+                        });
                 }
 
                 AtomicFile.EnsureParentDirectory(targetPath);
@@ -1991,91 +1985,60 @@ namespace TrafficView
             }
         }
 
-        private static void AppendCsvLinesFromFile(
+                private static void AppendCsvLinesFromFile(
             string path,
             string adapterKey,
             string adapterDisplayName,
             List<string> lines)
         {
-            if (lines == null || !File.Exists(path))
+            if (!File.Exists(path))
             {
                 return;
             }
 
-            int invalidLineCount = 0;
-            foreach (string line in File.ReadLines(path))
-            {
-                TrafficUsageRecord record;
-                if (!TryParseRecord(line, out record))
+            int invalidLineCount = ForEachMatchingRecord(
+                File.ReadLines(path),
+                adapterKey,
+                delegate(TrafficUsageRecord record)
                 {
-                    invalidLineCount++;
-                    continue;
-                }
-
-                if (!string.Equals(record.AdapterKey, adapterKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                lines.Add(ToCsvLine(record, adapterDisplayName));
-            }
+                    lines.Add(ToCsvLine(record, adapterDisplayName));
+                });
 
             WarnIfUsageFileContainsInvalidRecords(path, invalidLineCount);
         }
-
-        private static void AppendCsvLinesFromCompressedArchives(
+                private static void AppendCsvLinesFromCompressedArchives(
             string adapterKey,
             string adapterDisplayName,
             List<string> lines)
         {
             foreach (string path in EnumerateCompressedArchiveFilePaths())
             {
-                foreach (string line in ReadCompressedArchiveLines(path))
-                {
-                    TrafficUsageRecord record;
-                    if (!TryParseRecord(line, out record))
+                ForEachMatchingRecord(
+                    ReadCompressedArchiveLines(path),
+                    adapterKey,
+                    delegate(TrafficUsageRecord record)
                     {
-                        continue;
-                    }
-
-                    if (!string.Equals(record.AdapterKey, adapterKey, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    lines.Add(ToCsvLine(record, adapterDisplayName));
-                }
+                        lines.Add(ToCsvLine(record, adapterDisplayName));
+                    });
             }
         }
-
-        private static void AppendSummariesFromFile(
+                private static void AppendSummariesFromFile(
             string path,
             string adapterKey,
             DateTime nowLocal,
             DateTime currentWeekStart,
             TrafficUsageSummaries summaries)
         {
-            int invalidLineCount = 0;
-            foreach (string line in File.ReadLines(path))
-            {
-                TrafficUsageRecord record;
-                if (!TryParseRecord(line, out record))
+            int invalidLineCount = ForEachMatchingRecord(
+                File.ReadLines(path),
+                adapterKey,
+                delegate(TrafficUsageRecord record)
                 {
-                    invalidLineCount++;
-                    continue;
-                }
-
-                if (!string.Equals(record.AdapterKey, adapterKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                AccumulateSummaries(record, nowLocal, currentWeekStart, summaries);
-            }
+                    AccumulateSummaries(record, nowLocal, currentWeekStart, summaries);
+                });
 
             WarnIfUsageFileContainsInvalidRecords(path, invalidLineCount);
         }
-
         private static void WarnIfUsageFileContainsInvalidRecords(string path, int invalidLineCount)
         {
             if (string.IsNullOrWhiteSpace(path) || invalidLineCount <= 0)
@@ -2092,7 +2055,7 @@ namespace TrafficView
                     path));
         }
 
-        private static void AppendSummariesFromCompressedArchives(
+                private static void AppendSummariesFromCompressedArchives(
             string adapterKey,
             DateTime nowLocal,
             DateTime currentWeekStart,
@@ -2119,24 +2082,46 @@ namespace TrafficView
                     continue;
                 }
 
-                foreach (string line in archiveLines)
-                {
-                    TrafficUsageRecord record;
-                    if (!TryParseRecord(line, out record))
+                ForEachMatchingRecord(
+                    archiveLines,
+                    adapterKey,
+                    delegate(TrafficUsageRecord record)
                     {
-                        continue;
-                    }
-
-                    if (!string.Equals(record.AdapterKey, adapterKey, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    AccumulateSummaries(record, nowLocal, currentWeekStart, summaries);
-                }
+                        AccumulateSummaries(record, nowLocal, currentWeekStart, summaries);
+                    });
             }
         }
 
+        /// <summary>
+        /// Gemeinsame Projektion fuer Verbrauchsdatensaetze aus Dateien, Archiven und dem
+        /// Puffer (DUP-004): parst, filtert auf den Adapter und ruft die Projektion auf.
+        /// Liefert die Anzahl unlesbarer Zeilen.
+        /// </summary>
+        private static int ForEachMatchingRecord(
+            IEnumerable<string> rawLines,
+            string adapterKey,
+            Action<TrafficUsageRecord> project)
+        {
+            int invalidLineCount = 0;
+            foreach (string line in rawLines)
+            {
+                TrafficUsageRecord record;
+                if (!TryParseRecord(line, out record))
+                {
+                    invalidLineCount++;
+                    continue;
+                }
+
+                if (!string.Equals(record.AdapterKey, adapterKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                project(record);
+            }
+
+            return invalidLineCount;
+        }
         private static void AccumulateSummaries(
             TrafficUsageRecord record,
             DateTime nowLocal,
@@ -2845,6 +2830,8 @@ namespace TrafficView
         public bool RescueStorageWarning { get; private set; }
     }
 }
+
+
 
 
 
