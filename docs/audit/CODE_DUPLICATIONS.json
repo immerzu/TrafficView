@@ -1,0 +1,2807 @@
+{
+  "schemaVersion": 1,
+  "registerId": "CODE_DUPLICATIONS",
+  "project": "TrafficView",
+  "auditId": "TV-DUP-AUDIT-001",
+  "sourceCommit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+  "sourceVersion": "1.4.42",
+  "auditDate": "2026-11-27",
+  "scope": {
+    "csharpFiles": 92,
+    "csharpLines": 17619,
+    "powershellFiles": 17,
+    "powershellLines": 5559,
+    "totalFiles": 109,
+    "totalLines": 23178,
+    "excluded": [
+      "dist/ (Buildausgabe)",
+      "DisplayModeAssets/ und Skins/ (Binaerdaten)",
+      "Ablage/ und Ausgabe/ (Archiv, ausserhalb des Repositories)",
+      "_build_staging/ (Testausgabe)"
+    ]
+  },
+  "tools": [
+    {
+      "name": "jscpd",
+      "version": "4.x (npm, lokal in %TEMP%)",
+      "mode": "tokenbasiert (Rabin-Karp), C# und PowerShell",
+      "thresholds": "min-lines 5, min-tokens 50, Format csharp/powershell",
+      "result": "C#: 24 Klone, 306 Zeilen; PowerShell: 14 Klone, 372 Zeilen",
+      "limitations": "erkennt nur tokenidentische Folgen; umbenannte Variablen und funktional gleiche, anders aufgebaute Methoden bleiben unsichtbar"
+    },
+    {
+      "name": "eigene Symbolinventur",
+      "version": "PowerShell 5.1, Regex auf Methodensignaturen",
+      "mode": "gleiche Methodennamen in mehreren Dateien/Klassen",
+      "thresholds": "alle privaten/internen/oeffentlichen Methoden",
+      "result": "34 mehrfach definierte Namen, davon 12 nach Pruefung echte Duplikate",
+      "limitations": "Namensgleichheit ist nur ein Hinweis; jede Stelle wurde manuell gelesen"
+    },
+    {
+      "name": "manuelle funktionale Analyse",
+      "version": "Codex/OpenCode, zwei parallele Explore-Laeufe plus eigene Pruefung",
+      "mode": "Lesen der Bereiche aus Auftragsteil B",
+      "thresholds": "fachliche Gleichheit, nicht Textgleichheit",
+      "result": "ergaenzt 15 funktionale Befunde, die jscpd nicht findet",
+      "limitations": "keine vollstaendige Abdeckung aller 23k Zeilen; Stichproben mit Schwerpunkt auf den genannten Bereichen"
+    }
+  ],
+  "counting": {
+    "jscpdRawFindings": 77,
+    "confirmedFindings": 59,
+    "rejectedOrIntentional": 13,
+    "byPriority": {
+      "P1": 4,
+      "P2": 20,
+      "P3": 35,
+      "P4": 0
+    },
+    "duplicatedLineEstimate": 2600,
+    "duplicatedLineEstimatePercent": 11.2,
+    "estimateBasis": "678 tokenidentische Zeilen (jscpd) plus rund 1900 Zeilen funktional redundanter, nicht tokenidentischer Bloecke; Obergrenze, weil gemeinsame Strukturen nur teilweise als Kopie zaehlen"
+  },
+  "findings": [
+    {
+      "id": "DUP-001",
+      "title": "Skin-Validierung in build.ps1 und Import-Skin.ps1 doppelt, bereits divergiert",
+      "files": [
+        "build.ps1",
+        "Import-Skin.ps1"
+      ],
+      "methods": [
+        "Get-SkinMetadata",
+        "Get-SkinFolderNameFromFallback",
+        "Test-SkinDirectory",
+        "Test-AllSkinDirectories"
+      ],
+      "lines": [
+        {
+          "file": "build.ps1",
+          "range": "302-491"
+        },
+        {
+          "file": "Import-Skin.ps1",
+          "range": "33-218"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie mit Abweichung",
+      "extent": {
+        "lines": 170,
+        "similarity": "95 Prozent"
+      },
+      "cause": "Der Import wurde als eigenstaendiges Skript aus der Build-Validierung abgeleitet; die spaetere Ordnernamen-Pruefung (build.ps1:377-380) wurde nicht nachgezogen.",
+      "risk": "Import akzeptiert einen Skin, dessen Ordnername nicht zum DisplayNameFallback passt, waehrend build.ps1 ihn ablehnt. Umgekehrt koennen neue Regeln (Asset-Groessen, SurfaceEffect) nur an einer Stelle landen.",
+      "priority": "P1",
+      "recommendation": "Gemeinsame Funktion in ein Dot-Source-Modul (z. B. scripts/SkinValidation.ps1) auslagern und aus beiden Skripten laden.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Eine Regelquelle, Divergenz ausgeschlossen; rund 170 Zeilen weniger.",
+      "changeRisk": "mittel: Import-Skin.ps1 muss die strengere Ordnernamen-Pruefung uebernehmen; bestehende Skins im Feld pruefen.",
+      "requiredTests": [
+        "Test-ImportSkinRejectsInvalidTargetId",
+        "Test-SkinDirectory mit falschem Ordnernamen",
+        "Build mit vorhandenen Skins"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-002",
+      "title": "Atomares Schreiben und Temp-Ersetzen in sieben Varianten",
+      "files": [
+        "src/TrafficUsageLog.cs",
+        "src/DiagnosticsExport.cs",
+        "src/MonitorSettings.cs"
+      ],
+      "methods": [
+        "AppendPayloadAtomic",
+        "WriteLinesAtomically",
+        "WriteCompressedArchiveLines",
+        "AtomicAppendAllLines",
+        "AtomicWriteAllLines",
+        "AtomicReplaceFile",
+        "DiagnosticsExport.WriteZip",
+        "MonitorSettings.Save"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficUsageLog.cs",
+          "range": "1022-1057, 2310-2369, 2393-2424, 2484-2543, 2565-2629"
+        },
+        {
+          "file": "src/DiagnosticsExport.cs",
+          "range": "24-80"
+        },
+        {
+          "file": "src/MonitorSettings.cs",
+          "range": "1346-1362"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "funktionale Redundanz mit abweichender Semantik",
+      "extent": {
+        "lines": 200,
+        "similarity": "strukturell gleich, Details abweichend"
+      },
+      "cause": "Jeder Schreibpfad hat sein eigenes Temp-/Replace-Muster entwickelt.",
+      "risk": "Unterschiedliche FileShare-Flags, Temp-Namensschemata (.tmp, .tmp-) und Atomaritaet (File.Replace mit/ohne Backup, Copy-Fallback). Eine Haertung (Flush vor Replace, Retry) muss an sieben Stellen erfolgen und wird leicht vergessen.",
+      "priority": "P1",
+      "recommendation": "Eine interne Hilfsklasse AtomicFile (WriteAllLines/AppendLines/Replace) mit dokumentierten Optionen; alle Aufrufer darauf umstellen.",
+      "dependencies": [
+        "DUP-003 (gleiche Dateien)"
+      ],
+      "expectedBenefit": "Einheitliche Atomaritaet, rund 150 Zeilen weniger, ein Testpunkt.",
+      "changeRisk": "hoch: Persistenz- und Release-Pfade; nur mit vollstaendigem Testlauf und isolierten Schreibfehler-Tests.",
+      "requiredTests": [
+        "TrafficUsage-Schreib-/Rescue-Tests",
+        "DiagnosticsExport-Tests",
+        "MonitorSettings-Save-Test",
+        "abgebrochener Schreibvorgang"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-003",
+      "title": "Pfadvergleich und -normalisierung in drei Varianten mit abweichender Fehlerbehandlung",
+      "files": [
+        "src/TrafficUsageLog.cs",
+        "src/MonitorSettings.cs",
+        "src/DiagnosticsExport.cs"
+      ],
+      "methods": [
+        "ArePathsEqual",
+        "NormalizePathForComparison",
+        "AreSamePath"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficUsageLog.cs",
+          "range": "2786-2822"
+        },
+        {
+          "file": "src/MonitorSettings.cs",
+          "range": "1489-1525"
+        },
+        {
+          "file": "src/DiagnosticsExport.cs",
+          "range": "103-121"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie plus funktionale Variante",
+      "extent": {
+        "lines": 60,
+        "similarity": "zwei Kopien zeichengleich, eine Variante abweichend"
+      },
+      "cause": "Schutzpruefungen fuer interne Dateien wurden pro Modul implementiert.",
+      "risk": "Diese Vergleiche entscheiden, ob eine Datei als interne Verbrauchs-/Einstellungsdatei gilt (IsInternalUsagePath, IsProtectedTargetPath). Eine divergierende Normalisierung (TrimEnd, Gross-/Kleinschreibung, Exception-Pfad) kann den Schutz unbemerkt oeffnen oder zu eng machen.",
+      "priority": "P1",
+      "recommendation": "Eine gemeinsame PathIdentity-Klasse (Normalize, Equals, IsWithin) in AppStorage; alle drei Aufrufer ersetzen.",
+      "dependencies": [
+        "DUP-014 (AppStorage-Pfadpruefungen)"
+      ],
+      "expectedBenefit": "Ein Schutzverhalten fuer Export, Diagnose und Einstellungen; rund 45 Zeilen weniger.",
+      "changeRisk": "mittel: Sicherheitsrelevante Pruefungen; Testabdeckung fuer Export-Ziele und Rettungsdateien ist vorhanden.",
+      "requiredTests": [
+        "Export auf Verbrauch.txt blockiert",
+        "Diagnose-ZIP auf interne Datei blockiert",
+        "Pfad mit mixed separators"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-004",
+      "title": "Datensatz-Projektionsschleifen sechsmal (Summen/CSV je Quelle)",
+      "files": [
+        "src/TrafficUsageLog.cs"
+      ],
+      "methods": [
+        "GetSummariesLocked",
+        "ExportCsvLocked",
+        "AppendCsvLinesFromFile",
+        "AppendCsvLinesFromCompressedArchives",
+        "AppendSummariesFromFile",
+        "AppendSummariesFromCompressedArchives"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficUsageLog.cs",
+          "range": "1331-1348, 1393-1409, 2023-2106, 2124-2167"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "funktionale Redundanz",
+      "extent": {
+        "lines": 120,
+        "similarity": "gleicher Kern, unterschiedliche Quelle und Projektion"
+      },
+      "cause": "Jede Quelle (aktiv, Archiv, gz) und jedes Ziel (Summen, CSV) hat eine eigene Schleife.",
+      "risk": "Filter- oder Normalisierungsaenderungen muessen sechsmal erfolgen. Bereits sichtbar: WarnIfUsageFileContainsInvalidRecords wird nur bei unkomprimierten Quellen aufgerufen, gz-Quellen warnen nicht.",
+      "priority": "P2",
+      "recommendation": "Eine Enumeration mit Projektionsdelegat (ForEachRecord(adapterKey, Action<Record>)) und einheitlicher Invalid-Line-Behandlung.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 80 Zeilen weniger, konsistente Warnungen, eine Filterstelle.",
+      "changeRisk": "mittel: Summen- und CSV-Tests decken den Kern ab.",
+      "requiredTests": [
+        "Summen Archiv/gz/aktiv",
+        "CSV-Export",
+        "defektes gz",
+        "unlesbare Zeilen"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-005",
+      "title": "Textzeichnung doppelt (DrawReadableTrafficText und DrawTrafficText)",
+      "files": [
+        "src/TrafficPopupForm.TextPanelTextRendering.cs"
+      ],
+      "methods": [
+        "DrawReadableTrafficText",
+        "DrawTrafficText"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.TextPanelTextRendering.cs",
+          "range": "10-76, 78-150"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "teilweise veraenderte Kopie",
+      "extent": {
+        "lines": 130,
+        "similarity": "rund 70 Prozent"
+      },
+      "cause": "Zwei Darstellungsvarianten (lesbarer Text mit Outline/Glow, einfacher Text mit Kontrastschatten) wurden getrennt entwickelt.",
+      "risk": "Transparenz-, Taskbar- und DPI-Anpassungen muessen doppelt erfolgen; die Alpha-Tabellen laufen auseinander, das Erscheinungsbild wird inkonsistent.",
+      "priority": "P2",
+      "recommendation": "Eine Methode mit einem Stilparameter (Style-Enum mit Alpha-Tabelle), gemeinsame Vorbedingungspruefung.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 60 Zeilen weniger, ein Darstellungsort.",
+      "changeRisk": "mittel: Optik aendert sich bei fehlerhafter Uebertragung; Screenshot-Vergleich noetig (nicht automatisiert).",
+      "requiredTests": [
+        "Smoke-Test instanziiert Formular",
+        "visuelle Abnahme durch Nutzer"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-006",
+      "title": "Reset des Messzustands doppelt (Monitoring und Settings)",
+      "files": [
+        "src/TrafficPopupForm.Monitoring.cs",
+        "src/TrafficPopupForm.Settings.cs"
+      ],
+      "methods": [
+        "UpdateTrafficSample (HasAdapters-Zweig)",
+        "ApplySettings"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.Monitoring.cs",
+          "range": "133-150"
+        },
+        {
+          "file": "src/TrafficPopupForm.Settings.cs",
+          "range": "113-129"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 17,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Beide Pfade setzen die Messfelder einzeln zurueck.",
+      "risk": "Wird ein Zustandsfeld ergaenzt (z. B. neuer Peak oder Zeitstempel), muss es an beiden Stellen zurueckgesetzt werden; sonst zeigt die Anzeige nach Adapterverlust oder Einstellungswechsel alte Werte.",
+      "priority": "P2",
+      "recommendation": "Private Methode ResetRateState() im Formular, aus beiden Pfaden aufrufen.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Eine Resetstelle, rund 15 Zeilen weniger.",
+      "changeRisk": "niedrig: reine Zustandszuruecksetzung, durch Smoke-Test und Sichtpruefung abgesichert.",
+      "requiredTests": [
+        "Adapterverlust zeigt 0 B/s",
+        "Einstellungswechsel setzt Anzeige zurueck"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-007",
+      "title": "Sparkline-Zeichnung: MiniGraph-Zweig kopiert den Hauptzweig",
+      "files": [
+        "src/TrafficPopupForm.Sparkline.cs"
+      ],
+      "methods": [
+        "DrawSparkline (Standard- und MiniGraph-Zweig)"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.Sparkline.cs",
+          "range": "55-91, 93-129"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "teilweise veraenderte Kopie",
+      "extent": {
+        "lines": 43,
+        "similarity": "rund 90 Prozent, andere Linienbreiten"
+      },
+      "cause": "Die MiniGraph-Variante unterscheidet sich nur in Strichbreite und Punktberechnung.",
+      "risk": "Aenderungen an Glow, Caps oder Transparenz nur in einem Zweig; die beiden Diagramme sehen unterschiedlich aus.",
+      "priority": "P2",
+      "recommendation": "Gemeinsame Pen-Erzeugung (CreateSparklinePens(lineWidth, alpha)) und ein Zeichenblock.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 35 Zeilen weniger, identische Optikparameter.",
+      "changeRisk": "niedrig bis mittel: Optik, Sichtpruefung noetig.",
+      "requiredTests": [
+        "Sichtpruefung MiniGraph/Standard",
+        "Smoke-Test"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-008",
+      "title": "Dialog-Layout doppelt (Sprach- und Transparenzdialog)",
+      "files": [
+        "src/DialogForms.cs"
+      ],
+      "methods": [
+        "CreateLanguageDialog",
+        "CreateTransparencyDialog"
+      ],
+      "lines": [
+        {
+          "file": "src/DialogForms.cs",
+          "range": "45-160, 250-380"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "strukturell aehnlich",
+      "extent": {
+        "lines": 40,
+        "similarity": "Layout-Berechnung und Textvermessung gleich"
+      },
+      "cause": "Beide Dialoge berechnen Mindestgroessen, Messungen und Buttonzeilen getrennt.",
+      "risk": "DPI- und Textgroessen-Aenderungen muessen doppelt erfolgen; ein Dialog kann bei hoher Skalierung Texte abschneiden, der andere nicht.",
+      "priority": "P2",
+      "recommendation": "Gemeinsame Layout-Hilfe (MeasureDialogText, ComputeDialogMinimumSize, ConfigureDialogButton).",
+      "dependencies": [
+        "N-21/N-22 (DPI-Themen)"
+      ],
+      "expectedBenefit": "Rund 30 Zeilen weniger, einheitliche Dialoggroessen.",
+      "changeRisk": "mittel: Layout; DPI-Messung fehlt weiterhin.",
+      "requiredTests": [
+        "Dialoge werden im Smoke-Test instanziiert",
+        "Sichtpruefung bei 100 Prozent"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-009",
+      "title": "Zwei Release-Skripte teilen duplizierte Pfad-, Manifest- und Prueflogik",
+      "files": [
+        "Create-PortableRelease.ps1",
+        "portable-release.ps1"
+      ],
+      "methods": [
+        "Get-FullPath",
+        "Assert-PathIsInside",
+        "Get-RelativePath",
+        "ConvertTo-ZipPath",
+        "New-ReleaseManifest",
+        "Test-ZipContent"
+      ],
+      "lines": [
+        {
+          "file": "Create-PortableRelease.ps1",
+          "range": "39-70, 170-203, 336-346"
+        },
+        {
+          "file": "portable-release.ps1",
+          "range": "90-122, 137-167, 415-425"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 90,
+        "similarity": "zeichengleich"
+      },
+      "cause": "N-41 fuehrte beide Skripte auf denselben Ausgabeordner, die Funktionen blieben doppelt.",
+      "risk": "Eine Haertung (Hash, Pfadpruefung, Manifestfeld) kann in einem Skript fehlen; das Paket verhaelt sich dann je nach Aufrufweg anders.",
+      "priority": "P2",
+      "recommendation": "Gemeinsames Release-Modul (scripts/ReleaseCommon.ps1) mit Dot-Sourcing; beide Skripte nur noch als Ablaufsteuerung.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 80 Zeilen weniger, ein Manifestformat.",
+      "changeRisk": "mittel: Release-Pipeline; die Release-Safety-Tests decken Rollback und Datenschutz ab.",
+      "requiredTests": [
+        "Run-ReleaseScriptTests",
+        "Run-ReleaseFailureTests",
+        "Run-ReleaseSafetyTests"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-010",
+      "title": "Tests bilden Produktivlogik nach statt sie aufzurufen",
+      "files": [
+        "tests/Run-ReleaseScriptTests.ps1",
+        "tests/Run-BuildUserDataTests.ps1",
+        "tests/Run-ReleaseFailureTests.ps1",
+        "Backup-UserData.ps1",
+        "portable-release.ps1",
+        "Create-PortableRelease.ps1"
+      ],
+      "methods": [
+        "Get-FullPath",
+        "Assert-PathIsInside",
+        "Test-Skriptkopien"
+      ],
+      "lines": [
+        {
+          "file": "tests/Run-ReleaseScriptTests.ps1",
+          "range": "11-59"
+        },
+        {
+          "file": "Backup-UserData.ps1",
+          "range": "26-59"
+        },
+        {
+          "file": "portable-release.ps1",
+          "range": "23-52"
+        },
+        {
+          "file": "tests/Run-BuildUserDataTests.ps1",
+          "range": "29-50"
+        },
+        {
+          "file": "tests/Run-ReleaseFailureTests.ps1",
+          "range": "24-45"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "funktionale Redundanz (Testkopie)",
+      "extent": {
+        "lines": 90,
+        "similarity": "Zeichengleichheit mit Produktivfunktionen"
+      },
+      "cause": "Fruehere Tests prueften Kopien der Logik; N-42 wurde nur fuer build.ps1 beseitigt.",
+      "risk": "Ein Test kann gruen bleiben, obwohl das Skript defekt ist. Das ist die gefaehrlichste Form der Dopplung.",
+      "priority": "P2",
+      "recommendation": "Produktivfunktionen dot-sourcen oder Skripte als Ganzes in Sandboxen ausfuehren (wie Run-BuildUserDataTests).",
+      "dependencies": [
+        "DUP-009"
+      ],
+      "expectedBenefit": "Tests belegen das Produkt, nicht die Kopie.",
+      "changeRisk": "niedrig: Testumbau, keine Produktwirkung.",
+      "requiredTests": [
+        "alle Release-Tests nach Umbau"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-011",
+      "title": "Zwei Retry-Schleifen fuer Dateioperationen (FileRetry und AppLog)",
+      "files": [
+        "src/FileRetry.cs",
+        "src/AppLog.cs"
+      ],
+      "methods": [
+        "FileRetry.Execute",
+        "AppLog.ExecuteFileOperationWithTraceRetry",
+        "IsTransientFileException",
+        "IsTransientLogFileException"
+      ],
+      "lines": [
+        {
+          "file": "src/FileRetry.cs",
+          "range": "9-100"
+        },
+        {
+          "file": "src/AppLog.cs",
+          "range": "245-295"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "umbenannte Kopie",
+      "extent": {
+        "lines": 65,
+        "similarity": "rund 95 Prozent"
+      },
+      "cause": "AppLog darf sich nicht selbst ueber AppLog loggen und hat deshalb eine eigene Schleife.",
+      "risk": "Aenderungen der Retry-Policy (Delays, Anzahl) erreichen die Log-Rotation nicht; zwei unterschiedliche Ausdauern.",
+      "priority": "P2",
+      "recommendation": "FileRetry mit optionalem Fehler-Callback (statt festem AppLog) ausstatten und in AppLog verwenden.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 50 Zeilen weniger, eine Retry-Policy.",
+      "changeRisk": "niedrig: Logpfad, durch Log-Rotationstests abgedeckt.",
+      "requiredTests": [
+        "AppLog-Rotation",
+        "Diagnose mit gesperrter Logdatei"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-012",
+      "title": "Portable-Pfad-Waechter dreimal",
+      "files": [
+        "src/TrafficUsageLog.cs",
+        "src/AppLog.cs",
+        "src/MonitorSettings.cs"
+      ],
+      "methods": [
+        "EnsurePortablePathAllowed",
+        "EnsurePortableLogPathAllowed",
+        "EnsurePortableSettingsPathAllowed"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficUsageLog.cs",
+          "range": "2766-2784"
+        },
+        {
+          "file": "src/AppLog.cs",
+          "range": "306-322"
+        },
+        {
+          "file": "src/MonitorSettings.cs",
+          "range": "1471-1487"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "strukturell aehnlich",
+      "extent": {
+        "lines": 55,
+        "similarity": "gleiches Muster, eigener Meldungstext"
+      },
+      "cause": "Jedes Modul prueft seine eigene Portable-Grenze.",
+      "risk": "Die Sicherheitspruefung muss an drei Stellen identisch bleiben; eine Luecke in einer Kopie erlaubt Schreiben ausserhalb des Portable-Ordners.",
+      "priority": "P2",
+      "recommendation": "Gemeinsame Methode AppStorage.EnsurePortablePathAllowed(path, label).",
+      "dependencies": [
+        "DUP-003",
+        "DUP-014"
+      ],
+      "expectedBenefit": "Eine Grenzpruefung, rund 40 Zeilen weniger.",
+      "changeRisk": "mittel: Sicherheitspruefung; vorhandene Containment-Tests.",
+      "requiredTests": [
+        "TestStoragePathContainment",
+        "Portable-Schreibziele"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-013",
+      "title": "Log-Basispfad und Einstellungs-Basispfad mit abweichender Fehlerbehandlung",
+      "files": [
+        "src/AppLog.cs",
+        "src/AppStorage.cs"
+      ],
+      "methods": [
+        "AppLog.GetLogPath",
+        "AppStorage.GetSettingsDirectoryPath"
+      ],
+      "lines": [
+        {
+          "file": "src/AppLog.cs",
+          "range": "162-189"
+        },
+        {
+          "file": "src/AppStorage.cs",
+          "range": "44-71"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "funktionale Redundanz",
+      "extent": {
+        "lines": 25,
+        "similarity": "gleiche Entscheidung, andere Fallbacks"
+      },
+      "cause": "Beide entscheiden Portable/AppData getrennt.",
+      "risk": "Log und Einstellungen koennen in verschiedenen Wurzeln landen; AppLog faengt jede Exception und faellt auf das Basisverzeichnis zurueck, AppStorage nur SecurityException.",
+      "priority": "P2",
+      "recommendation": "AppStorage.GetApplicationDataRoot() als einzige Quelle, AppLog nur noch Unterordner.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Ein Wurzelpfad, rund 20 Zeilen weniger.",
+      "changeRisk": "mittel: Pfadwechsel koennte bestehende Logs/Einstellungen scheinbar verlieren; Migration pruefen.",
+      "requiredTests": [
+        "Portable-Start",
+        "Nicht-portabler Start",
+        "Diagnose nennt Pfade"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-014",
+      "title": "AppStorage: zwei Pfad-Enthaltensein-Pruefungen",
+      "files": [
+        "src/AppStorage.cs"
+      ],
+      "methods": [
+        "IsPathWithinBaseDirectory",
+        "IsPathWithinDirectory"
+      ],
+      "lines": [
+        {
+          "file": "src/AppStorage.cs",
+          "range": "121-139, 213-228"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "strukturell aehnlich",
+      "extent": {
+        "lines": 19,
+        "similarity": "gleiche Vergleichslogik"
+      },
+      "cause": "Eine Variante normalisiert selbst, die andere erwartet normalisierte Pfade.",
+      "risk": "Beide sind Traversal-Schutz (SkinPathPolicy, AppLog, TrafficUsageLog, MonitorSettings); eine Divergenz schwaecht den Schutz.",
+      "priority": "P2",
+      "recommendation": "Eine Methode mit optionaler Normalisierung, die zweite als duenner Wrapper.",
+      "dependencies": [
+        "DUP-003"
+      ],
+      "expectedBenefit": "Ein Schutzverhalten, rund 12 Zeilen weniger.",
+      "changeRisk": "mittel: Sicherheitspruefung.",
+      "requiredTests": [
+        "TestStoragePathContainment",
+        "SkinPathPolicy-Test"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-015",
+      "title": "GetStartOfWeek in Formatter und Log doppelt",
+      "files": [
+        "src/TrafficUsageFormatter.cs",
+        "src/TrafficUsageLog.cs"
+      ],
+      "methods": [
+        "GetStartOfWeek"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficUsageFormatter.cs",
+          "range": "74-78"
+        },
+        {
+          "file": "src/TrafficUsageLog.cs",
+          "range": "2856-2862"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 7,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Die regionsunabhaengige Wochenberechnung wurde an beiden Stellen eingefuehrt.",
+      "risk": "CSV-Periodenstart und Wochensumme koennen auseinanderlaufen, wenn eine Kopie geaendert wird (z. B. Sonntagswochen).",
+      "priority": "P2",
+      "recommendation": "Eine oeffentliche Hilfsmethode (TrafficUsagePeriodMath.GetStartOfWeek).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "CSV und Anzeige bleiben synchron; 5 Zeilen weniger.",
+      "changeRisk": "niedrig: durch TestTrafficUsageWeeklyStartIgnoresSystemRegion abgedeckt.",
+      "requiredTests": [
+        "TestTrafficUsageWeeklyStartIgnoresSystemRegion",
+        "CSV-Periodenspalten"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-016",
+      "title": "SafeAdd doppelt",
+      "files": [
+        "src/TrafficUsageLog.cs"
+      ],
+      "methods": [
+        "TrafficUsageSummary.SafeAdd",
+        "TrafficUsageLog.SafeAdd"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficUsageLog.cs",
+          "range": "30-38, 2864-2872"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 9,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Die Ueberlaufklemmung wurde in beiden Klassen gebraucht.",
+      "risk": "Ein Ueberlauffix muesste zweimal erfolgen; die Werte koennen dann unterschiedlich klemmen.",
+      "priority": "P3",
+      "recommendation": "Eine gemeinsame interne Hilfsmethode (z. B. TrafficUsageMath.SafeAdd).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 8 Zeilen weniger.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Summen mit grossen Werten"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-017",
+      "title": "Log-Schluessel-Bereinigung dreimal",
+      "files": [
+        "src/FileRetry.cs",
+        "src/TrafficPopupForm.Monitoring.cs",
+        "src/NetworkSnapshot.cs"
+      ],
+      "methods": [
+        "SanitizeKey",
+        "SanitizeAdapterKeyForLog",
+        "SanitizeAutomaticAdapterLogKey"
+      ],
+      "lines": [
+        {
+          "file": "src/FileRetry.cs",
+          "range": "102-121"
+        },
+        {
+          "file": "src/TrafficPopupForm.Monitoring.cs",
+          "range": "322-340"
+        },
+        {
+          "file": "src/NetworkSnapshot.cs",
+          "range": "642-660"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 57,
+        "similarity": "zeichengleich bis auf den Fallback"
+      },
+      "cause": "Jede Logstelle bereinigt ihre Schluessel selbst.",
+      "risk": "Logschluessel koennen unterschiedlich aussehen; eine Aenderung der erlaubten Zeichen wirkt nur lokal.",
+      "priority": "P3",
+      "recommendation": "AppLog.SanitizeKey(key, fallback) als gemeinsame Funktion.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 40 Zeilen weniger, gleiche Logschluessel.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Log-Rotation",
+        "Adapter-Logausgabe"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-018",
+      "title": "FormatDiagnosticsUtc doppelt",
+      "files": [
+        "src/TrafficPopupForm.Monitoring.cs",
+        "src/TrafficViewContext.Diagnostics.cs"
+      ],
+      "methods": [
+        "FormatDiagnosticsUtc"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.Monitoring.cs",
+          "range": "311-320"
+        },
+        {
+          "file": "src/TrafficViewContext.Diagnostics.cs",
+          "range": "120-129"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 10,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Beide Diagnosetexte formatieren UTC selbst.",
+      "risk": "Diagnoseausgaben koennen unterschiedliche Formate zeigen.",
+      "priority": "P3",
+      "recommendation": "Eine gemeinsame Formatierhilfe in RuntimeDiagnostics.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 8 Zeilen weniger, ein Format.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Diagnoseausgabe"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-019",
+      "title": "CreateRoundedPath doppelt (AppIconFactory und LayoutHelpers)",
+      "files": [
+        "src/AppIconFactory.cs",
+        "src/TrafficPopupForm.LayoutHelpers.cs"
+      ],
+      "methods": [
+        "CreateRoundedPath"
+      ],
+      "lines": [
+        {
+          "file": "src/AppIconFactory.cs",
+          "range": "53-68"
+        },
+        {
+          "file": "src/TrafficPopupForm.LayoutHelpers.cs",
+          "range": "119-151"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie plus Float-Variante",
+      "extent": {
+        "lines": 33,
+        "similarity": "Integer-Variante zeichengleich, Float strukturell gleich"
+      },
+      "cause": "Das App-Icon brauchte dieselbe abgerundete Form wie das Overlay.",
+      "risk": "Radius-/Eckenlogik laeuft auseinander; Icon und Panel koennen unterschiedlich gerundet aussehen.",
+      "priority": "P3",
+      "recommendation": "Gemeinsame Geometrie-Hilfe (RoundedPath.FromRect) fuer beide Typen.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 25 Zeilen weniger.",
+      "changeRisk": "niedrig: reine Geometrie, Optik pruefen.",
+      "requiredTests": [
+        "Icon-Erzeugung",
+        "Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-020",
+      "title": "Taskbar-Platzierung: gemeinsame Vorpruefung zweimal",
+      "files": [
+        "src/TrafficPopupForm.TaskbarPlacement.cs",
+        "src/TrafficPopupForm.TaskbarPlacementProtectedEdge.cs"
+      ],
+      "methods": [
+        "TryGetTaskbarPlacementBoundsForSize",
+        "TryGetTaskbarRightAnchoredPlacementBoundsForSizeIgnoringQuickLaunch"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.TaskbarPlacement.cs",
+          "range": "106-126"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarPlacementProtectedEdge.cs",
+          "range": "8-32"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "strukturell aehnlich",
+      "extent": {
+        "lines": 21,
+        "similarity": "zeichengleich im Vorspann"
+      },
+      "cause": "Die rechte Verankerung wurde als eigene Methode ergaenzt.",
+      "risk": "Aenderungen an usableBounds/Popupgroesse muessen zweimal erfolgen.",
+      "priority": "P3",
+      "recommendation": "Vorpruefung in TryGetUsableTaskbarBounds(snapshot, popupSize, out usableBounds).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 15 Zeilen weniger.",
+      "changeRisk": "niedrig bis mittel: Taskbar-Platzierung ist wenig automatisiert getestet.",
+      "requiredTests": [
+        "Taskbar-Platzierung horizontal/vertikal",
+        "Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-021",
+      "title": "Taskbar-Anzeigepfad: sieben Zeilen doppelt",
+      "files": [
+        "src/TrafficPopupForm.Taskbar.cs",
+        "src/TrafficPopupForm.TaskbarCommands.cs"
+      ],
+      "methods": [
+        "TryShowTaskbarIntegratedPopup",
+        "ShowTaskbarIntegratedPopup"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.Taskbar.cs",
+          "range": "191-197"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarCommands.cs",
+          "range": "191-197"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 7,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Zwei Aufrufwege (Refresh und Command) binden den Taskbar-Host getrennt.",
+      "risk": "Aenderungen an Z-Order/DPI-Refresh nur in einem Pfad; je nach Aufrufweg anderes Verhalten.",
+      "priority": "P3",
+      "recommendation": "Gemeinsame Methode AttachTaskbarHost(snapshot).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Ein Bindepfad.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Taskbar-Modus starten",
+        "Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-022",
+      "title": "EnumChildWindows-Vorspann doppelt",
+      "files": [
+        "src/TrafficPopupForm.TaskbarSnapshot.cs",
+        "src/TrafficPopupForm.TaskbarWindowClasses.cs"
+      ],
+      "methods": [
+        "GetTaskbarOccupiedLeafBounds",
+        "HasVisibleIntersectingChildWindow"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.TaskbarSnapshot.cs",
+          "range": "142-155"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarWindowClasses.cs",
+          "range": "97-110"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 14,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Beide enumerieren Taskbar-Kinder mit denselben Filtern.",
+      "risk": "Aenderungen an Sichtbarkeits-/Intersect-Pruefung nur an einer Stelle.",
+      "priority": "P3",
+      "recommendation": "Gemeinsame Methode EnumerateVisibleTaskbarChildren(taskbarHandle, bounds, Action<IntPtr, Rectangle>).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 12 Zeilen weniger.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Taskbar-Snapshot",
+        "Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-023",
+      "title": "Taskbar-Screenshot-Vorspann doppelt",
+      "files": [
+        "src/TrafficPopupForm.TaskbarEnvironmentTheme.cs",
+        "src/TrafficPopupForm.TaskbarVisualOccupancy.cs"
+      ],
+      "methods": [
+        "TrySampleTaskbarBackgroundColor",
+        "TryDetectTaskbarVisualOccupancy"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.TaskbarEnvironmentTheme.cs",
+          "range": "29-41"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarVisualOccupancy.cs",
+          "range": "48-60"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 13,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Beide erfassen denselben Taskbar-Ausschnitt als Bitmap.",
+      "risk": "Aenderungen an Screen-/Bounds-Pruefung nur an einer Stelle.",
+      "priority": "P3",
+      "recommendation": "Gemeinsame CaptureTaskbarBitmap(taskbarBounds).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 10 Zeilen weniger.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Taskbar-Theme/VisualOccupancy",
+        "Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-024",
+      "title": "Caption- und Value-Bounds mit gleicher Struktur",
+      "files": [
+        "src/TrafficPopupForm.Layout.cs"
+      ],
+      "methods": [
+        "GetCaptionBoundsForCurrentSection",
+        "GetValueBoundsForCurrentSection"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.Layout.cs",
+          "range": "228-244, 246-264"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "strukturell aehnlich",
+      "extent": {
+        "lines": 20,
+        "similarity": "gleicher Ablauf, andere Breitenformel"
+      },
+      "cause": "Zwei Textbereiche brauchen dieselbe Abschnittslogik.",
+      "risk": "Aenderungen an RightOnly/Both-Logik muessen doppelt erfolgen.",
+      "priority": "P3",
+      "recommendation": "Gemeinsame Basis mit Breiten-Callback.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 12 Zeilen weniger.",
+      "changeRisk": "niedrig bis mittel: Layout.",
+      "requiredTests": [
+        "Sichtpruefung je Anzeigebereich"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-025",
+      "title": "RoundedRectangle-Vorberechnung in zwei Methoden",
+      "files": [
+        "src/TrafficPopupForm.ActivityBorderGeometry.cs"
+      ],
+      "methods": [
+        "GetRoundedRectanglePerimeter",
+        "GetRoundedRectanglePoint"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.ActivityBorderGeometry.cs",
+          "range": "46-60"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 5,
+        "similarity": "sicherer Radius und Kantenlaengen gleich"
+      },
+      "cause": "Zwei aufeinander aufbauende Geometriefunktionen berechnen die Basis erneut.",
+      "risk": "Divergenz bei Radiusklemmung; Umfang und Punkt liegen dann nicht auf derselben Kontur.",
+      "priority": "P3",
+      "recommendation": "Struct RoundedRectMetrics (safeRadius, horizontal, vertical, perimeter).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 8 Zeilen weniger, konsistente Kontur.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Activity-Border-Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-026",
+      "title": "Info-Panel-Zeichnung zweimal mit eigenen Alpha-Tabellen",
+      "files": [
+        "src/TrafficPopupForm.TextPanelInfoPanels.cs"
+      ],
+      "methods": [
+        "DrawLeftInfoPanel (obere und untere Variante)"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.TextPanelInfoPanels.cs",
+          "range": "10-40, 100-130"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "teilweise veraenderte Kopie",
+      "extent": {
+        "lines": 60,
+        "similarity": "rund 80 Prozent"
+      },
+      "cause": "Zwei Info-Panels (Kalibrierungs-/Verbindungsinfo) wurden getrennt gezeichnet.",
+      "risk": "Alpha- und Radiuswerte laufen auseinander; die Panels wirken unterschiedlich transparent.",
+      "priority": "P3",
+      "recommendation": "Eine Zeichenmethode mit Parameterobjekt (Alphas, Radius, Bounds).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 40 Zeilen weniger, konsistente Optik.",
+      "changeRisk": "mittel: Optik, Sichtpruefung.",
+      "requiredTests": [
+        "Sichtpruefung Info-Panels"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-027",
+      "title": "Elternverzeichnis-anlegen-Muster neunmal",
+      "files": [
+        "src/TrafficUsageLog.cs",
+        "src/AppLog.cs",
+        "src/DiagnosticsExport.cs",
+        "src/AppStorage.cs",
+        "src/MonitorSettings.cs"
+      ],
+      "methods": [
+        "mehrere Schreibmethoden"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficUsageLog.cs",
+          "range": "1016-1020, 1412-1416, 2322-2326, 2433-2437, 2493-2497, 2574-2578"
+        },
+        {
+          "file": "src/AppLog.cs",
+          "range": "97-101"
+        },
+        {
+          "file": "src/DiagnosticsExport.cs",
+          "range": "27-31"
+        },
+        {
+          "file": "src/AppStorage.cs",
+          "range": "154"
+        },
+        {
+          "file": "src/MonitorSettings.cs",
+          "range": "1335-1339"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 50,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Copy-Paste-Muster vor jedem Schreiben.",
+      "risk": "Niedrig; eine Aenderung (z. B. Rechtepruefung) muesste neunmal erfolgen.",
+      "priority": "P3",
+      "recommendation": "AppStorage.EnsureParentDirectory(path).",
+      "dependencies": [
+        "DUP-002"
+      ],
+      "expectedBenefit": "Rund 40 Zeilen weniger.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Schreibpfade mit fehlendem Ordner"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-028",
+      "title": "Loesch-Helfer in vier Varianten",
+      "files": [
+        "src/TrafficUsageLog.cs",
+        "src/DiagnosticsExport.cs",
+        "src/AppStorage.cs"
+      ],
+      "methods": [
+        "TryDeleteFile (bool)",
+        "DeleteIfExists",
+        "DiagnosticsExport.TryDeleteFile",
+        "AppStorage-Cleanup"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficUsageLog.cs",
+          "range": "884-908, 2687-2713"
+        },
+        {
+          "file": "src/DiagnosticsExport.cs",
+          "range": "218-231"
+        },
+        {
+          "file": "src/AppStorage.cs",
+          "range": "167-180"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "funktionale Redundanz mit unterschiedlicher Semantik",
+      "extent": {
+        "lines": 80,
+        "similarity": "gleicher Ablauf, andere Rueckgabe/Logziele"
+      },
+      "cause": "Jede Stelle brauchte eine andere Fehlerbehandlung.",
+      "risk": "Verwechslung zwischen stiller und rueckmeldender Variante; Rettungsdateien brauchen die bool-Variante, sonst bleibt eine Transaktion haengen.",
+      "priority": "P3",
+      "recommendation": "Zwei klar benannte Varianten in AppStorage (TryDelete meldet, DeleteQuiet loggt nur).",
+      "dependencies": [
+        "DUP-002"
+      ],
+      "expectedBenefit": "Rund 60 Zeilen weniger, klare Semantik.",
+      "changeRisk": "mittel: Rettungslogik.",
+      "requiredTests": [
+        "Rescue-Delete-Failure",
+        "ClearAll",
+        "Diagnose"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-029",
+      "title": "Datei-Enumerationsmuster doppelt (Rettung und gz-Archiv)",
+      "files": [
+        "src/TrafficUsageLog.cs"
+      ],
+      "methods": [
+        "EnumerateRescueFilePaths",
+        "EnumerateCompressedArchiveFilePaths"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficUsageLog.cs",
+          "range": "1455-1480, 2236-2254"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "strukturell aehnlich",
+      "extent": {
+        "lines": 20,
+        "similarity": "gleiches Muster"
+      },
+      "cause": "Zwei Verzeichnisabfragen mit Sortierung und Filter.",
+      "risk": "Niedrig; unterschiedliche Sortier-/Filterregeln koennen auseinanderlaufen.",
+      "priority": "P3",
+      "recommendation": "Gemeinsame EnumerateUsageFiles(pattern, excludeSuffix).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 12 Zeilen weniger.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Rescue-Import",
+        "gz-Archive"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-030",
+      "title": "GetSummaries: drei gleich aufgebaute Quellenbloecke",
+      "files": [
+        "src/TrafficUsageLog.cs"
+      ],
+      "methods": [
+        "GetSummariesLocked"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficUsageLog.cs",
+          "range": "1284-1329"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "strukturell aehnlich",
+      "extent": {
+        "lines": 45,
+        "similarity": "gleiche try/catch-Huelle"
+      },
+      "cause": "Drei Quellen mit eigener Fehlermeldung.",
+      "risk": "IsIncomplete-Semantik und Warnschluessel muessen fuer jede Quelle gepflegt werden.",
+      "priority": "P3",
+      "recommendation": "Hilfsmethode ReadSource(Action read, string warnKey, string message).",
+      "dependencies": [
+        "DUP-004"
+      ],
+      "expectedBenefit": "Rund 25 Zeilen weniger.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Summen mit defektem gz/Archiv/aktiv"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-031",
+      "title": "AppStorage: Speicherwarnung und Speicherdiagnose doppelt",
+      "files": [
+        "src/AppStorage.cs"
+      ],
+      "methods": [
+        "TryGetStorageWarningMessage",
+        "CreateStorageDiagnosticsText"
+      ],
+      "lines": [
+        {
+          "file": "src/AppStorage.cs",
+          "range": "73-119"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "funktionale Redundanz",
+      "extent": {
+        "lines": 12,
+        "similarity": "gleiche Schreibproben"
+      },
+      "cause": "Warnung und Diagnose pruefen den Speicherort getrennt.",
+      "risk": "Niedrig; die Diagnose prueft zusaetzlich BaseDirectory, die Warnung nicht. Divergenz kann zu unterschiedlichen Aussagen fuehren.",
+      "priority": "P3",
+      "recommendation": "Gemeinsame Speicherstatus-Struktur, beide Ausgaben daraus.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 10 Zeilen weniger, konsistente Aussage.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "StorageDiagnostics",
+        "Warnung bei nicht schreibbarem Ordner"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-032",
+      "title": "TryBeginInvokeSafely in zwei Klassen",
+      "files": [
+        "src/CalibrationForm.cs",
+        "src/TrafficPopupForm.LifecycleMessages.cs"
+      ],
+      "methods": [
+        "TryBeginInvokeSafely"
+      ],
+      "lines": [
+        {
+          "file": "src/CalibrationForm.cs",
+          "range": "1002-1030"
+        },
+        {
+          "file": "src/TrafficPopupForm.LifecycleMessages.cs",
+          "range": "92-120"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "strukturell aehnlich",
+      "extent": {
+        "lines": 28,
+        "similarity": "gleicher Ablauf, andere Vorbedingung"
+      },
+      "cause": "Beide Formulare brauchen einen threadsicheren Invoke mit Dispose-Schutz.",
+      "risk": "Niedrig; unterschiedliche Vorbedingungen (IsHandleCreated) koennen zu stillen Ausfaellen fuehren.",
+      "priority": "P3",
+      "recommendation": "Gemeinsame Hilfsklasse UiThread.TryBeginInvoke(control, action, logKey).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 20 Zeilen weniger.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Kalibrierungsdialog",
+        "Smoke-Test"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-033",
+      "title": "Periodenformat-Literal doppelt",
+      "files": [
+        "src/TrafficUsageFormatter.cs"
+      ],
+      "methods": [
+        "FormatPeriodStart",
+        "FormatPeriodEnd"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficUsageFormatter.cs",
+          "range": "47, 52"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 2,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Beide Methoden formatieren dasselbe Muster.",
+      "risk": "Niedrig; eine Formatkorrektur muesste zweimal erfolgen.",
+      "priority": "P3",
+      "recommendation": "Konstante PeriodTimestampFormat.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Ein Formatliteral.",
+      "changeRisk": "sehr niedrig.",
+      "requiredTests": [
+        "CSV-Periodenspalten"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-034",
+      "title": "CR/LF-Bereinigung doppelt in AppLog",
+      "files": [
+        "src/AppLog.cs"
+      ],
+      "methods": [
+        "Sanitize",
+        "Fallback-Pfad"
+      ],
+      "lines": [
+        {
+          "file": "src/AppLog.cs",
+          "range": "155-160, 332"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 4,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Der Fallback-Pfad bereinigt die Meldung erneut.",
+      "risk": "Sehr niedrig.",
+      "priority": "P3",
+      "recommendation": "Sanitize im Fallback aufrufen.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "2 Zeilen weniger.",
+      "changeRisk": "sehr niedrig.",
+      "requiredTests": [
+        "Log mit Zeilenumbruch in der Meldung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-035",
+      "title": "P/Invoke-Deklarationen doppelt (SetForegroundWindow, SetWindowPos)",
+      "files": [
+        "src/CalibrationForm.cs",
+        "src/TrafficPopupForm.Native.cs"
+      ],
+      "methods": [
+        "SetForegroundWindow",
+        "SetWindowPos"
+      ],
+      "lines": [
+        {
+          "file": "src/CalibrationForm.cs",
+          "range": "65-70"
+        },
+        {
+          "file": "src/TrafficPopupForm.Native.cs",
+          "range": "10-45"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 8,
+        "similarity": "gleiche Signaturen"
+      },
+      "cause": "Der Kalibrierungsdialog deklariert die beiden Aufrufe selbst.",
+      "risk": "Niedrig; unterschiedliche Signaturpflege kann zu Marshalling-Fehlern fuehren.",
+      "priority": "P3",
+      "recommendation": "Auf die Deklarationen in NativeInteropTypes/TrafficPopupForm.Native zugreifen (interne Hilfsklasse).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 6 Zeilen weniger, eine Signaturquelle.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Kalibrierungsdialog oeffnen",
+        "Smoke-Test"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-036",
+      "title": "Ringgeometrie in statischem und dynamischem Rendering doppelt",
+      "files": [
+        "src/TrafficPopupForm.RenderingStatic.cs",
+        "src/TrafficPopupForm.RenderingDynamic.cs"
+      ],
+      "methods": [
+        "RenderStaticPopupSurface",
+        "RenderDynamicPopupSurface"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.RenderingStatic.cs",
+          "range": "20-21, 43-51"
+        },
+        {
+          "file": "src/TrafficPopupForm.RenderingDynamic.cs",
+          "range": "20-22, 26-37"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 14,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Ringbreite und Insets wurden in beiden Renderpfaden als Magic Numbers hinterlegt.",
+      "risk": "Statischer und dynamischer Ring koennen auseinanderdriften (6.2F, 4.6F, 2.3F doppelt).",
+      "priority": "P2",
+      "recommendation": "RingMetrics-Struct im Formular, von beiden Pfaden genutzt.",
+      "dependencies": [
+        "DUP-005"
+      ],
+      "expectedBenefit": "Ein Geometriepunkt, rund 10 Zeilen weniger.",
+      "changeRisk": "niedrig bis mittel: Optik.",
+      "requiredTests": [
+        "Sichtpruefung Standard/MiniSoft"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-037",
+      "title": "Vier unabhaengige Dialog-Groessennachrechnungen",
+      "files": [
+        "src/DialogForms.cs",
+        "src/UsageSummaryForm.cs",
+        "src/CalibrationForm.cs"
+      ],
+      "methods": [
+        "LanguageSelectionForm (Nachrechnung)",
+        "TransparencyForm (Nachrechnung)",
+        "UpdateDynamicLayout",
+        "AdjustDialogLayout"
+      ],
+      "lines": [
+        {
+          "file": "src/DialogForms.cs",
+          "range": "137-165, 363-393"
+        },
+        {
+          "file": "src/UsageSummaryForm.cs",
+          "range": "721-762"
+        },
+        {
+          "file": "src/CalibrationForm.cs",
+          "range": "1141-1184"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "strukturell aehnlich",
+      "extent": {
+        "lines": 130,
+        "similarity": "rund 85 Prozent"
+      },
+      "cause": "Jeder Dialog vergroessert sich auf die sichtbaren Controls, mit eigener Formel.",
+      "risk": "Bereits divergierend (> vs. != beim Hoehenvergleich); ein Dialog kann bei langer Uebersetzung Texte abschneiden, der andere nicht.",
+      "priority": "P2",
+      "recommendation": "Gemeinsame DialogLayoutHelper.EnsureControlsVisible(form, controls, padding).",
+      "dependencies": [
+        "DUP-008"
+      ],
+      "expectedBenefit": "Rund 90 Zeilen weniger, ein Groessenverhalten.",
+      "changeRisk": "mittel: Layout, DPI-Messung fehlt.",
+      "requiredTests": [
+        "Dialoge im Smoke-Test",
+        "Sprachdatei mit langen Texten"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-038",
+      "title": "Klemmfunktionen doppelt (Clamp01 und ClampInt)",
+      "files": [
+        "src/TrafficPopupForm.RenderingHelpers.cs",
+        "src/TrafficPopupForm.TaskbarPlacementBands.cs",
+        "src/MonitorSettings.cs"
+      ],
+      "methods": [
+        "Clamp01",
+        "Clamp",
+        "ClampInt"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.RenderingHelpers.cs",
+          "range": "325-338"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarPlacementBands.cs",
+          "range": "159-172"
+        },
+        {
+          "file": "src/MonitorSettings.cs",
+          "range": "1563-1576"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 28,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Drei Klemmen fuer double und int.",
+      "risk": "Clamp01 wird nur an einer Stelle genutzt, 14 Inline-Klemmen daneben; Aenderungen der Klemmsemantik wirken nur lokal.",
+      "priority": "P3",
+      "recommendation": "Eine MathHelpers-Klasse (Clamp01, ClampInt, ClampFloat).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 20 Zeilen weniger.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Rendering-Smoke",
+        "Einstellungsvalidierung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-039",
+      "title": "Skalierung im Taskbar-Ring ohne PopupScale-Faktor",
+      "files": [
+        "src/TrafficPopupForm.Rings.cs",
+        "src/TrafficPopupForm.LayoutHelpers.cs"
+      ],
+      "methods": [
+        "DrawInterleavedTrafficRing",
+        "ScaleValue",
+        "ScaleFloat"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.Rings.cs",
+          "range": "63-66"
+        },
+        {
+          "file": "src/TrafficPopupForm.LayoutHelpers.cs",
+          "range": "9-32"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "abweichend implementierte gleiche Aufgabe",
+      "extent": {
+        "lines": 4,
+        "similarity": "gleiche Skalierungsaufgabe, anderer Faktor"
+      },
+      "cause": "Ein einzelner Term nutzt DpiHelper.Scale statt ScaleFloat und ignoriert damit den Popup-Skalierungsfaktor.",
+      "risk": "Bei PopupScale ungleich 100 Prozent skaliert nur dieser Term anders als der restliche Ring; der Ring kann bei Taskbar-Integration versetzt oder zu breit wirken.",
+      "priority": "P1",
+      "recommendation": "Auf ScaleFloat umstellen und mit PopupScale 100/125/150 pruefen.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Einheitliche Skalierung aller Ringmasse.",
+      "changeRisk": "niedrig: eine Zeile, aber optische Abnahme noetig.",
+      "requiredTests": [
+        "Sichtpruefung Taskbar-Modus bei 100 und 125 Prozent"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-040",
+      "title": "Button-Aufbau und Textvermessung im Verbrauchsfenster mehrfach",
+      "files": [
+        "src/UsageSummaryForm.cs",
+        "src/DialogForms.cs",
+        "src/CalibrationForm.cs"
+      ],
+      "methods": [
+        "Export-/Loesch-/OK-Button",
+        "MeasureTextWidth",
+        "MeasureTextHeight"
+      ],
+      "lines": [
+        {
+          "file": "src/UsageSummaryForm.cs",
+          "range": "340-417, 566-594, 772-788"
+        },
+        {
+          "file": "src/DialogForms.cs",
+          "range": "283-287, 314-318, 335-339"
+        },
+        {
+          "file": "src/CalibrationForm.cs",
+          "range": "438-442"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 90,
+        "similarity": "rund 90 Prozent"
+      },
+      "cause": "Jeder Button setzt AccessibleName, FlatStyle, Mindestbreite und Padding selbst; Texte werden an sechs Stellen gleich vermessen.",
+      "risk": "Aenderungen an Barrierefreiheit oder Buttonbreite muessen mehrfach erfolgen.",
+      "priority": "P3",
+      "recommendation": "Gemeinsame ButtonFactory.CreateDialogButton und TextMeasure.Measure.",
+      "dependencies": [
+        "DUP-008",
+        "DUP-037"
+      ],
+      "expectedBenefit": "Rund 60 Zeilen weniger, gleiche Buttonoptik.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Dialoge im Smoke-Test",
+        "Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-041",
+      "title": "Taskbar-Ringzweige MiniSoft und MiniGraph parallel gepflegt",
+      "files": [
+        "src/TrafficPopupForm.Rings.cs"
+      ],
+      "methods": [
+        "DrawInterleavedTrafficRing (MiniSoft-Zweig, MiniGraph-Zweig)"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.Rings.cs",
+          "range": "49-123, 167-228"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "teilweise veraenderte Kopie",
+      "extent": {
+        "lines": 120,
+        "similarity": "rund 85 Prozent"
+      },
+      "cause": "Zwei Dualring-Varianten mit eigenen Konstanten.",
+      "risk": "Aenderungen an Ringbreite, Peak-Marker oder Segmenten muessen in beiden Zweigen erfolgen; Optik laeuft auseinander.",
+      "priority": "P2",
+      "recommendation": "Gemeinsame Dualring-Zeichnung mit Parameterobjekt (Gap, Gewichte, Offsets).",
+      "dependencies": [
+        "DUP-036",
+        "DUP-039"
+      ],
+      "expectedBenefit": "Rund 80 Zeilen weniger.",
+      "changeRisk": "mittel: Optik, Sichtpruefung.",
+      "requiredTests": [
+        "Sichtpruefung MiniSoft/MiniGraph"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-042",
+      "title": "Kleine identische Bloecke: Luminanz, Winkel, Balloon, if/else",
+      "files": [
+        "src/TrafficPopupForm.RenderingHelpers.cs",
+        "src/TrafficPopupForm.TaskbarEnvironmentTheme.cs",
+        "src/TrafficPopupForm.MonitoringAnimations.cs",
+        "src/TrafficViewContext.Settings.cs",
+        "src/TrafficViewContext.ExitWarning.cs",
+        "src/TrafficViewContext.Usage.cs"
+      ],
+      "methods": [
+        "Pixel-Luminanz",
+        "AdvanceActivityBorderRotation",
+        "AdvanceMeterGlossRotation",
+        "BalloonTip-Block",
+        "ShowUsageWindow"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.RenderingHelpers.cs",
+          "range": "290"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarEnvironmentTheme.cs",
+          "range": "238-241"
+        },
+        {
+          "file": "src/TrafficPopupForm.MonitoringAnimations.cs",
+          "range": "109-117, 139-147"
+        },
+        {
+          "file": "src/TrafficViewContext.Settings.cs",
+          "range": "213-218"
+        },
+        {
+          "file": "src/TrafficViewContext.ExitWarning.cs",
+          "range": "77-80"
+        },
+        {
+          "file": "src/TrafficViewContext.Usage.cs",
+          "range": "119-130"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 35,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Vier kleine Muster wurden lokal dupliziert.",
+      "risk": "Niedrig; der if/else-Zweig in ShowUsageWindow ist funktional ueberfluessig (beide Zweige identisch).",
+      "priority": "P3",
+      "recommendation": "RelativeLuminance-Helfer, gemeinsame Rotationsnormalisierung, Balloon-Helfer; zweiten ShowUsageWindow-Zweig entfernen.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 25 Zeilen weniger, weniger Verzweigungen.",
+      "changeRisk": "sehr niedrig.",
+      "requiredTests": [
+        "Smoke-Test",
+        "Balloon-Hinweis"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-043",
+      "title": "Luminanzformel doppelt",
+      "files": [
+        "src/TrafficPopupForm.RenderingHelpers.cs",
+        "src/TrafficPopupForm.TaskbarEnvironmentTheme.cs"
+      ],
+      "methods": [
+        "CreateSelectiveTransparencyBitmap (Pixel-Loop)",
+        "GetRelativeLuminance"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.RenderingHelpers.cs",
+          "range": "290"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarEnvironmentTheme.cs",
+          "range": "238-241"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 2,
+        "similarity": "gleiche Koeffizienten 0.2126/0.7152/0.0722"
+      },
+      "cause": "Zwei Stellen berechnen Helligkeit.",
+      "risk": "Sehr niedrig; Aenderung der Koeffizienten nur lokal.",
+      "priority": "P3",
+      "recommendation": "Gemeinsame RelativeLuminance-Funktion.",
+      "dependencies": [
+        "DUP-042"
+      ],
+      "expectedBenefit": "Eine Formel.",
+      "changeRisk": "sehr niedrig.",
+      "requiredTests": [
+        "Sichtpruefung Transparenz"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-044",
+      "title": "Winkel-Normalisierung doppelt",
+      "files": [
+        "src/TrafficPopupForm.MonitoringAnimations.cs"
+      ],
+      "methods": [
+        "AdvanceActivityBorderRotation",
+        "AdvanceMeterGlossRotation"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.MonitoringAnimations.cs",
+          "range": "109-117, 139-147"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 9,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Beide Rotationsfelder normalisieren auf 0..360.",
+      "risk": "Niedrig; eine Aenderung (z. B. 0..2pi) muesste zweimal erfolgen.",
+      "priority": "P3",
+      "recommendation": "NormalizeDegrees-Helfer.",
+      "dependencies": [
+        "DUP-042"
+      ],
+      "expectedBenefit": "Rund 7 Zeilen weniger.",
+      "changeRisk": "sehr niedrig.",
+      "requiredTests": [
+        "Sichtpruefung Animation"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-045",
+      "title": "Ungenutzte Zeichenroutinen (toter Code)",
+      "files": [
+        "src/TrafficPopupForm.Rings.cs",
+        "src/TrafficPopupForm.RenderingHelpers.cs",
+        "src/TrafficPopupForm.SparklineData.cs"
+      ],
+      "methods": [
+        "DrawTrafficRing",
+        "GetDisplayedSweepAngle",
+        "CreateSparklineFillPath",
+        "DrawSparklinePeakMarker",
+        "GetSparklineValueY"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.Rings.cs",
+          "range": "8-33"
+        },
+        {
+          "file": "src/TrafficPopupForm.RenderingHelpers.cs",
+          "range": "11-15"
+        },
+        {
+          "file": "src/TrafficPopupForm.SparklineData.cs",
+          "range": "109-177"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "funktional redundant (ohne Aufrufer)",
+      "extent": {
+        "lines": 105,
+        "similarity": "eigenstaendige Implementierung ohne Nutzung"
+      },
+      "cause": "Aeltere Zeichenvarianten blieben nach Umbauten stehen.",
+      "risk": "Mittel: Der Code wird bei Aenderungen mitgelesen und suggeriert Alternativen, die nicht wirken; Compilerwarnungen entstehen nicht.",
+      "priority": "P3",
+      "recommendation": "Entfernen (kein Aufrufer im Quellbaum, per Volltextsuche geprueft).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 100 Zeilen weniger, klarere Renderingpfade.",
+      "changeRisk": "niedrig: keine Aufrufer.",
+      "requiredTests": [
+        "Build ohne Warnungen",
+        "Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-046",
+      "title": "Drei Taskbar-Platzierungs-Pipelines mit gleicher Sequenz",
+      "files": [
+        "src/TrafficPopupForm.Taskbar.cs",
+        "src/TrafficPopupForm.TaskbarCommands.cs",
+        "src/TrafficPopupForm.TaskbarFocus.cs"
+      ],
+      "methods": [
+        "RefreshTaskbarIntegration",
+        "ShowAtRightBiasedTaskbarPlacement",
+        "TryRefreshTaskbarPlacementDuringTaskbarFocus"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.Taskbar.cs",
+          "range": "176-256"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarCommands.cs",
+          "range": "184-212"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarFocus.cs",
+          "range": "101-149"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "strukturell aehnlich",
+      "extent": {
+        "lines": 90,
+        "similarity": "rund 80 Prozent"
+      },
+      "cause": "Drei Ausloeser binden die Taskbar-Anzeige getrennt.",
+      "risk": "Bereits divergierend: TaskbarFocus prueft nur NeedsCurrentDpiLayout, ohne Thickness-Refresh. Je nach Ausloeser kann das Overlay anders sitzen.",
+      "priority": "P2",
+      "recommendation": "Eine Methode ApplyTaskbarPlacement(snapshot, activateWindow, source) fuer alle drei Pfade.",
+      "dependencies": [
+        "DUP-021"
+      ],
+      "expectedBenefit": "Rund 60 Zeilen weniger, ein Platzierungsverhalten.",
+      "changeRisk": "hoch: Taskbar-Verhalten, wenig automatisiert getestet.",
+      "requiredTests": [
+        "Taskbar-Start",
+        "Fokuswechsel",
+        "Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-047",
+      "title": "Taskbar-Platzierung mit Compact-Fallback doppelt",
+      "files": [
+        "src/TrafficPopupForm.TaskbarPlacement.cs"
+      ],
+      "methods": [
+        "TryGetTaskbarPlacementBoundsWithCompactFallback",
+        "TryGetTaskbarPlacementBoundsAllowingQuickLaunchOverlap"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.TaskbarPlacement.cs",
+          "range": "14-104"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 30,
+        "similarity": "gleiche Abfolge, andere Platzierungsfunktion"
+      },
+      "cause": "Zwei Fallback-Varianten wurden getrennt geschrieben.",
+      "risk": "Aenderungen an der Fallback-Reihenfolge muessen doppelt erfolgen.",
+      "priority": "P3",
+      "recommendation": "Gemeinsame Methode mit Platzierungsdelegat.",
+      "dependencies": [
+        "DUP-020"
+      ],
+      "expectedBenefit": "Rund 25 Zeilen weniger.",
+      "changeRisk": "mittel: Platzierung.",
+      "requiredTests": [
+        "Taskbar-Platzierung",
+        "Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-048",
+      "title": "Taskbar-Kleinmuster mehrfach (usable bounds, Dicke, Anker)",
+      "files": [
+        "src/TrafficPopupForm.TaskbarPlacement.cs",
+        "src/TrafficPopupForm.TaskbarPlacementProtectedEdge.cs",
+        "src/TrafficPopupForm.LayoutHelpers.cs",
+        "src/TrafficPopupForm.TaskbarVisibility.cs",
+        "src/TrafficPopupForm.TaskbarSnapshot.cs",
+        "src/TrafficPopupForm.TaskbarCommands.cs",
+        "src/TrafficPopupForm.TaskbarSnapshotDiscovery.cs"
+      ],
+      "methods": [
+        "usableBounds",
+        "Taskleisten-Dicke",
+        "Anker-Fallback"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.TaskbarPlacement.cs",
+          "range": "114"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarPlacementProtectedEdge.cs",
+          "range": "19, 85, 101-114, 178"
+        },
+        {
+          "file": "src/TrafficPopupForm.LayoutHelpers.cs",
+          "range": "52-54"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarVisibility.cs",
+          "range": "235"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarSnapshot.cs",
+          "range": "52-54"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarCommands.cs",
+          "range": "146-149"
+        },
+        {
+          "file": "src/TrafficPopupForm.TaskbarSnapshotDiscovery.cs",
+          "range": "71-75"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 30,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Drei Basisformeln wurden an mehreren Stellen wiederholt.",
+      "risk": "Inset-/Dicken-/Ankerberechnung kann auseinanderlaufen.",
+      "priority": "P3",
+      "recommendation": "TaskbarGeometry.GetUsableBounds / GetThickness / GetAnchorBounds.",
+      "dependencies": [
+        "DUP-020",
+        "DUP-046"
+      ],
+      "expectedBenefit": "Rund 20 Zeilen weniger, ein Geometriepunkt.",
+      "changeRisk": "mittel.",
+      "requiredTests": [
+        "Taskbar-Platzierung",
+        "Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-049",
+      "title": "Zwei Taskbar-Praedikate mit abweichender Bedeutung",
+      "files": [
+        "src/TrafficPopupForm.LayoutHelpers.cs",
+        "src/TrafficPopupForm.LifecycleWindowMode.cs"
+      ],
+      "methods": [
+        "IsTaskbarIntegrationActive",
+        "IsTaskbarIntegratedMode"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.LayoutHelpers.cs",
+          "range": "71-77"
+        },
+        {
+          "file": "src/TrafficPopupForm.LifecycleWindowMode.cs",
+          "range": "22-25"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "funktional redundant (Semantik abweichend)",
+      "extent": {
+        "lines": 6,
+        "similarity": "fast gleicher Name, andere Bedingung"
+      },
+      "cause": "Zwei Praedikate entstanden zu verschiedenen Zeiten.",
+      "risk": "Verwechslungsgefahr: das eine prueft nur die Einstellung, das andere zusaetzlich Snapshot/Sichtbarkeit. Ein falscher Aufrufer zeigt das Overlay im Taskbar-Modus falsch an.",
+      "priority": "P3",
+      "recommendation": "Namen eindeutig machen (IsTaskbarIntegrationConfigured vs. IsTaskbarShellAttached) und Aufrufer pruefen.",
+      "dependencies": [
+        "DUP-046"
+      ],
+      "expectedBenefit": "Keine Verwechslung mehr.",
+      "changeRisk": "niedrig bis mittel.",
+      "requiredTests": [
+        "Taskbar-Modus",
+        "Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-050",
+      "title": "Menue-Aufbau-Schleifen fuenfmal",
+      "files": [
+        "src/TrafficViewContext.cs",
+        "src/TrafficViewContext.Skins.cs"
+      ],
+      "methods": [
+        "Sprach-/Skalierungs-/Anzeigemodus-/Bereichs-/Skin-Menue"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficViewContext.cs",
+          "range": "117-124, 126-133, 135-149, 156-168"
+        },
+        {
+          "file": "src/TrafficViewContext.Skins.cs",
+          "range": "232-240"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 50,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Fuenf Dropdown-Menues werden nach demselben Muster gefuellt.",
+      "risk": "Niedrig; Aenderungen an Tag/Dictionary-Anbindung muessen fuenfmal erfolgen.",
+      "priority": "P3",
+      "recommendation": "AddMenuItem(dropDown, dictionary, key, text, handler).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 35 Zeilen weniger.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Menue im Smoke-Test",
+        "Sichtpruefung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-051",
+      "title": "Einstellungen-anwenden-Sequenz zehnmal, Reihenfolge bereits abweichend",
+      "files": [
+        "src/TrafficViewContext.Settings.cs",
+        "src/TrafficViewContext.Skins.cs"
+      ],
+      "methods": [
+        "Apply...-Methoden"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficViewContext.Settings.cs",
+          "range": "56-58, 131-134, 179-183, 188-192, 253-256, 276-286, 296-309, 321-327"
+        },
+        {
+          "file": "src/TrafficViewContext.Skins.cs",
+          "range": "178-181, 192-194"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "strukturell aehnlich",
+      "extent": {
+        "lines": 80,
+        "similarity": "rund 80 Prozent"
+      },
+      "cause": "Jede Einstellung speichert, wendet an und aktualisiert das Menue in eigener Reihenfolge.",
+      "risk": "Bereits abweichend: ApplyPopupScalePercent persistiert erst nach BringToFrontOnly. Eine neue Einstellung kann in falscher Reihenfolge gespeichert werden.",
+      "priority": "P2",
+      "recommendation": "ApplyAndPersist(Action<MonitorSettings> mutate) mit fester Reihenfolge.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 60 Zeilen weniger, eine Reihenfolge.",
+      "changeRisk": "mittel: Einstellungspfade.",
+      "requiredTests": [
+        "Einstellungen speichern/laden",
+        "Smoke-Test"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-052",
+      "title": "Sektionsmodus-Logik in zwei Klassen",
+      "files": [
+        "src/TrafficPopupForm.Appearance.cs",
+        "src/TrafficViewContext.Settings.cs"
+      ],
+      "methods": [
+        "GetConfiguredPopupSectionMode",
+        "GetCurrentPopupSectionModeSetting"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.Appearance.cs",
+          "range": "63-73"
+        },
+        {
+          "file": "src/TrafficViewContext.Settings.cs",
+          "range": "360-370"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 11,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Beide entscheiden zwischen Taskbar- und normalem Sektionsmodus.",
+      "risk": "Eine Aenderung der Prioritaet (Taskbar vs. normal) muss zweimal erfolgen; sonst zeigt das Fenster einen anderen Bereich als das Menue.",
+      "priority": "P3",
+      "recommendation": "Eine Methode in MonitorSettings (GetEffectiveSectionMode).",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 8 Zeilen weniger, ein Sektionsmodus.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Sichtpruefung Both/LeftOnly/RightOnly"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-053",
+      "title": "Kalibrierungs-Normalisierung in zwei Varianten",
+      "files": [
+        "src/CalibrationForm.cs",
+        "src/MonitorSettings.cs"
+      ],
+      "methods": [
+        "NormalizeCalibrationPeak",
+        "NormalizeCalibrationBytesPerSecond"
+      ],
+      "lines": [
+        {
+          "file": "src/CalibrationForm.cs",
+          "range": "987-1000"
+        },
+        {
+          "file": "src/MonitorSettings.cs",
+          "range": "1583-1591"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 9,
+        "similarity": "gleich bis auf < vs. <="
+      },
+      "cause": "Die Normalisierung wurde in Formular und Einstellungen getrennt eingefuehrt.",
+      "risk": "Aktuell kein Verhaltensunterschied (0 ergibt in beiden 0); kuenftige Aenderungen koennen divergieren.",
+      "priority": "P3",
+      "recommendation": "Eine Methode in MonitorSettings, Formular ruft sie auf.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Eine Normalisierung.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Kalibrierung speichern",
+        "Smoke-Test"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-054",
+      "title": "Taskbar-Refresh-Zustand: zwei Setter und zwei Toggle-Ruempfe identisch",
+      "files": [
+        "src/TrafficPopupForm.TaskbarRefreshState.cs"
+      ],
+      "methods": [
+        "SetTaskbarIntegrationForcedRightOnly",
+        "SetTaskbarIntegrationStickyRightOnly",
+        "TryToggleTaskbarSectionModeFromLeftDrag"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.TaskbarRefreshState.cs",
+          "range": "56-82, 125-141"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 26,
+        "similarity": "zeichengleich bis auf Feldnamen"
+      },
+      "cause": "Zwei Flags mit gleichem Setter, zwei Toggle-Faelle mit gleichem Rumpf.",
+      "risk": "Ein Fix am Setter muss zweimal erfolgen; die Flags koennen auseinanderlaufen.",
+      "priority": "P2",
+      "recommendation": "Gemeinsamer Setter mit ref-Feld oder ein Statusobjekt.",
+      "dependencies": [
+        "DUP-046"
+      ],
+      "expectedBenefit": "Rund 20 Zeilen weniger.",
+      "changeRisk": "mittel: Taskbar-Zustand.",
+      "requiredTests": [
+        "Taskbar-Modus",
+        "Linksziehen"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-055",
+      "title": "Skin-INI-Parser-Kern doppelt in PanelSkinCatalog",
+      "files": [
+        "src/PanelSkinCatalog.cs"
+      ],
+      "methods": [
+        "TryReadClientSizeOverride",
+        "TryParseSkinDefinition"
+      ],
+      "lines": [
+        {
+          "file": "src/PanelSkinCatalog.cs",
+          "range": "556-597, 925-962"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 40,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Zwei Lesepfade fuer dieselbe Datei.",
+      "risk": "Aenderungen am INI-Verhalten (Kommentare, Duplikate, Groessengrenze) muessen doppelt erfolgen; ein Pfad kann Skins anders interpretieren.",
+      "priority": "P2",
+      "recommendation": "Einen Parser (ReadSkinIni) verwenden, beide Aufrufer darauf umstellen.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 30 Zeilen weniger, ein Parser.",
+      "changeRisk": "mittel: Skin-Laden.",
+      "requiredTests": [
+        "Skin-Catalog-Tests",
+        "PNG-Header-Test"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-056",
+      "title": "Logo-Laden dreifach mit drei Fehlerbehandlungen",
+      "files": [
+        "src/TrafficViewContext.Branding.cs",
+        "src/UsageSummaryForm.cs",
+        "src/CalibrationForm.cs"
+      ],
+      "methods": [
+        "LoadCompanyLogoImage",
+        "TryLoadCornerLogo",
+        "CreateCalibrationLogoControl"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficViewContext.Branding.cs",
+          "range": "12-36"
+        },
+        {
+          "file": "src/UsageSummaryForm.cs",
+          "range": "846-867"
+        },
+        {
+          "file": "src/CalibrationForm.cs",
+          "range": "447-462"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 55,
+        "similarity": "rund 90 Prozent"
+      },
+      "cause": "Drei Stellen laden LOLO-SOFT_00_SW.png mit FileStream/Image.FromStream/Bitmap.",
+      "risk": "Dateiname als Literal an zwei Stellen (Konstante nur in TrafficViewContext), Fehlerbehandlung dreifach verschieden (WarnOnce / Trace / WarnOnce). Ein Umbenennen der Datei bricht nur Teile.",
+      "priority": "P2",
+      "recommendation": "AppIconFactory oder AppStorage.LoadCompanyLogo() mit einem Pfad und einer Fehlerbehandlung.",
+      "dependencies": [
+        "keine"
+      ],
+      "expectedBenefit": "Rund 40 Zeilen weniger, ein Dateiname.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Branding-Dialog",
+        "Verbrauchsfenster",
+        "Kalibrierung"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-057",
+      "title": "Ungenutzte Skin-Fallback-Methode",
+      "files": [
+        "src/TrafficViewContext.Skins.cs",
+        "src/PanelSkinCatalog.cs"
+      ],
+      "methods": [
+        "GetFallbackSkinId",
+        "GetDefaultOrFirstSkinId"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficViewContext.Skins.cs",
+          "range": "249-262"
+        },
+        {
+          "file": "src/PanelSkinCatalog.cs",
+          "range": "101-117"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "funktional redundant (ohne Aufrufer)",
+      "extent": {
+        "lines": 14,
+        "similarity": "gleiche Auswahl"
+      },
+      "cause": "Die Auswahl blieb nach der Katalog-Einfuehrung stehen.",
+      "risk": "Niedrig; eine zweite scheinbar gueltige Fallback-Regel.",
+      "priority": "P3",
+      "recommendation": "Entfernen (kein Aufrufer) oder an GetDefaultOrFirstSkinId delegieren.",
+      "dependencies": [
+        "DUP-055"
+      ],
+      "expectedBenefit": "Rund 12 Zeilen weniger.",
+      "changeRisk": "sehr niedrig.",
+      "requiredTests": [
+        "Build",
+        "Skin-Auswahl"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-058",
+      "title": "Sparkline-Konstanten ohne Aufrufer und doppelte Wertequelle",
+      "files": [
+        "src/TrafficPopupForm.Constants.cs",
+        "src/TrafficPopupForm.ChannelVisuals.cs"
+      ],
+      "methods": [
+        "MiniGraph*-Konstanten",
+        "GetChannelRingWeight",
+        "GetChannelSparklineWidthScale",
+        "GetChannelSparklineAreaAlpha"
+      ],
+      "lines": [
+        {
+          "file": "src/TrafficPopupForm.Constants.cs",
+          "range": "209-214"
+        },
+        {
+          "file": "src/TrafficPopupForm.ChannelVisuals.cs",
+          "range": "31-44"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "funktional redundant",
+      "extent": {
+        "lines": 19,
+        "similarity": "gleiche Werte (1.12/1.00) an zwei Stellen"
+      },
+      "cause": "Konstanten und Methoden entstanden parallel.",
+      "risk": "Niedrig: die drei Sparkline-Konstanten 211, 213, 214 haben keinen Aufrufer; RingWeight-Konstanten und GetChannelRingWeight liefern dieselben Werte aus zwei Quellen.",
+      "priority": "P3",
+      "recommendation": "Eine Quelle (Konstanten) und Methoden delegieren; ungenutzte Konstanten entfernen.",
+      "dependencies": [
+        "DUP-041"
+      ],
+      "expectedBenefit": "Rund 12 Zeilen weniger.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Sichtpruefung MiniGraph"
+      ],
+      "status": "offen"
+    },
+    {
+      "id": "DUP-059",
+      "title": "Konstruktor-Boilerplate der beiden Dialoge doppelt",
+      "files": [
+        "src/DialogForms.cs"
+      ],
+      "methods": [
+        "LanguageSelectionForm..ctor",
+        "TransparencyForm..ctor"
+      ],
+      "lines": [
+        {
+          "file": "src/DialogForms.cs",
+          "range": "13-56, 209-261"
+        }
+      ],
+      "commit": "db1bd5ddde6460b434e76d431b3a669bbf73e8e8",
+      "type": "identische Kopie",
+      "extent": {
+        "lines": 45,
+        "similarity": "zeichengleich"
+      },
+      "cause": "Beide Formulare setzen dieselben Fensterstile und Abstandsketten.",
+      "risk": "Niedrig; Aenderungen an Barrierefreiheit/Fensterstil muessen doppelt erfolgen.",
+      "priority": "P3",
+      "recommendation": "Basisklasse oder ConfigureDialogForm(form, accessibleName).",
+      "dependencies": [
+        "DUP-008",
+        "DUP-037"
+      ],
+      "expectedBenefit": "Rund 30 Zeilen weniger.",
+      "changeRisk": "niedrig.",
+      "requiredTests": [
+        "Dialoge im Smoke-Test"
+      ],
+      "status": "offen"
+    }
+  ],
+  "rejected": [
+    {
+      "id": "REJ-001",
+      "topic": "using-Bloecke in TrafficPopupForm.cs und TrafficViewContext.cs",
+      "reason": "jscpd-Fehltreffer, triviale Sprachkonstrukte"
+    },
+    {
+      "id": "REJ-002",
+      "topic": "EscapeCsvValue in TrafficUsageLog",
+      "reason": "bewusster Delegations-Wrapper auf TrafficUsageFormatter (M-26/N-64), keine Doppelimplementierung"
+    },
+    {
+      "id": "REJ-003",
+      "topic": "lock(operationGate) { return XLocked(); }",
+      "reason": "einheitliches Sperr-Idiom, keine fachliche Duplikation"
+    },
+    {
+      "id": "REJ-004",
+      "topic": "GetSkinsDirectoryPath (PanelSkinCatalog) und GetSettingsDirectoryPath (MonitorSettings)",
+      "reason": "delegieren an AppStorage, Scheinduplikate"
+    },
+    {
+      "id": "REJ-005",
+      "topic": "GetAdapterAvailabilityState in TrafficViewContext",
+      "reason": "delegiert an NetworkSnapshot, Scheinduplikat"
+    },
+    {
+      "id": "REJ-006",
+      "topic": "CreateDiagnosticsText (RuntimeDiagnostics und TrafficViewContext)",
+      "reason": "gleicher Name, fachlich verschiedene Texte (Laufzeit vs. Pfade)"
+    },
+    {
+      "id": "REJ-007",
+      "topic": "Scale, ApplyDpiLayout, CreateTrafficTextFormat, SetTaskbarIntegrationEnabled, SaveButton_Click",
+      "reason": "Ueberladungen bzw. verschiedene Signaturen, keine Kopien"
+    },
+    {
+      "id": "REJ-008",
+      "topic": "FormatAmount (UI) und FormatBytes (Diagnose)",
+      "reason": "absichtlich unterschiedliche Einheiten/Praezision; gemeinsame Skalierungsschleife ist zu klein fuer einen Umbau"
+    },
+    {
+      "id": "REJ-009",
+      "topic": "QueueUsage-Format und TryParseRecord",
+      "reason": "bewusstes Schreiber-/Parser-Paar"
+    },
+    {
+      "id": "REJ-010",
+      "topic": "WriteRescueTransaction und TryReadRescueTransaction",
+      "reason": "bewusstes Gegenstueck, unterschiedliche Richtung und Fehlerbehandlung"
+    },
+    {
+      "id": "REJ-011",
+      "topic": "DeleteDeleteBackups vs. DeleteIfExists",
+      "reason": "bewusst: Fehlschlag muss sichtbar sein (Kommentar im Code)"
+    },
+    {
+      "id": "REJ-012",
+      "topic": "GetUsageFilePath/GetUsageArchiveFilePath/GetUsageRescueFilePath",
+      "reason": "triviale Konfigurations-Wrapper, ein bewusster Pfadpunkt"
+    },
+    {
+      "id": "REJ-013",
+      "topic": "ShouldUseGlobalTopMost/ShouldUseTaskbarLocalZOrder",
+      "reason": "reine Durchreicher/Negation eines bestehenden Praedikats; keine fachliche Dopplung"
+    }
+  ],
+  "workPackages": [
+    {
+      "id": "WP-01",
+      "title": "Sicherheitsrelevante Pfad-, Schreib- und Skalierungslogik vereinheitlichen",
+      "findings": [
+        "DUP-002",
+        "DUP-003",
+        "DUP-012",
+        "DUP-014",
+        "DUP-027",
+        "DUP-028",
+        "DUP-038",
+        "DUP-039"
+      ],
+      "order": 1,
+      "effort": "L (2-3 Tage)",
+      "benefit": "Ein Schutz-, Atomar- und Skalierungsverhalten",
+      "risk": "hoch",
+      "note": "DUP-039 zuerst (eine Zeile, optische Pruefung), dann PathIdentity/AtomicFile."
+    },
+    {
+      "id": "WP-02",
+      "title": "Skript-Duplikate aufloesen (Skin-Validierung, Release-Gemeinsamkeiten)",
+      "findings": [
+        "DUP-001",
+        "DUP-009"
+      ],
+      "order": 2,
+      "effort": "M (1-1.5 Tage)",
+      "benefit": "Import und Build pruefen identisch; ein Manifestformat",
+      "risk": "mittel",
+      "note": "DUP-001 zuerst, dort besteht bereits eine Verhaltensabweichung."
+    },
+    {
+      "id": "WP-03",
+      "title": "Tests auf Produktivcode umstellen",
+      "findings": [
+        "DUP-010"
+      ],
+      "order": 3,
+      "effort": "S-M (0.5-1 Tag)",
+      "benefit": "Tests belegen die Skripte statt Kopien",
+      "risk": "niedrig",
+      "note": "Nach WP-02."
+    },
+    {
+      "id": "WP-04",
+      "title": "Verbrauchsdaten-Projektion vereinheitlichen",
+      "findings": [
+        "DUP-004",
+        "DUP-030"
+      ],
+      "order": 4,
+      "effort": "M (0.5-1 Tag)",
+      "benefit": "Eine Filter-/Warnstelle fuer Summen und CSV",
+      "risk": "mittel",
+      "note": "Mit den vorhandenen Tests absichern."
+    },
+    {
+      "id": "WP-05",
+      "title": "Rendering und Dialoge zusammenfuehren",
+      "findings": [
+        "DUP-005",
+        "DUP-006",
+        "DUP-007",
+        "DUP-024",
+        "DUP-026",
+        "DUP-036",
+        "DUP-037",
+        "DUP-040",
+        "DUP-041",
+        "DUP-042",
+        "DUP-043",
+        "DUP-044",
+        "DUP-045",
+        "DUP-052",
+        "DUP-058",
+        "DUP-059"
+      ],
+      "order": 5,
+      "effort": "L (2-3 Tage)",
+      "benefit": "Ein Resetpfad, eine Text-/Ring-/Dialogdarstellung; toter Code entfaellt",
+      "risk": "mittel",
+      "note": "Optik nur mit Sichtpruefung abnehmen; DUP-045 separat und risikolos vorziehen."
+    },
+    {
+      "id": "WP-06",
+      "title": "Taskbar-Pipelines und -Geometrie konsolidieren",
+      "findings": [
+        "DUP-020",
+        "DUP-021",
+        "DUP-022",
+        "DUP-023",
+        "DUP-046",
+        "DUP-047",
+        "DUP-048",
+        "DUP-049",
+        "DUP-054"
+      ],
+      "order": 6,
+      "effort": "M-L (1.5-2 Tage)",
+      "benefit": "Ein Platzierungs-/Bindepfad, eine Geometriequelle",
+      "risk": "hoch",
+      "note": "Taskbar ist wenig automatisiert getestet; Sichtpruefung einplanen."
+    },
+    {
+      "id": "WP-07",
+      "title": "Kleine Hilfsfunktionen und uebrige Stellen konsolidieren",
+      "findings": [
+        "DUP-008",
+        "DUP-011",
+        "DUP-013",
+        "DUP-015",
+        "DUP-016",
+        "DUP-017",
+        "DUP-018",
+        "DUP-019",
+        "DUP-025",
+        "DUP-029",
+        "DUP-031",
+        "DUP-032",
+        "DUP-033",
+        "DUP-034",
+        "DUP-035",
+        "DUP-050",
+        "DUP-051",
+        "DUP-053",
+        "DUP-055",
+        "DUP-056",
+        "DUP-057"
+      ],
+      "order": 7,
+      "effort": "M (1-2 Tage)",
+      "benefit": "Rund 250 Zeilen weniger, wenige gemeinsame Hilfen",
+      "risk": "niedrig bis mittel",
+      "note": "In kleinen Schritten je Datei."
+    }
+  ]
+}
