@@ -1124,4 +1124,3 @@ Test-ImportSkinRejectsOversizedPng
 Test-ImportSkinRejectsOversizedBitmapDimensions
 
 Write-Host "Tooling script tests passed."
-

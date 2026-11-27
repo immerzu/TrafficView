@@ -71,5 +71,3 @@ if ($LASTEXITCODE -ne 0) {
 if ($LASTEXITCODE -ne 0) {
     throw "Smoke-Tests fehlgeschlagen."
 }
-
-

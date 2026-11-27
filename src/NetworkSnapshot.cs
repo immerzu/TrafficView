@@ -852,4 +852,3 @@ namespace TrafficView
         public int PendingConfirmationCount { get; private set; }
     }
 }
-

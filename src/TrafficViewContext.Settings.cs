@@ -375,7 +375,3 @@ namespace TrafficView
         }
     }
 }
-
-
-
-

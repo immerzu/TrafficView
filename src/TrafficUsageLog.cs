@@ -2817,5 +2817,3 @@ namespace TrafficView
         public bool RescueStorageWarning { get; private set; }
     }
 }
-
-

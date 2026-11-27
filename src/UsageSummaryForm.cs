@@ -868,6 +868,3 @@ namespace TrafficView
         }
     }
 }
-
-
-

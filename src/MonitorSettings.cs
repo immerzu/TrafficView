@@ -1821,5 +1821,3 @@ namespace TrafficView
         public bool HasUsefulUploadCalibrationPeak { get; private set; }
     }
 }
-
-

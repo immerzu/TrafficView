@@ -245,4 +245,3 @@ function Test-SkinDirectory {
         }
     }
 }
-
