@@ -62,14 +62,9 @@ namespace TrafficView
 
         private PopupSectionMode GetConfiguredPopupSectionMode()
         {
-            if (this.settings == null)
-            {
-                return PopupSectionMode.Both;
-            }
-
-            return this.settings.TaskbarIntegrationEnabled
-                ? this.settings.TaskbarPopupSectionMode
-                : this.settings.PopupSectionMode;
+            return this.settings == null
+                ? PopupSectionMode.Both
+                : this.settings.GetEffectiveSectionMode();
         }
 
         private PopupSectionMode GetEffectivePopupSectionMode()
@@ -268,3 +263,4 @@ namespace TrafficView
         }
     }
 }
+

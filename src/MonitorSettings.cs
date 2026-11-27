@@ -1499,6 +1499,17 @@ namespace TrafficView
             return Math.Max(0D, Math.Min(1D, 1D - (clamped / 100D)));
         }
 
+        /// <summary>
+        /// Wirksamer Sektionsmodus: im Taskbar-Modus gilt die Taskbar-Einstellung,
+        /// sonst die normale (DUP-052).
+        /// </summary>
+        public PopupSectionMode GetEffectiveSectionMode()
+        {
+            return this.TaskbarIntegrationEnabled
+                ? this.TaskbarPopupSectionMode
+                : this.PopupSectionMode;
+        }
+
         public static byte ToOpacityByte(int transparencyPercent)
         {
             return (byte)Math.Round(ToOpacityValue(transparencyPercent) * 255D);
@@ -1539,7 +1550,7 @@ namespace TrafficView
             return Math.Max(0, Math.Min(100, transparencyPercent));
         }
 
-        private static double NormalizeCalibrationBytesPerSecond(double value)
+        internal static double NormalizeCalibrationBytesPerSecond(double value)
         {
             if (double.IsNaN(value) || double.IsInfinity(value) || value <= 0D)
             {
@@ -1810,3 +1821,5 @@ namespace TrafficView
         public bool HasUsefulUploadCalibrationPeak { get; private set; }
     }
 }
+
+

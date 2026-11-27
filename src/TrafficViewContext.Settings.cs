@@ -53,14 +53,31 @@ namespace TrafficView
 
         private void PreviewTransparencySetting(int transparencyPercent)
         {
-            this.settings = this.settings.WithTransparencyPercent(transparencyPercent);
-            this.popupForm.ApplySettings(this.settings);
-            this.UpdateMenuState();
+            this.PreviewSettings(this.settings.WithTransparencyPercent(transparencyPercent));
         }
 
         private void ApplyTransparencySetting(int transparencyPercent)
         {
             this.PreviewTransparencySetting(transparencyPercent);
+            this.PersistSettings();
+        }
+
+        /// <summary>
+        /// Wendet eine Einstellungsaenderung an, ohne sie zu speichern (Vorschau).
+        /// </summary>
+        private void PreviewSettings(MonitorSettings updatedSettings)
+        {
+            this.settings = updatedSettings;
+            this.popupForm.ApplySettings(this.settings);
+            this.UpdateMenuState();
+        }
+
+        /// <summary>
+        /// Wendet eine Einstellungsaenderung an und speichert sie danach (DUP-051).
+        /// </summary>
+        private void ApplyAndPersist(MonitorSettings updatedSettings)
+        {
+            this.PreviewSettings(updatedSettings);
             this.PersistSettings();
         }
 
@@ -128,10 +145,7 @@ namespace TrafficView
                 return;
             }
 
-            this.settings = this.settings.WithPopupDisplayMode(popupDisplayMode);
-            this.PersistSettings();
-            this.popupForm.ApplySettings(this.settings);
-            this.UpdateMenuState();
+            this.ApplyAndPersist(this.settings.WithPopupDisplayMode(popupDisplayMode));
         }
 
         private void SectionModeMenuItem_Click(object sender, EventArgs e)
@@ -155,10 +169,7 @@ namespace TrafficView
             }
             else
             {
-                this.settings = this.settings.WithPopupSectionMode(popupSectionMode);
-                this.PersistSettings();
-                this.popupForm.ApplySettings(this.settings);
-                this.UpdateMenuState();
+                this.ApplyAndPersist(this.settings.WithPopupSectionMode(popupSectionMode));
             }
 
             if (this.popupForm.Visible)
@@ -177,19 +188,13 @@ namespace TrafficView
         private void RotatingGlossItem_Click(object sender, EventArgs e)
         {
             bool nextValue = !this.settings.RotatingMeterGlossEnabled;
-            this.settings = this.settings.WithRotatingMeterGlossEnabled(nextValue);
-            this.PersistSettings();
-            this.popupForm.ApplySettings(this.settings);
-            this.UpdateMenuState();
+            this.ApplyAndPersist(this.settings.WithRotatingMeterGlossEnabled(nextValue));
         }
 
         private void ActivityBorderGlowItem_Click(object sender, EventArgs e)
         {
             bool nextValue = !this.settings.ActivityBorderGlowEnabled;
-            this.settings = this.settings.WithActivityBorderGlowEnabled(nextValue);
-            this.PersistSettings();
-            this.popupForm.ApplySettings(this.settings);
-            this.UpdateMenuState();
+            this.ApplyAndPersist(this.settings.WithActivityBorderGlowEnabled(nextValue));
         }
 
         private void TaskbarIntegrationMenuItem_Click(object sender, EventArgs e)
@@ -204,26 +209,34 @@ namespace TrafficView
             this.SetTaskbarIntegrationEnabled(enableTaskbarIntegration);
         }
 
-        private void PopupForm_TaskbarIntegrationNoSpaceAcknowledged(object sender, EventArgs e)
+        /// <summary>
+        /// Zeigt einen Balloon-Hinweis im Infobereich (DUP-042).
+        /// </summary>
+        private void ShowBalloonTip(string text, ToolTipIcon icon, int timeoutMilliseconds)
         {
-            this.SetTaskbarIntegrationEnabled(false, true);
-
             try
             {
                 this.notifyIcon.BalloonTipTitle = "TrafficView";
-                this.notifyIcon.BalloonTipText = UiLanguage.Get(
-                    "Taskbar.NoSpace",
-                    "Kein Platz auf der Taskleiste");
-                this.notifyIcon.BalloonTipIcon = ToolTipIcon.Info;
-                this.notifyIcon.ShowBalloonTip(5000);
+                this.notifyIcon.BalloonTipText = text;
+                this.notifyIcon.BalloonTipIcon = icon;
+                this.notifyIcon.ShowBalloonTip(timeoutMilliseconds);
             }
             catch (Exception ex)
             {
                 AppLog.WarnOnce(
-                    "taskbar-no-space-balloon-failed",
-                    "Der Hinweis auf den fehlenden Platz auf der Taskleiste konnte nicht angezeigt werden.",
+                    "trafficview-balloon-tip-failed",
+                    "Der Hinweis im Infobereich konnte nicht angezeigt werden.",
                     ex);
             }
+        }
+        private void PopupForm_TaskbarIntegrationNoSpaceAcknowledged(object sender, EventArgs e)
+        {
+            this.SetTaskbarIntegrationEnabled(false, true);
+
+            this.ShowBalloonTip(
+                UiLanguage.Get("Taskbar.NoSpace", "Kein Platz auf der Taskleiste"),
+                ToolTipIcon.Info,
+                5000);
         }
 
         private void PopupForm_TaskbarSectionModeChangeRequested(object sender, TaskbarSectionModeChangeRequestedEventArgs e)
@@ -250,10 +263,7 @@ namespace TrafficView
                 return;
             }
 
-            this.settings = this.settings.WithTaskbarPopupSectionMode(popupSectionMode);
-            this.PersistSettings();
-            this.popupForm.ApplySettings(this.settings);
-            this.UpdateMenuState();
+            this.ApplyAndPersist(this.settings.WithTaskbarPopupSectionMode(popupSectionMode));
         }
 
         private void SetTaskbarIntegrationEnabled(bool enableTaskbarIntegration)
@@ -359,14 +369,13 @@ namespace TrafficView
 
         private PopupSectionMode GetCurrentPopupSectionModeSetting()
         {
-            if (this.settings == null)
-            {
-                return PopupSectionMode.Both;
-            }
-
-            return this.settings.TaskbarIntegrationEnabled
-                ? this.settings.TaskbarPopupSectionMode
-                : this.settings.PopupSectionMode;
+            return this.settings == null
+                ? PopupSectionMode.Both
+                : this.settings.GetEffectiveSectionMode();
         }
     }
 }
+
+
+
+

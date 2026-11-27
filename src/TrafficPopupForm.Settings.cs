@@ -110,23 +110,7 @@ namespace TrafficView
 
             this.staticSurfaceDirty = true;
             this.ApplyWindowTransparency();
-            this.lastSampleUtc = DateTime.MinValue;
-            this.lastReceivedBytes = 0L;
-            this.lastSentBytes = 0L;
-            this.latestDownloadBytesPerSecond = 0D;
-            this.latestUploadBytesPerSecond = 0D;
-            this.displayedDownloadBytesPerSecond = 0D;
-            this.displayedUploadBytesPerSecond = 0D;
-            this.ringDisplayDownloadBytesPerSecond = 0D;
-            this.ringDisplayUploadBytesPerSecond = 0D;
-            this.peakHoldDownloadBytesPerSecond = 0D;
-            this.peakHoldUploadBytesPerSecond = 0D;
-            this.peakHoldDownloadCapturedUtc = DateTime.MinValue;
-            this.peakHoldUploadCapturedUtc = DateTime.MinValue;
-            this.lastAnimationAdvanceUtc = DateTime.MinValue;
-            this.ResetDisplayedRateSmoothing();
-            this.trafficHistory.Clear();
-            this.trafficHistoryVersion++;
+            this.ResetRateState();
             this.visualDownloadPeakBytesPerSecond = Math.Max(
                 this.settings.GetDownloadVisualizationPeak(),
                 this.GetMinimumVisualizationPeakBytesPerSecond(true));
@@ -145,3 +129,4 @@ namespace TrafficView
         }
     }
 }
+

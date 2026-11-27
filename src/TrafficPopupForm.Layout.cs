@@ -225,7 +225,13 @@ namespace TrafficView
             return true;
         }
 
-        private Rectangle GetCaptionBoundsForCurrentSection(Rectangle defaultBounds, Rectangle? overrideBounds)
+        /// <summary>
+        /// Gemeinsame Abschnittslogik fuer Beschriftungs- und Wertbereich (DUP-024).
+        /// </summary>
+        private Rectangle GetSectionBounds(
+            Rectangle defaultBounds,
+            Rectangle? overrideBounds,
+            Func<Rectangle, Rectangle> narrowSection)
         {
             PopupSectionMode popupSectionMode = this.GetEffectivePopupSectionMode();
             if (popupSectionMode == PopupSectionMode.RightOnly)
@@ -238,31 +244,36 @@ namespace TrafficView
                 return this.GetScaledSkinBounds(defaultBounds, overrideBounds);
             }
 
-            Rectangle scaledBounds = this.ScaleSkinRectangle(defaultBounds);
-            scaledBounds.Width = Math.Max(scaledBounds.Width, this.ScaleValue(BaseCaptionWidth));
-            return scaledBounds;
+            return narrowSection(this.ScaleSkinRectangle(defaultBounds));
+        }
+
+        private Rectangle GetCaptionBoundsForCurrentSection(Rectangle defaultBounds, Rectangle? overrideBounds)
+        {
+            return this.GetSectionBounds(
+                defaultBounds,
+                overrideBounds,
+                delegate(Rectangle scaledBounds)
+                {
+                    scaledBounds.Width = Math.Max(scaledBounds.Width, this.ScaleValue(BaseCaptionWidth));
+                    return scaledBounds;
+                });
         }
 
         private Rectangle GetValueBoundsForCurrentSection(Rectangle defaultBounds, Rectangle? overrideBounds)
         {
-            PopupSectionMode popupSectionMode = this.GetEffectivePopupSectionMode();
-            if (popupSectionMode == PopupSectionMode.RightOnly)
-            {
-                return Rectangle.Empty;
-            }
-
-            if (popupSectionMode == PopupSectionMode.Both)
-            {
-                return this.GetScaledSkinBounds(defaultBounds, overrideBounds);
-            }
-
-            Rectangle scaledBounds = this.ScaleSkinRectangle(defaultBounds);
-            int rightPadding = this.ScaleValue(6);
-            int width = Math.Max(
-                this.ScaleValue(22),
-                this.ClientSize.Width - scaledBounds.Left - rightPadding);
-            return new Rectangle(scaledBounds.Left, scaledBounds.Top, width, scaledBounds.Height);
+            return this.GetSectionBounds(
+                defaultBounds,
+                overrideBounds,
+                delegate(Rectangle scaledBounds)
+                {
+                    int rightPadding = this.ScaleValue(6);
+                    int width = Math.Max(
+                        this.ScaleValue(22),
+                        this.ClientSize.Width - scaledBounds.Left - rightPadding);
+                    return new Rectangle(scaledBounds.Left, scaledBounds.Top, width, scaledBounds.Height);
+                });
         }
 
     }
 }
+

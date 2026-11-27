@@ -119,13 +119,7 @@ namespace TrafficView
 
         private static string FormatDiagnosticsUtc(DateTime value)
         {
-            if (value == DateTime.MinValue)
-            {
-                return "none";
-            }
-
-            DateTime utc = value.Kind == DateTimeKind.Utc ? value : value.ToUniversalTime();
-            return utc.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + " UTC";
+            return RuntimeDiagnostics.FormatDiagnosticsUtc(value);
         }
 
         private static string CreateBaselinePolicyDiagnosticsText()
@@ -379,3 +373,4 @@ namespace TrafficView
         }
     }
 }
+

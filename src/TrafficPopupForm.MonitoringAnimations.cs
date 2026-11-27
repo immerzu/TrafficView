@@ -106,15 +106,7 @@ namespace TrafficView
                 (SmoothStep(intensity) * (ActivityBorderMaxRotationDegreesPerSecond - ActivityBorderBaseRotationDegreesPerSecond))) *
                 fadeRatio;
             this.activityBorderRotationDegrees += direction * degreesPerSecond * elapsedSeconds;
-            while (this.activityBorderRotationDegrees >= 360D)
-            {
-                this.activityBorderRotationDegrees -= 360D;
-            }
-
-            while (this.activityBorderRotationDegrees < 0D)
-            {
-                this.activityBorderRotationDegrees += 360D;
-            }
+            this.activityBorderRotationDegrees = NormalizeDegrees(this.activityBorderRotationDegrees);
         }
 
         private void AdvanceMeterGlossRotation(double elapsedSeconds)
@@ -136,15 +128,7 @@ namespace TrafficView
                 ? MeterGlossClockwiseMaxRotationDegreesPerSecond
                 : MeterGlossCounterClockwiseMaxRotationDegreesPerSecond;
             this.meterGlossRotationDegrees += netInfluence * degreesPerSecond * elapsedSeconds;
-            while (this.meterGlossRotationDegrees >= 360D)
-            {
-                this.meterGlossRotationDegrees -= 360D;
-            }
-
-            while (this.meterGlossRotationDegrees < 0D)
-            {
-                this.meterGlossRotationDegrees += 360D;
-            }
+            this.meterGlossRotationDegrees = NormalizeDegrees(this.meterGlossRotationDegrees);
         }
 
         private void DecayPeakHoldRates(DateTime nowUtc, double elapsedSeconds)
@@ -230,3 +214,4 @@ namespace TrafficView
         }
     }
 }
+

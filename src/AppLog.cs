@@ -304,6 +304,29 @@ namespace TrafficView
             PathIdentity.EnsureWithinPortableBase(path, "Log-Pfad");
         }
 
+        /// <summary>
+        /// Bereinigt einen Logschluessel auf Buchstaben, Ziffern, '-' und '_' (DUP-017).
+        /// </summary>
+        internal static string SanitizeKey(string value, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return string.IsNullOrWhiteSpace(fallback) ? "unknown" : fallback;
+            }
+
+            char[] chars = value.ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+            {
+                char c = chars[i];
+                if (!char.IsLetterOrDigit(c) && c != '-' && c != '_')
+                {
+                    chars[i] = '-';
+                }
+            }
+
+            return new string(chars);
+        }
+
         private static void SafeTraceAppLogFailure(string method, string level, string message, Exception exception)
         {
             try
@@ -312,7 +335,7 @@ namespace TrafficView
                     "[TrafficView] AppLog.{0} failed. Level={1} Message={2} Exception={3}",
                     method ?? "?",
                     level ?? "?",
-                    (message ?? string.Empty).Replace("\r", " ").Replace("\n", " "),
+                    Sanitize(message),
                     exception != null ? exception.GetType().Name : "null"));
             }
             catch
@@ -323,3 +346,6 @@ namespace TrafficView
         }
     }
 }
+
+
+

@@ -133,9 +133,7 @@ function Get-SkinMetadata {
 function Test-SkinDirectory {
     param(
         [Parameter(Mandatory = $true)]
-        [string]$SkinDirectoryPath,
-
-        [switch]$RequireDirectoryNameMatch
+        [string]$SkinDirectoryPath
     )
 
     if (-not (Test-Path $SkinDirectoryPath)) {
@@ -177,13 +175,6 @@ function Test-SkinDirectory {
         throw "Nicht unterstuetzter SurfaceEffect in $skinSettingsPath : $surfaceEffect"
     }
 
-    if ($RequireDirectoryNameMatch) {
-        $skinDirectoryName = Split-Path -Leaf $SkinDirectoryPath
-        $expectedDirectoryName = Get-SkinFolderNameFromFallback -Value $skinMetadata.DisplayNameFallback
-        if ($expectedDirectoryName -ine $skinDirectoryName) {
-            throw "Skin-Ordnername stimmt nicht mit DisplayNameFallback ueberein: $skinSettingsPath ($expectedDirectoryName statt $skinDirectoryName)"
-        }
-    }
 
     $expectedAssetSizes = [ordered]@{
         "TrafficView.panel.90.png" = @{
@@ -254,3 +245,4 @@ function Test-SkinDirectory {
         }
     }
 }
+

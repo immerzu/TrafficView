@@ -74,10 +74,7 @@ namespace TrafficView
                     return;
                 }
 
-                this.notifyIcon.BalloonTipTitle = "TrafficView";
-                this.notifyIcon.BalloonTipText = message;
-                this.notifyIcon.BalloonTipIcon = ToolTipIcon.Warning;
-                this.notifyIcon.ShowBalloonTip(10000);
+                this.ShowBalloonTip(message, ToolTipIcon.Warning, 10000);
             }
             catch (Exception ex)
             {
@@ -89,3 +86,4 @@ namespace TrafficView
         }
     }
 }
+

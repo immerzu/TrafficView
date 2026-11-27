@@ -8,11 +8,6 @@ namespace TrafficView
 {
     internal sealed partial class TrafficPopupForm
     {
-        private float GetDisplayedSweepAngle(double clampedRatio)
-        {
-            float sweepAngle = (float)(clampedRatio * 360D);
-            return Math.Min(359.5F, Math.Max(sweepAngle, 8F));
-        }
 
         private static Pen CreateRingPen(Color color, float width, bool roundedCaps)
         {
@@ -22,6 +17,55 @@ namespace TrafficView
             pen.StartCap = roundedCaps ? LineCap.Round : LineCap.Flat;
             pen.EndCap = roundedCaps ? LineCap.Round : LineCap.Flat;
             return pen;
+        }
+
+        /// <summary>
+        /// Normalisiert einen Winkel auf 0..360 Grad (DUP-044).
+        /// </summary>
+        private const float SharedRingWidthBase = 6.2F;
+        private const float SharedRingInsetBase = 2.3F;
+        private const float SharedRingInsetMiniSoftBase = 4.6F;
+
+        /// <summary>
+        /// Gemeinsame Ringbreite fuer statisches und dynamisches Rendering (DUP-036).
+        /// </summary>
+        private float GetSharedRingWidth()
+        {
+            return Math.Max(2F, this.ScaleFloat(SharedRingWidthBase));
+        }
+
+        /// <summary>
+        /// Gemeinsamer Mittelpunkts-Einsatz; MiniSoft braucht den groesseren Wert.
+        /// </summary>
+        private float GetSharedRingCenterInset()
+        {
+            float insetBase = this.IsMiniSoftLikeDisplayMode()
+                ? SharedRingInsetMiniSoftBase
+                : SharedRingInsetBase;
+            return Math.Max(1F, this.ScaleFloat(insetBase));
+        }
+
+        /// <summary>
+        /// Relative Helligkeit nach Rec.709 (DUP-043).
+        /// </summary>
+        private static double GetRelativeLuminance(int red, int green, int blue)
+        {
+            return ((red * 0.2126D) + (green * 0.7152D) + (blue * 0.0722D)) / 255D;
+        }
+
+        private static double NormalizeDegrees(double value)
+        {
+            while (value >= 360D)
+            {
+                value -= 360D;
+            }
+
+            while (value < 0D)
+            {
+                value += 360D;
+            }
+
+            return value;
         }
 
         private static RectangleF GetStableArcBounds(RectangleF bounds)
@@ -287,7 +331,7 @@ namespace TrafficView
                                 continue;
                             }
 
-                            double luminance = ((red * 0.2126D) + (green * 0.7152D) + (blue * 0.0722D)) / 255D;
+                            double luminance = GetRelativeLuminance(red, green, blue);
                             int maxChannel = Math.Max(red, Math.Max(green, blue));
                             int minChannel = Math.Min(red, Math.Min(green, blue));
                             double saturation = maxChannel <= 0
@@ -328,3 +372,7 @@ namespace TrafficView
         }
     }
 }
+
+
+
+

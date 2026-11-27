@@ -988,6 +988,55 @@ function Test-LanguageFileSyntax {
     }
 }
 
+function Test-ImportSkinAcceptsRenamedTarget {
+    $tempRoot = Join-Path $env:TEMP ("TrafficViewSkinRename_" + [Guid]::NewGuid().ToString("N"))
+    $sandbox = Join-Path $tempRoot "repo"
+    $sandboxSkins = Join-Path $sandbox "Skins"
+    $sourceSkin = Join-Path $tempRoot "TestSkin"
+    $targetId = "renamed-skin"
+
+    try {
+        Add-Type -AssemblyName System.Drawing
+        New-Item -ItemType Directory -Force -Path $sandboxSkins, $sourceSkin | Out-Null
+        Copy-Item -LiteralPath (Join-Path $repoRoot "Import-Skin.ps1") -Destination $sandbox -Force
+        Copy-Item -LiteralPath (Join-Path $repoRoot "SkinValidation.ps1") -Destination $sandbox -Force
+
+        Set-Content -LiteralPath (Join-Path $sourceSkin "skin.ini") -Value "Id=TestSkin`r`nDisplayNameFallback=TestSkin" -Encoding ASCII
+        foreach ($asset in @(
+            @{ Name = "TrafficView.panel.png"; Width = 102; Height = 56 },
+            @{ Name = "TrafficView.panel.90.png"; Width = 92; Height = 50 },
+            @{ Name = "TrafficView.panel.110.png"; Width = 112; Height = 62 },
+            @{ Name = "TrafficView.panel.125.png"; Width = 128; Height = 70 },
+            @{ Name = "TrafficView.panel.150.png"; Width = 153; Height = 84 }
+        )) {
+            $bitmap = New-Object System.Drawing.Bitmap $asset.Width, $asset.Height
+            $bitmap.Save((Join-Path $sourceSkin $asset.Name), [System.Drawing.Imaging.ImageFormat]::Png)
+            $bitmap.Dispose()
+        }
+
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sandbox "Import-Skin.ps1") `
+            -SourceSkinDirectory $sourceSkin `
+            -TargetSkinId $targetId
+        if ($LASTEXITCODE -ne 0) {
+            throw "Import-Skin.ps1 hat einen umbenannten Ziel-Skin nicht importiert (Exit $LASTEXITCODE)."
+        }
+
+        $importedSkin = Join-Path $sandboxSkins $targetId
+        if (-not (Test-Path -LiteralPath $importedSkin)) {
+            throw "Der umbenannte Skin wurde nicht angelegt: $importedSkin"
+        }
+
+        # Der anschliessende Build muss denselben Skin akzeptieren (DUP-001).
+        . (Join-Path $sandbox "SkinValidation.ps1")
+        Test-SkinDirectory -SkinDirectoryPath $importedSkin
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempRoot) {
+            Remove-Item -LiteralPath $tempRoot -Recurse -Force
+        }
+    }
+}
+
 function Test-ImportSkinRejectsInvalidTargetId {
     $scriptPath = Join-Path $repoRoot "Import-Skin.ps1"
     $scriptText = [System.IO.File]::ReadAllText($scriptPath)
@@ -1067,6 +1116,7 @@ Test-CodeRepositoryRestoreSafety
 Test-CodeRepositoryBackupSandbox
 Test-CodeRepositoryRestoreSandbox
 Test-LanguageFileSyntax
+Test-ImportSkinAcceptsRenamedTarget
 Test-ImportSkinRejectsInvalidTargetId
 Test-PortableReleaseSha256
 Test-ImportSkinRejectsOversizedIni
@@ -1074,3 +1124,4 @@ Test-ImportSkinRejectsOversizedPng
 Test-ImportSkinRejectsOversizedBitmapDimensions
 
 Write-Host "Tooling script tests passed."
+

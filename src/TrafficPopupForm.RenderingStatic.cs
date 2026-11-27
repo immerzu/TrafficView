@@ -17,8 +17,8 @@ namespace TrafficView
             int separatorInset = this.ScaleValue(BaseSeparatorInset);
             int cornerRadius = this.ScaleValue(BaseWindowCornerRadius);
             float strokeWidth = Math.Max(1F, this.ScaleFloat(1F));
-            float sharedRingWidth = Math.Max(2F, this.ScaleFloat(6.2F));
-            float centerInset = Math.Max(1F, this.ScaleFloat(this.IsMiniSoftLikeDisplayMode() ? 4.6F : 2.3F));
+            float sharedRingWidth = this.GetSharedRingWidth();
+            float centerInset = this.GetSharedRingCenterInset();
             byte backgroundAlpha = this.GetStaticPanelBackgroundAlpha();
             Color panelBackgroundColor = this.GetPanelBackgroundBaseColor();
             Color panelBorderColor = this.GetPanelBorderBaseColor();
@@ -153,3 +153,4 @@ namespace TrafficView
         }
     }
 }
+

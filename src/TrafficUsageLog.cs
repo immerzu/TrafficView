@@ -29,12 +29,7 @@ namespace TrafficView
 
         private static long SafeAdd(long left, long right)
         {
-            if (left > long.MaxValue - right)
-            {
-                return long.MaxValue;
-            }
-
-            return Math.Max(0L, left) + Math.Max(0L, right);
+            return MathHelpers.SafeAdd(left, right);
         }
     }
 
@@ -2643,20 +2638,12 @@ namespace TrafficView
 
         private static DateTime GetStartOfWeek(DateTime dateTime)
         {
-            // Fester Wochenbeginn (Montag), unabhaengig von der Systemregion: sonst
-            // verschiebt ein Regionswechsel die Wochensumme.
-            int offset = ((int)dateTime.DayOfWeek + 6) % 7;
-            return dateTime.Date.AddDays(-offset);
+            return MathHelpers.GetStartOfWeek(dateTime);
         }
 
         private static long SafeAdd(long left, long right)
         {
-            if (left > long.MaxValue - right)
-            {
-                return long.MaxValue;
-            }
-
-            return Math.Max(0L, left) + Math.Max(0L, right);
+            return MathHelpers.SafeAdd(left, right);
         }
 
         private struct TrafficUsageRecord
@@ -2830,3 +2817,5 @@ namespace TrafficView
         public bool RescueStorageWarning { get; private set; }
     }
 }
+
+

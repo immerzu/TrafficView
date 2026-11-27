@@ -237,7 +237,8 @@ namespace TrafficView
 
         private static double GetRelativeLuminance(Color color)
         {
-            return ((color.R * 0.2126D) + (color.G * 0.7152D) + (color.B * 0.0722D)) / 255D;
+            return GetRelativeLuminance(color.R, color.G, color.B);
         }
     }
 }
+

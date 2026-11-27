@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -986,12 +986,7 @@ namespace TrafficView
 
         private static double NormalizeCalibrationPeak(double value)
         {
-            if (double.IsNaN(value) || double.IsInfinity(value) || value < 0D)
-            {
-                return 0D;
-            }
-
-            return value;
+            return MonitorSettings.NormalizeCalibrationBytesPerSecond(value);
         }
 
         private static bool IsUsefulCalibrationPeak(double value)
@@ -1178,10 +1173,7 @@ namespace TrafficView
                 Math.Max(
                     this.calibrationButtonPanel.Bottom + this.calibrationButtonPanel.Margin.Bottom,
                     this.calibrationSpeedtestPanel.Bottom + this.calibrationSpeedtestPanel.Margin.Bottom) + this.rootLayout.Padding.Bottom);
-            if (requiredClientHeightFromVisibleControls != this.ClientSize.Height)
-            {
-                this.ClientSize = new Size(this.ClientSize.Width, requiredClientHeightFromVisibleControls);
-            }
+            DialogLayoutHelper.EnsureMinimumClientHeight(this, requiredClientHeightFromVisibleControls);
 
             this.AutoScrollMinSize = Size.Empty;
             this.statusLabel.Text = currentStatusText;
@@ -1381,4 +1373,6 @@ namespace TrafficView
     }
 
 }
+
+
 

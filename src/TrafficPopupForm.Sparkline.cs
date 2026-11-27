@@ -44,66 +44,20 @@ namespace TrafficView
                     peak = Math.Max(peak, samples[i].UploadBytesPerSecond);
                 }
 
-                if (!this.IsMiniGraphDisplayMode())
-                {
-                    PointF[] downloadPoints = CreateSparklinePoints(samples, bounds, peak, true, false);
-                    PointF[] uploadPoints = CreateSparklinePoints(samples, bounds, peak, false, false);
+                PointF[] downloadPoints = CreateSparklinePoints(samples, bounds, peak, true, false);
+                PointF[] uploadPoints = CreateSparklinePoints(samples, bounds, peak, false, false);
 
-                    float lineWidth = Math.Max(
-                        ultraTransparent ? this.ScaleFloat(1.65F) : this.ScaleFloat(1.15F),
-                        ultraTransparent ? 1.65F : 1.15F);
-                    int lineAlpha = ultraTransparent ? 255 : 220;
-                    int glowAlpha = ultraTransparent ? 132 : 92;
-                    float glowWidth = lineWidth + Math.Max(this.ScaleFloat(0.9F), ultraTransparent ? 0.9F : 0.6F);
-
-                    using (Pen downloadGlowPen = new Pen(Color.FromArgb(glowAlpha, this.GetSparklineDownloadBaseColor()), glowWidth))
-                    using (Pen uploadGlowPen = new Pen(Color.FromArgb(glowAlpha, this.GetSparklineUploadBaseColor()), glowWidth))
-                    using (Pen downloadPen = new Pen(Color.FromArgb(lineAlpha, this.GetSparklineDownloadBaseColor()), lineWidth))
-                    using (Pen uploadPen = new Pen(Color.FromArgb(lineAlpha, this.GetSparklineUploadBaseColor()), lineWidth))
-                    {
-                        downloadGlowPen.LineJoin = LineJoin.Round;
-                        downloadGlowPen.StartCap = LineCap.Round;
-                        downloadGlowPen.EndCap = LineCap.Round;
-                        uploadGlowPen.LineJoin = LineJoin.Round;
-                        uploadGlowPen.StartCap = LineCap.Round;
-                        uploadGlowPen.EndCap = LineCap.Round;
-                        downloadPen.LineJoin = LineJoin.Round;
-                        downloadPen.StartCap = LineCap.Round;
-                        downloadPen.EndCap = LineCap.Round;
-                        uploadPen.LineJoin = LineJoin.Round;
-                        uploadPen.StartCap = LineCap.Round;
-                        uploadPen.EndCap = LineCap.Round;
-
-                        if (downloadPoints.Length >= 2)
-                        {
-                            graphics.DrawLines(downloadGlowPen, downloadPoints);
-                            graphics.DrawLines(downloadPen, downloadPoints);
-                        }
-
-                        if (uploadPoints.Length >= 2)
-                        {
-                            graphics.DrawLines(uploadGlowPen, uploadPoints);
-                            graphics.DrawLines(uploadPen, uploadPoints);
-                        }
-                    }
-
-                    return;
-                }
-
-                PointF[] miniGraphDownloadPoints = CreateSparklinePoints(samples, bounds, peak, true, false);
-                PointF[] miniGraphUploadPoints = CreateSparklinePoints(samples, bounds, peak, false, false);
-
-                float miniGraphLineWidth = Math.Max(
+                float lineWidth = Math.Max(
                     ultraTransparent ? this.ScaleFloat(1.65F) : this.ScaleFloat(1.15F),
                     ultraTransparent ? 1.65F : 1.15F);
-                int miniGraphLineAlpha = ultraTransparent ? 255 : 220;
-                int miniGraphGlowAlpha = ultraTransparent ? 132 : 92;
-                float miniGraphGlowWidth = miniGraphLineWidth + Math.Max(this.ScaleFloat(0.9F), ultraTransparent ? 0.9F : 0.6F);
+                int lineAlpha = ultraTransparent ? 255 : 220;
+                int glowAlpha = ultraTransparent ? 132 : 92;
+                float glowWidth = lineWidth + Math.Max(this.ScaleFloat(0.9F), ultraTransparent ? 0.9F : 0.6F);
 
-                using (Pen downloadGlowPen = new Pen(Color.FromArgb(miniGraphGlowAlpha, this.GetSparklineDownloadBaseColor()), miniGraphGlowWidth))
-                using (Pen uploadGlowPen = new Pen(Color.FromArgb(miniGraphGlowAlpha, this.GetSparklineUploadBaseColor()), miniGraphGlowWidth))
-                using (Pen downloadPen = new Pen(Color.FromArgb(miniGraphLineAlpha, this.GetSparklineDownloadBaseColor()), miniGraphLineWidth))
-                using (Pen uploadPen = new Pen(Color.FromArgb(miniGraphLineAlpha, this.GetSparklineUploadBaseColor()), miniGraphLineWidth))
+                using (Pen downloadGlowPen = new Pen(Color.FromArgb(glowAlpha, this.GetSparklineDownloadBaseColor()), glowWidth))
+                using (Pen uploadGlowPen = new Pen(Color.FromArgb(glowAlpha, this.GetSparklineUploadBaseColor()), glowWidth))
+                using (Pen downloadPen = new Pen(Color.FromArgb(lineAlpha, this.GetSparklineDownloadBaseColor()), lineWidth))
+                using (Pen uploadPen = new Pen(Color.FromArgb(lineAlpha, this.GetSparklineUploadBaseColor()), lineWidth))
                 {
                     downloadGlowPen.LineJoin = LineJoin.Round;
                     downloadGlowPen.StartCap = LineCap.Round;
@@ -118,16 +72,16 @@ namespace TrafficView
                     uploadPen.StartCap = LineCap.Round;
                     uploadPen.EndCap = LineCap.Round;
 
-                    if (miniGraphDownloadPoints.Length >= 2)
+                    if (downloadPoints.Length >= 2)
                     {
-                        graphics.DrawLines(downloadGlowPen, miniGraphDownloadPoints);
-                        graphics.DrawLines(downloadPen, miniGraphDownloadPoints);
+                        graphics.DrawLines(downloadGlowPen, downloadPoints);
+                        graphics.DrawLines(downloadPen, downloadPoints);
                     }
 
-                    if (miniGraphUploadPoints.Length >= 2)
+                    if (uploadPoints.Length >= 2)
                     {
-                        graphics.DrawLines(uploadGlowPen, miniGraphUploadPoints);
-                        graphics.DrawLines(uploadPen, miniGraphUploadPoints);
+                        graphics.DrawLines(uploadGlowPen, uploadPoints);
+                        graphics.DrawLines(uploadPen, uploadPoints);
                     }
                 }
             }

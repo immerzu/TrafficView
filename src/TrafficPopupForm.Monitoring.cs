@@ -126,28 +126,37 @@ namespace TrafficView
             this.AddTrafficHistorySample(smoothedDownloadBytesPerSecond, smoothedUploadBytesPerSecond);
         }
 
+        /// <summary>
+        /// Setzt alle Mess- und Anzeigewerte zurueck (DUP-006). Wird beim Adapterverlust
+        /// und bei Einstellungsaenderungen verwendet.
+        /// </summary>
+        private void ResetRateState()
+        {
+            this.lastSampleUtc = DateTime.MinValue;
+            this.lastReceivedBytes = 0L;
+            this.lastSentBytes = 0L;
+            this.lastTrafficSnapshotAdapterKey = string.Empty;
+            this.latestDownloadBytesPerSecond = 0D;
+            this.latestUploadBytesPerSecond = 0D;
+            this.displayedDownloadBytesPerSecond = 0D;
+            this.displayedUploadBytesPerSecond = 0D;
+            this.ringDisplayDownloadBytesPerSecond = 0D;
+            this.ringDisplayUploadBytesPerSecond = 0D;
+            this.peakHoldDownloadBytesPerSecond = 0D;
+            this.peakHoldUploadBytesPerSecond = 0D;
+            this.peakHoldDownloadCapturedUtc = DateTime.MinValue;
+            this.peakHoldUploadCapturedUtc = DateTime.MinValue;
+            this.lastAnimationAdvanceUtc = DateTime.MinValue;
+            this.ResetDisplayedRateSmoothing();
+            this.trafficHistory.Clear();
+            this.trafficHistoryVersion++;
+        }
+
         private void ProcessTrafficSnapshot(NetworkSnapshot snapshot)
         {
             if (!snapshot.HasAdapters)
             {
-                this.lastSampleUtc = DateTime.MinValue;
-                this.lastReceivedBytes = 0L;
-                this.lastSentBytes = 0L;
-                this.lastTrafficSnapshotAdapterKey = string.Empty;
-                this.latestDownloadBytesPerSecond = 0D;
-                this.latestUploadBytesPerSecond = 0D;
-                this.displayedDownloadBytesPerSecond = 0D;
-                this.displayedUploadBytesPerSecond = 0D;
-                this.ringDisplayDownloadBytesPerSecond = 0D;
-                this.ringDisplayUploadBytesPerSecond = 0D;
-                this.peakHoldDownloadBytesPerSecond = 0D;
-                this.peakHoldUploadBytesPerSecond = 0D;
-                this.peakHoldDownloadCapturedUtc = DateTime.MinValue;
-                this.peakHoldUploadCapturedUtc = DateTime.MinValue;
-                this.lastAnimationAdvanceUtc = DateTime.MinValue;
-                this.ResetDisplayedRateSmoothing();
-                this.trafficHistory.Clear();
-                this.trafficHistoryVersion++;
+                this.ResetRateState();
                 this.downloadValueLabel.Text = "0 B/s";
                 this.uploadValueLabel.Text = "0 B/s";
                 this.UpdateAnimationTimerState();
@@ -310,33 +319,12 @@ namespace TrafficView
 
         private static string FormatDiagnosticsUtc(DateTime value)
         {
-            if (value == DateTime.MinValue)
-            {
-                return "none";
-            }
-
-            DateTime utc = value.Kind == DateTimeKind.Utc ? value : value.ToUniversalTime();
-            return utc.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + " UTC";
+            return RuntimeDiagnostics.FormatDiagnosticsUtc(value);
         }
 
         private static string SanitizeAdapterKeyForLog(string key)
         {
-            if (string.IsNullOrWhiteSpace(key))
-            {
-                return "unknown";
-            }
-
-            char[] chars = key.ToCharArray();
-            for (int i = 0; i < chars.Length; i++)
-            {
-                char c = chars[i];
-                if (!char.IsLetterOrDigit(c) && c != '-' && c != '_')
-                {
-                    chars[i] = '-';
-                }
-            }
-
-            return new string(chars);
+            return AppLog.SanitizeKey(key, "unknown");
         }
 
         private async void RefreshTraffic()
@@ -411,3 +399,6 @@ namespace TrafficView
         }
     }
 }
+
+
+

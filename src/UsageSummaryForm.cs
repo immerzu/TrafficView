@@ -755,9 +755,8 @@ namespace TrafficView
                     this.adapterLayout.Bottom + this.adapterLayout.Margin.Bottom,
                     this.usageGrid.Bottom + this.usageGrid.Margin.Bottom),
                 this.buttonPanel.Bottom + this.buttonPanel.Margin.Bottom) + this.rootLayout.Padding.Bottom;
-            if (requiredHeightFromVisibleControls != this.ClientSize.Height)
+            if (DialogLayoutHelper.EnsureMinimumClientHeight(this, requiredHeightFromVisibleControls))
             {
-                this.ClientSize = new Size(this.ClientSize.Width, requiredHeightFromVisibleControls);
                 this.rootLayout.PerformLayout();
             }
 
@@ -887,3 +886,5 @@ namespace TrafficView
         }
     }
 }
+
+

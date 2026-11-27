@@ -13,17 +13,7 @@ namespace TrafficView
         public LanguageSelectionForm(string selectedLanguageCode)
         {
             this.Text = UiLanguage.Get("StartupLanguage.Title", "Programmsprache");
-            this.FormBorderStyle = FormBorderStyle.FixedDialog;
-            this.StartPosition = FormStartPosition.CenterScreen;
-            this.ShowInTaskbar = false;
-            this.MaximizeBox = false;
-            this.MinimizeBox = false;
-            this.ControlBox = false;
-            this.AutoScaleMode = AutoScaleMode.Dpi;
-            this.Font = SystemFonts.MessageBoxFont;
-            this.TopMost = false;
-            this.AccessibleName = this.Text;
-            this.AccessibleRole = AccessibleRole.Dialog;
+            DialogLayoutHelper.ConfigureDialogForm(this, this.Text, false);
             int compactSpacing = Math.Max(8, this.Font.Height / 2);
             int sectionSpacing = Math.Max(12, this.Font.Height - 1);
             int contentTop = Math.Max(14, this.Font.Height);
@@ -159,10 +149,7 @@ namespace TrafficView
                 Math.Max(
                     this.languageComboBox.Bottom,
                     this.saveButton.Bottom)) + bottomPadding;
-            if (requiredClientHeightFromVisibleControls != this.ClientSize.Height)
-            {
-                this.ClientSize = new Size(this.ClientSize.Width, requiredClientHeightFromVisibleControls);
-            }
+            DialogLayoutHelper.EnsureMinimumClientHeight(this, requiredClientHeightFromVisibleControls);
             this.saveButton.Click += this.SaveButton_Click;
 
             this.AcceptButton = this.saveButton;
@@ -210,16 +197,7 @@ namespace TrafficView
         {
             this.previewTransparency = previewTransparency;
             this.Text = UiLanguage.Get("Transparency.Title", "Transparenzeinstellung");
-            this.FormBorderStyle = FormBorderStyle.FixedDialog;
-            this.MaximizeBox = false;
-            this.MinimizeBox = false;
-            this.ShowInTaskbar = false;
-            this.StartPosition = FormStartPosition.CenterScreen;
-            this.AutoScaleMode = AutoScaleMode.Dpi;
-            this.Font = SystemFonts.MessageBoxFont;
-            this.TopMost = false;
-            this.AccessibleName = this.Text;
-            this.AccessibleRole = AccessibleRole.Dialog;
+            DialogLayoutHelper.ConfigureDialogForm(this, this.Text, true);
             int compactSpacing = Math.Max(4, this.Font.Height / 3);
             int sectionSpacing = Math.Max(8, compactSpacing * 2);
             int horizontalPadding = Math.Max(16, this.Font.Height + 4);
@@ -387,10 +365,7 @@ namespace TrafficView
                 Math.Max(
                     this.transparencyTrackBar.Bottom,
                     cancelButton.Bottom)) + bottomPadding;
-            if (requiredClientHeightFromVisibleControls != this.ClientSize.Height)
-            {
-                this.ClientSize = new Size(this.ClientSize.Width, requiredClientHeightFromVisibleControls);
-            }
+            DialogLayoutHelper.EnsureMinimumClientHeight(this, requiredClientHeightFromVisibleControls);
 
             this.AcceptButton = saveButton;
             this.CancelButton = cancelButton;
@@ -432,3 +407,4 @@ namespace TrafficView
         }
     }
 }
+

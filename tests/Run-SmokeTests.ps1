@@ -22,6 +22,7 @@ $sourceFiles = @(
     (Join-Path $sourceDir "AppEnums.cs"),
     (Join-Path $sourceDir "AppStorage.cs"),
     (Join-Path $sourceDir "PathIdentity.cs"),
+    (Join-Path $sourceDir "RoundedPathFactory.cs"),
     (Join-Path $sourceDir "AtomicFile.cs"),
     (Join-Path $sourceDir "MathHelpers.cs"),
     (Join-Path $sourceDir "AppLog.cs"),
@@ -42,6 +43,7 @@ $sourceFiles = @(
     (Join-Path $sourceDir "TrafficUsageLog.cs"),
     (Join-Path $sourceDir "TrafficUsageFormatter.cs"),
     (Join-Path $sourceDir "DialogForms.cs"),
+    (Join-Path $sourceDir "DialogLayoutHelper.cs"),
     (Join-Path $sourceDir "UsageSummaryForm.cs"),
     (Join-Path $sourceDir "CalibrationForm.cs"),
     $testSourcePath
@@ -69,3 +71,5 @@ if ($LASTEXITCODE -ne 0) {
 if ($LASTEXITCODE -ne 0) {
     throw "Smoke-Tests fehlgeschlagen."
 }
+
+

@@ -17,9 +17,9 @@ namespace TrafficView
             graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             graphics.CompositingQuality = CompositingQuality.HighQuality;
 
-            float sharedRingWidth = Math.Max(2F, this.ScaleFloat(6.2F));
-            float centerInset = Math.Max(1F, this.ScaleFloat(this.IsMiniSoftLikeDisplayMode() ? 4.6F : 2.3F));
-            float iconInset = Math.Max(1F, this.ScaleFloat(this.IsMiniSoftLikeDisplayMode() ? 4.6F : 2.3F));
+            float sharedRingWidth = this.GetSharedRingWidth();
+            float centerInset = this.GetSharedRingCenterInset();
+            float iconInset = centerInset;
 
             bool drawLeftSection = this.IsLeftSectionVisible();
             bool drawRightSection = this.IsRightSectionVisible();
@@ -171,3 +171,4 @@ namespace TrafficView
         }
     }
 }
+

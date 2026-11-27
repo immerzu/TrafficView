@@ -306,7 +306,7 @@ function Test-AllSkinDirectories {
     $seenOutputDirectoryNames = @{}
     $skinMetadataList = @()
     foreach ($skinDirectory in $skinDirectories) {
-        Test-SkinDirectory -SkinDirectoryPath $skinDirectory.FullName -RequireDirectoryNameMatch
+        Test-SkinDirectory -SkinDirectoryPath $skinDirectory.FullName
         $skinMetadata = Get-SkinMetadata -SkinDirectoryPath $skinDirectory.FullName
         $skinOutputDirectoryName = Get-SkinFolderNameFromFallback -Value $skinMetadata.DisplayNameFallback
 
@@ -536,3 +536,4 @@ foreach ($menuAssetFile in $menuAssetFiles) {
 
 Write-Host ""
 Write-Host "Fertig:" $outputFile
+

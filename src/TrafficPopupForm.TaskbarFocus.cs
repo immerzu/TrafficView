@@ -113,12 +113,7 @@ namespace TrafficView
                 return false;
             }
 
-            this.TrackTaskbarLocalZOrderAnchor(snapshot);
-            this.activeTaskbarSnapshot = snapshot;
-            if (this.NeedsCurrentDpiLayout())
-            {
-                this.ApplyDpiLayout(this.currentDpi, false);
-            }
+            this.AttachTaskbarSnapshot(snapshot);
 
             Rectangle placementBounds;
             if (!this.TryGetTaskbarPlacementBoundsWithCompactFallback(snapshot, out placementBounds))
@@ -155,3 +150,4 @@ namespace TrafficView
         }
     }
 }
+

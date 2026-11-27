@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Windows.Forms;
 
@@ -224,6 +225,22 @@ namespace TrafficView
             return displayName;
         }
 
+        /// <summary>
+        /// Fuegt einen Menueintrag mit Tag und Dictionary-Eintrag hinzu (DUP-050).
+        /// </summary>
+        private static void AddMenuItem<TKey>(
+            ToolStripItemCollection items,
+            Dictionary<TKey, ToolStripMenuItem> lookup,
+            TKey key,
+            string text,
+            EventHandler handler)
+        {
+            ToolStripMenuItem item = new ToolStripMenuItem(text, null, handler);
+            item.Tag = key;
+            lookup[key] = item;
+            items.Add(item);
+        }
+
         private void RebuildPanelSkinMenuItems()
         {
             this.skinItem.DropDownItems.Clear();
@@ -262,3 +279,6 @@ namespace TrafficView
         }
     }
 }
+
+
+

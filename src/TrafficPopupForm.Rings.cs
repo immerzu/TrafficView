@@ -5,32 +5,6 @@ namespace TrafficView
 {
     internal sealed partial class TrafficPopupForm
     {
-        private void DrawTrafficRing(
-            Graphics graphics,
-            RectangleF bounds,
-            float strokeWidth,
-            double fillRatio,
-            Color trackColor,
-            Color progressColor)
-        {
-            double clampedRatio = Math.Max(0D, Math.Min(1D, fillRatio));
-
-            using (Pen trackPen = CreateRingPen(trackColor, strokeWidth, false))
-            using (Pen glowPen = CreateRingPen(Color.FromArgb(96, progressColor), strokeWidth + this.ScaleFloat(1.5F), true))
-            using (Pen progressPen = CreateRingPen(progressColor, strokeWidth, true))
-            {
-                graphics.DrawEllipse(trackPen, bounds);
-
-                if (clampedRatio <= 0.001D)
-                {
-                    return;
-                }
-
-                float sweepAngle = this.GetDisplayedSweepAngle(clampedRatio);
-                graphics.DrawArc(glowPen, bounds, -90F, sweepAngle);
-                graphics.DrawArc(progressPen, bounds, -90F, sweepAngle);
-            }
-        }
 
         private void DrawInterleavedTrafficRing(
             Graphics graphics,
@@ -230,3 +204,4 @@ namespace TrafficView
 
     }
 }
+

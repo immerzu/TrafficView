@@ -4,6 +4,8 @@ namespace TrafficView
 {
     internal static class TrafficUsageFormatter
     {
+        private const string PeriodTimestampFormat = "dd.MM.yyyy HH:mm:ss";
+
         public static string FormatAmount(long bytes, IFormatProvider formatProvider = null)
         {
             string[] units = new string[] { "B", "KB", "MB", "GB", "TB" };
@@ -44,12 +46,12 @@ namespace TrafficView
                     break;
             }
 
-            return periodStartLocal.ToString("dd.MM.yyyy HH:mm:ss");
+            return periodStartLocal.ToString(PeriodTimestampFormat);
         }
 
         public static string FormatPeriodEnd(DateTime exportTimestampLocal)
         {
-            return exportTimestampLocal.ToString("dd.MM.yyyy HH:mm:ss");
+            return exportTimestampLocal.ToString(PeriodTimestampFormat);
         }
 
         public static string EscapeCsvValue(string value)
@@ -73,8 +75,9 @@ namespace TrafficView
 
         private static DateTime GetStartOfWeek(DateTime dateTime)
         {
-            int offset = ((int)dateTime.DayOfWeek + 6) % 7;
-            return dateTime.Date.AddDays(-offset);
+            return MathHelpers.GetStartOfWeek(dateTime);
         }
     }
 }
+
+

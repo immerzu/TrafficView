@@ -23,6 +23,20 @@ namespace TrafficView
                 -1L);
         }
 
+        /// <summary>
+        /// Formatiert einen UTC-Zeitpunkt fuer Diagnoseausgaben (DUP-018).
+        /// </summary>
+        internal static string FormatDiagnosticsUtc(DateTime value)
+        {
+            if (value == DateTime.MinValue)
+            {
+                return "none";
+            }
+
+            DateTime utc = value.Kind == DateTimeKind.Utc ? value : value.ToUniversalTime();
+            return utc.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + " UTC";
+        }
+
         public static string CreateDiagnosticsText(string timerDiagnostics)
         {
             using (Process process = Process.GetCurrentProcess())
@@ -98,3 +112,4 @@ namespace TrafficView
         }
     }
 }
+

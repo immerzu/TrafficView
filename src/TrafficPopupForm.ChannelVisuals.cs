@@ -30,22 +30,23 @@ namespace TrafficView
 
         private float GetChannelRingWeight(bool useDownload)
         {
-            return useDownload ? 1.12F : 1.00F;
+            return useDownload ? MiniGraphDownloadRingWeight : MiniGraphUploadRingWeight;
         }
 
         private float GetChannelSparklineWidthScale(bool useDownload)
         {
-            return useDownload ? 1.08F : 1.00F;
+            return useDownload ? MiniGraphDownloadSparklineWidthScale : MiniGraphUploadSparklineWidthScale;
         }
 
         private int GetChannelSparklineAreaAlpha(bool useDownload)
         {
-            return useDownload ? 38 : 30;
+            return useDownload ? MiniGraphDownloadSparklineAreaAlpha : MiniGraphUploadSparklineAreaAlpha;
         }
 
         private int GetChannelPeakMarkerAlpha(bool useDownload)
         {
-            return useDownload ? 188 : 176;
+            return useDownload ? MiniGraphDownloadPeakMarkerAlpha : MiniGraphUploadPeakMarkerAlpha;
         }
     }
 }
+

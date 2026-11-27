@@ -52,5 +52,27 @@ namespace TrafficView
 
             return value;
         }
+
+        /// <summary>
+        /// Addiert zwei Bytewerte ohne Ueberlauf (DUP-016).
+        /// </summary>
+        internal static long SafeAdd(long left, long right)
+        {
+            if (left > long.MaxValue - right)
+            {
+                return long.MaxValue;
+            }
+
+            return Math.Max(0L, left) + Math.Max(0L, right);
+        }
+
+        /// <summary>
+        /// Wochenbeginn fest am Montag, unabhaengig von der Systemregion (DUP-015).
+        /// </summary>
+        internal static DateTime GetStartOfWeek(DateTime dateTime)
+        {
+            int offset = ((int)dateTime.DayOfWeek + 6) % 7;
+            return dateTime.Date.AddDays(-offset);
+        }
     }
 }

@@ -106,74 +106,8 @@ namespace TrafficView
                 : filteredPoints.ToArray();
         }
 
-        private static GraphicsPath CreateSparklineFillPath(PointF[] points, Rectangle bounds, bool smoothLeadingEdge = false)
-        {
-            if (points == null || points.Length < 2)
-            {
-                return null;
-            }
 
-            GraphicsPath path = new GraphicsPath();
-            List<PointF> polygonPoints = new List<PointF>(points.Length + 2);
-            float baselineY = AlignToHalfPixel(bounds.Bottom - 1F);
-            if (smoothLeadingEdge)
-            {
-                float firstX = points[0].X;
-                float secondX = points.Length >= 2 ? points[1].X : firstX;
-                float shoulderOffset = Math.Max(1F, Math.Min(3F, (secondX - firstX) * 0.5F));
-                float startBaseX = AlignToHalfPixel(Math.Max(bounds.Left, firstX - shoulderOffset));
-                polygonPoints.Add(new PointF(startBaseX, baselineY));
-            }
 
-            polygonPoints.AddRange(points);
-            polygonPoints.Add(new PointF(points[points.Length - 1].X, baselineY));
-            polygonPoints.Add(new PointF(smoothLeadingEdge ? polygonPoints[0].X : points[0].X, baselineY));
-            path.AddPolygon(polygonPoints.ToArray());
-            path.CloseFigure();
-            return path;
-        }
-
-        private void DrawSparklinePeakMarker(
-            Graphics graphics,
-            Rectangle bounds,
-            double peakBytesPerSecond,
-            double peakHoldBytesPerSecond,
-            Color color,
-            bool useDownload)
-        {
-            if (peakBytesPerSecond <= 0D || peakHoldBytesPerSecond <= 0D)
-            {
-                return;
-            }
-
-            float y = GetSparklineValueY(bounds, peakHoldBytesPerSecond, peakBytesPerSecond);
-            float right = bounds.Right - this.ScaleFloat(1.5F);
-            float width = Math.Max(this.ScaleFloat(useDownload ? 9F : 7F), useDownload ? 9F : 7F);
-            float left = right - width;
-            float lineWidth = Math.Max(this.ScaleFloat(useDownload ? 1.6F : 1.2F), useDownload ? 1.6F : 1.2F);
-            int alpha = this.GetChannelPeakMarkerAlpha(useDownload);
-
-            using (Pen markerPen = new Pen(Color.FromArgb(alpha, color), lineWidth))
-            using (Pen glowPen = new Pen(
-                Color.FromArgb(Math.Max(72, alpha / 2), color),
-                lineWidth + this.ScaleFloat(0.8F)))
-            {
-                markerPen.StartCap = LineCap.Round;
-                markerPen.EndCap = LineCap.Round;
-                glowPen.StartCap = LineCap.Round;
-                glowPen.EndCap = LineCap.Round;
-                graphics.DrawLine(glowPen, AlignToHalfPixel(left), AlignToHalfPixel(y), AlignToHalfPixel(right), AlignToHalfPixel(y));
-                graphics.DrawLine(markerPen, AlignToHalfPixel(left), AlignToHalfPixel(y), AlignToHalfPixel(right), AlignToHalfPixel(y));
-            }
-        }
-
-        private static float GetSparklineValueY(Rectangle bounds, double bytesPerSecond, double peakBytesPerSecond)
-        {
-            double peak = Math.Max(1D, peakBytesPerSecond);
-            double ratio = Math.Max(0D, Math.Min(1D, bytesPerSecond / peak));
-            float height = Math.Max(1F, bounds.Height - 1F);
-            float y = bounds.Bottom - 1 - (float)(ratio * height);
-            return AlignToHalfPixel(y);
-        }
     }
 }
+

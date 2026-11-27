@@ -117,6 +117,26 @@ namespace TrafficView
             this.EnsureTopMostPlacement(activateWindow);
         }
 
+        /// <summary>
+        /// Bindet einen erfassten Taskbar-Snapshot an das Overlay (DUP-046): Anker,
+        /// Host-Bindung und DPI-/Dicken-Refresh an einer Stelle.
+        /// </summary>
+        private void AttachTaskbarSnapshot(TaskbarIntegrationSnapshot snapshot)
+        {
+            if (snapshot == null)
+            {
+                return;
+            }
+
+            this.TrackTaskbarLocalZOrderAnchor(snapshot);
+            this.activeTaskbarSnapshot = snapshot;
+            this.ApplyTaskbarHostBinding(IntPtr.Zero);
+            if (this.NeedsTaskbarIntegrationLayoutRefresh(snapshot) || this.NeedsCurrentDpiLayout())
+            {
+                this.ApplyDpiLayout(this.currentDpi, false);
+            }
+        }
+
         private void RefreshTaskbarIntegration(bool activateWindow, bool showNoSpaceMessage)
         {
             this.RefreshTaskbarIntegration(activateWindow, showNoSpaceMessage, false);
@@ -188,13 +208,7 @@ namespace TrafficView
                     return;
                 }
 
-                this.TrackTaskbarLocalZOrderAnchor(snapshot);
-                this.activeTaskbarSnapshot = snapshot;
-                this.ApplyTaskbarHostBinding(IntPtr.Zero);
-                if (this.NeedsTaskbarIntegrationLayoutRefresh(snapshot) || this.NeedsCurrentDpiLayout())
-                {
-                    this.ApplyDpiLayout(this.currentDpi, false);
-                }
+                this.AttachTaskbarSnapshot(snapshot);
 
                 bool shouldYieldToFullscreen = this.ShouldYieldToFullscreenForegroundWindow(snapshot.ScreenBounds);
                 if (snapshot.IsHidden || shouldYieldToFullscreen)
@@ -286,3 +300,4 @@ namespace TrafficView
 
     }
 }
+

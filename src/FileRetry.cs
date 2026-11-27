@@ -101,22 +101,8 @@ namespace TrafficView
 
         private static string SanitizeKey(string value)
         {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                return "unknown";
-            }
-
-            char[] chars = value.ToCharArray();
-            for (int i = 0; i < chars.Length; i++)
-            {
-                char c = chars[i];
-                if (!char.IsLetterOrDigit(c) && c != '-' && c != '_')
-                {
-                    chars[i] = '-';
-                }
-            }
-
-            return new string(chars);
+            return AppLog.SanitizeKey(value, "unknown");
         }
     }
 }
+

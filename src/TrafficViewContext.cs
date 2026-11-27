@@ -117,19 +117,13 @@ namespace TrafficView
             LanguageOption[] languages = UiLanguage.GetSupportedLanguages();
             for (int i = 0; i < languages.Length; i++)
             {
-                ToolStripMenuItem item = new ToolStripMenuItem(languages[i].DisplayName, null, this.LanguageMenuItem_Click);
-                item.Tag = languages[i].Code;
-                this.languageMenuItems[languages[i].Code] = item;
-                this.languageItem.DropDownItems.Add(item);
+                AddMenuItem(this.languageItem.DropDownItems, this.languageMenuItems, languages[i].Code, languages[i].DisplayName, this.LanguageMenuItem_Click);
             }
 
             int[] popupScalePercents = MonitorSettings.GetSupportedPopupScalePercents();
             for (int i = 0; i < popupScalePercents.Length; i++)
             {
-                ToolStripMenuItem item = new ToolStripMenuItem(string.Empty, null, this.PopupScaleMenuItem_Click);
-                item.Tag = popupScalePercents[i];
-                this.popupScaleMenuItems[popupScalePercents[i]] = item;
-                this.sizeItem.DropDownItems.Add(item);
+                AddMenuItem(this.sizeItem.DropDownItems, this.popupScaleMenuItems, popupScalePercents[i], string.Empty, this.PopupScaleMenuItem_Click);
             }
 
             PopupDisplayMode[] popupDisplayModes = new PopupDisplayMode[]
@@ -142,10 +136,7 @@ namespace TrafficView
             };
             for (int i = 0; i < popupDisplayModes.Length; i++)
             {
-                ToolStripMenuItem item = new ToolStripMenuItem(string.Empty, null, this.DisplayModeMenuItem_Click);
-                item.Tag = popupDisplayModes[i];
-                this.displayModeMenuItems[popupDisplayModes[i]] = item;
-                this.displayModeItem.DropDownItems.Add(item);
+                AddMenuItem(this.displayModeItem.DropDownItems, this.displayModeMenuItems, popupDisplayModes[i], string.Empty, this.DisplayModeMenuItem_Click);
             }
             this.displayModeItem.DropDownItems.Add(new ToolStripSeparator());
             this.displayModeItem.DropDownItems.Add(this.rotatingGlossItem);
@@ -161,10 +152,7 @@ namespace TrafficView
             };
             for (int i = 0; i < popupSectionModes.Length; i++)
             {
-                ToolStripMenuItem item = new ToolStripMenuItem(string.Empty, null, this.SectionModeMenuItem_Click);
-                item.Tag = popupSectionModes[i];
-                this.sectionModeMenuItems[popupSectionModes[i]] = item;
-                this.sectionModeItem.DropDownItems.Add(item);
+                AddMenuItem(this.sectionModeItem.DropDownItems, this.sectionModeMenuItems, popupSectionModes[i], string.Empty, this.SectionModeMenuItem_Click);
             }
 
             if (this.companyLogoHost != null)
@@ -312,3 +300,7 @@ namespace TrafficView
     }
 
 }
+
+
+
+
