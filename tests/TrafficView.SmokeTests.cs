@@ -67,6 +67,8 @@ namespace TrafficView
                 TestMonitorSettingsClampsStoredPopupLocation();
                 TestDiagnosticsExportProtectsInternalFiles();
                 TestStoragePathContainment();
+                TestPathIdentityComparesAndContains();
+                TestAtomicFileWritesAndReplaces();
                 TestDialogsAreNotTopMostAndAccessible();
                 TestTrafficBaselinePolicyHandlesSourceAndAdapterChanges();
                 TestTrafficBaselinePolicyKeepsSameDisplayNameButDifferentId();
@@ -2811,6 +2813,65 @@ namespace TrafficView
 
             AssertTrue(log.Shutdown(TimeSpan.FromSeconds(5)), "Shutdown should succeed after the truncated-tail test.");
             AssertTrue(log.ClearAll(), "Usage data with a truncated tail should be clearable.");
+        }
+
+        private static void TestPathIdentityComparesAndContains()
+        {
+            string basePath = Path.Combine(BaseDirectory, "PathIdentityBase");
+
+            AssertTrue(
+                PathIdentity.AreSame(basePath, basePath + Path.DirectorySeparatorChar),
+                "Ein abschliessendes Verzeichnistrennzeichen darf zwei Pfade nicht unterscheiden.");
+            AssertTrue(
+                PathIdentity.AreSame(basePath.ToUpperInvariant(), basePath.ToLowerInvariant()),
+                "Pfadvergleiche muessen unabhaengig von der Gross-/Kleinschreibung sein.");
+            AssertTrue(
+                PathIdentity.AreSame(Path.Combine(basePath, "a", "..", "b"), Path.Combine(basePath, "b")),
+                "Relative Bestandteile muessen normalisiert werden.");
+
+            AssertTrue(
+                PathIdentity.IsWithin(Path.Combine(basePath, "child", "file.txt"), basePath),
+                "Ein Kindpfad muss innerhalb des Basisordners liegen.");
+            AssertTrue(
+                PathIdentity.IsWithin(basePath, basePath),
+                "Der Basisordner selbst gilt als enthalten.");
+            AssertTrue(
+                !PathIdentity.IsWithin(basePath + "x", basePath),
+                "Ein Ordner mit gleichem Praefix darf nicht als enthalten gelten.");
+            AssertTrue(
+                !PathIdentity.IsWithin(Path.Combine(basePath, "..", "outside.txt"), basePath),
+                "Ein Pfad ueber '..' darf nicht als enthalten gelten.");
+        }
+
+        private static void TestAtomicFileWritesAndReplaces()
+        {
+            string directoryPath = Path.Combine(BaseDirectory, "AtomicFile");
+            CleanupDirectory(directoryPath);
+            Directory.CreateDirectory(directoryPath);
+
+            string targetPath = Path.Combine(directoryPath, "settings.ini");
+            AtomicFile.WriteAllLinesAtomic(targetPath, new[] { "first=1", "second=2" }, false, false, "Testdatei");
+
+            byte[] firstBytes = File.ReadAllBytes(targetPath);
+            AssertTrue(
+                firstBytes.Length > 0 && firstBytes[0] != 0xEF,
+                "Ohne BOM-Option darf die Datei nicht mit einem UTF-8-BOM beginnen.");
+            AssertEqual(2, File.ReadAllLines(targetPath).Length, "Die erste Fassung muss beide Zeilen enthalten.");
+
+            AtomicFile.WriteAllLinesAtomic(targetPath, new[] { "third=3" }, true, false, "Testdatei");
+            byte[] secondBytes = File.ReadAllBytes(targetPath);
+            AssertTrue(
+                secondBytes.Length >= 3 && secondBytes[0] == 0xEF && secondBytes[1] == 0xBB && secondBytes[2] == 0xBF,
+                "Mit BOM-Option muss die Datei mit dem UTF-8-BOM beginnen.");
+            AssertEqual("third=3", File.ReadAllLines(targetPath)[0], "Die zweite Fassung muss die erste ersetzen.");
+
+            string[] leftovers = Directory.GetFiles(directoryPath, "*.tmp");
+            AssertEqual(0, leftovers.Length, "Nach dem Ersetzen duerfen keine Temp-Dateien uebrig bleiben.");
+
+            AssertTrue(AtomicFile.TryDelete(targetPath, "Testdatei"), "TryDelete muss die Datei entfernen.");
+            AssertTrue(!File.Exists(targetPath), "TryDelete muss die Datei wirklich entfernen.");
+
+            CleanupDirectory(directoryPath);
         }
 
         private static void CleanupFile(string path)

@@ -212,19 +212,7 @@ namespace TrafficView
 
         private static bool IsPathWithinDirectory(string path, string directoryPath)
         {
-            if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(directoryPath))
-            {
-                return false;
-            }
-
-            if (string.Equals(path, directoryPath, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            return path.StartsWith(
-                directoryPath + Path.DirectorySeparatorChar,
-                StringComparison.OrdinalIgnoreCase);
+            return PathIdentity.IsWithin(path, directoryPath);
         }
 
         private static string NormalizePath(string path)
@@ -246,3 +234,4 @@ namespace TrafficView
         }
     }
 }
+

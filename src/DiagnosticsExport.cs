@@ -24,11 +24,7 @@ namespace TrafficView
             string tempPath = targetPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                string directoryPath = Path.GetDirectoryName(targetPath);
-                if (!string.IsNullOrWhiteSpace(directoryPath))
-                {
-                    Directory.CreateDirectory(directoryPath);
-                }
+                AtomicFile.EnsureParentDirectory(targetPath);
 
                 FileRetry.Execute("diagnostics-write-temp-zip", delegate
                 {
@@ -62,17 +58,7 @@ namespace TrafficView
                     }
                 });
 
-                FileRetry.Execute("diagnostics-replace", delegate
-                {
-                    if (File.Exists(targetPath))
-                    {
-                        File.Replace(tempPath, targetPath, null, true);
-                    }
-                    else
-                    {
-                        File.Move(tempPath, targetPath);
-                    }
-                });
+                AtomicFile.ReplaceFile(tempPath, targetPath, false);
             }
             finally
             {
@@ -102,22 +88,7 @@ namespace TrafficView
 
         private static bool AreSamePath(string left, string right)
         {
-            if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
-            {
-                return false;
-            }
-
-            try
-            {
-                return string.Equals(
-                    Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                    Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                    StringComparison.OrdinalIgnoreCase);
-            }
-            catch (Exception)
-            {
-                return false;
-            }
+            return PathIdentity.AreSame(left, right);
         }
 
         private static void AddLogFiles(ZipArchive archive, List<string> warnings, List<string> manifestEntries, HashSet<string> usedEntryNames)
@@ -217,17 +188,9 @@ namespace TrafficView
 
         private static void TryDeleteFile(string path)
         {
-            try
-            {
-                if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
-                {
-                    File.Delete(path);
-                }
-            }
-            catch
-            {
-                System.Diagnostics.Trace.WriteLine("[TrafficView] DiagnosticsExport.TryDeleteFile schlug fehl.");
-            }
+            AtomicFile.DeleteQuiet(path);
         }
     }
 }
+
+

@@ -21,6 +21,9 @@ New-Item -ItemType Directory -Force -Path $testOutputDir | Out-Null
 $sourceFiles = @(
     (Join-Path $sourceDir "AppEnums.cs"),
     (Join-Path $sourceDir "AppStorage.cs"),
+    (Join-Path $sourceDir "PathIdentity.cs"),
+    (Join-Path $sourceDir "AtomicFile.cs"),
+    (Join-Path $sourceDir "MathHelpers.cs"),
     (Join-Path $sourceDir "AppLog.cs"),
     (Join-Path $sourceDir "DiagnosticsExport.cs"),
     (Join-Path $sourceDir "UiLanguage.cs"),
@@ -66,3 +69,4 @@ if ($LASTEXITCODE -ne 0) {
 if ($LASTEXITCODE -ne 0) {
     throw "Smoke-Tests fehlgeschlagen."
 }
+

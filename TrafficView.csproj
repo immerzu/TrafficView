@@ -117,6 +117,9 @@
     <Compile Include="src\TrafficPopupForm.Native.cs" />
     <Compile Include="src\AppEnums.cs" />
     <Compile Include="src\AppStorage.cs" />
+    <Compile Include="src\AtomicFile.cs" />
+    <Compile Include="src\MathHelpers.cs" />
+    <Compile Include="src\PathIdentity.cs" />
     <Compile Include="src\AppLog.cs" />
     <Compile Include="src\AppIconFactory.cs" />
     <Compile Include="src\DiagnosticsExport.cs" />
@@ -163,3 +166,5 @@
 
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>
+
+

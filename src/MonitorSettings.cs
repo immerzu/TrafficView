@@ -1332,34 +1332,16 @@ namespace TrafficView
             {
                 EnsurePortableSettingsPathAllowed(path);
 
-                string directory = Path.GetDirectoryName(path);
-                if (!string.IsNullOrWhiteSpace(directory))
-                {
-                    Directory.CreateDirectory(directory);
-                }
+                AtomicFile.EnsureParentDirectory(path);
 
                 if (File.Exists(path) && AreSerializedLinesEqual(path, lines))
                 {
                     return true;
                 }
 
-                tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                FileRetry.Execute("settings-write-temp", delegate
-                {
-                    File.WriteAllLines(tempPath, lines);
-                });
-
-                FileRetry.Execute("settings-replace", delegate
-                {
-                    if (File.Exists(path))
-                    {
-                        File.Replace(tempPath, path, null, true);
-                    }
-                    else
-                    {
-                        File.Move(tempPath, path);
-                    }
-                });
+                // BOM wie File.WriteAllLines (UTF-8 mit BOM), atomar ersetzt.
+                AtomicFile.WriteAllLinesAtomic(path, lines, true, false, "Settings-Datei");
+                tempPath = null;
 
                 return true;
             }
@@ -1470,20 +1452,7 @@ namespace TrafficView
 
         private static void EnsurePortableSettingsPathAllowed(string path)
         {
-            if (!AppStorage.IsPortableMode)
-            {
-                return;
-            }
-
-            if (AppStorage.IsPathWithinBaseDirectory(path))
-            {
-                return;
-            }
-
-            throw new InvalidOperationException(
-                string.Format(
-                    "Settings-Pfad liegt ausserhalb des Portable-Verzeichnisses: '{0}'.",
-                    path ?? string.Empty));
+            PathIdentity.EnsureWithinPortableBase(path, "Settings-Pfad");
         }
 
         private static bool ArePathsEqual(string left, string right)
@@ -1562,17 +1531,7 @@ namespace TrafficView
 
         private static int ClampInt(int value, int minimum, int maximum)
         {
-            if (value < minimum)
-            {
-                return minimum;
-            }
-
-            if (value > maximum)
-            {
-                return maximum;
-            }
-
-            return value;
+            return MathHelpers.ClampInt(value, minimum, maximum);
         }
 
         private static int ClampTransparencyPercent(int transparencyPercent)
@@ -1851,3 +1810,5 @@ namespace TrafficView
         public bool HasUsefulUploadCalibrationPeak { get; private set; }
     }
 }
+
+

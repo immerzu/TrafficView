@@ -324,17 +324,8 @@ namespace TrafficView
 
         private static double Clamp01(double value)
         {
-            if (value <= 0D)
-            {
-                return 0D;
-            }
-
-            if (value >= 1D)
-            {
-                return 1D;
-            }
-
-            return value;
+            return MathHelpers.Clamp01(value);
         }
     }
 }
+

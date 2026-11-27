@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -883,28 +883,7 @@ namespace TrafficView
         /// </summary>
         private static bool TryDeleteFile(string path)
         {
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                return true;
-            }
-
-            try
-            {
-                if (File.Exists(path))
-                {
-                    File.Delete(path);
-                }
-
-                return !File.Exists(path);
-            }
-            catch (Exception ex)
-            {
-                AppLog.WarnOnce(
-                    "traffic-usage-file-delete-failed",
-                    string.Format("Datei konnte nicht geloescht werden: '{0}'.", path),
-                    ex);
-                return false;
-            }
+            return AtomicFile.TryDelete(path, "Verbrauchsdatei");
         }
 
         private static string CreateUniqueRescueFilePath()
@@ -1013,11 +992,7 @@ namespace TrafficView
 
             EnsurePortablePathAllowed(path, "Verbrauchsdatei");
 
-            string directoryPath = Path.GetDirectoryName(path);
-            if (!string.IsNullOrWhiteSpace(directoryPath))
-            {
-                Directory.CreateDirectory(directoryPath);
-            }
+            AtomicFile.EnsureParentDirectory(path);
 
             string tempPath = string.Format(
                 CultureInfo.InvariantCulture,
@@ -1409,11 +1384,7 @@ namespace TrafficView
                     }
                 }
 
-                string directoryPath = Path.GetDirectoryName(targetPath);
-                if (!string.IsNullOrWhiteSpace(directoryPath))
-                {
-                    Directory.CreateDirectory(directoryPath);
-                }
+                AtomicFile.EnsureParentDirectory(targetPath);
 
                 WriteLinesAtomically(targetPath, lines);
 
@@ -2319,53 +2290,8 @@ namespace TrafficView
                 throw new ArgumentNullException("lines");
             }
 
-            string directoryPath = Path.GetDirectoryName(targetPath);
-            if (!string.IsNullOrWhiteSpace(directoryPath))
-            {
-                Directory.CreateDirectory(directoryPath);
-            }
-
-            string tempPath = string.Format(
-                CultureInfo.InvariantCulture,
-                "{0}.tmp-{1}",
-                targetPath,
-                Guid.NewGuid().ToString("N"));
-
-            try
-            {
-                using (StreamWriter writer = new StreamWriter(tempPath, false, new UTF8Encoding(true)))
-                {
-                    for (int i = 0; i < lines.Count; i++)
-                    {
-                        writer.WriteLine(lines[i]);
-                    }
-                }
-
-                if (File.Exists(targetPath))
-                {
-                    try
-                    {
-                        File.Replace(tempPath, targetPath, null);
-                    }
-                    catch (PlatformNotSupportedException)
-                    {
-                        File.Copy(tempPath, targetPath, true);
-                    }
-                    catch (IOException)
-                    {
-                        // Manche Dateisysteme (z. B. FAT) unterstuetzen File.Replace nicht.
-                        File.Copy(tempPath, targetPath, true);
-                    }
-                }
-                else
-                {
-                    File.Move(tempPath, targetPath);
-                }
-            }
-            finally
-            {
-                TryDeleteFile(tempPath);
-            }
+            // Exportziel: BOM wie bisher, Copy-Fallback fuer Dateisysteme ohne File.Replace.
+            AtomicFile.WriteAllLinesAtomic(targetPath, lines, true, true, "Exportziel");
         }
 
         private static List<string> ReadCompressedArchiveLines(string path)
@@ -2430,11 +2356,7 @@ namespace TrafficView
                 return;
             }
 
-            string directoryPath = Path.GetDirectoryName(path);
-            if (!string.IsNullOrWhiteSpace(directoryPath))
-            {
-                Directory.CreateDirectory(directoryPath);
-            }
+            AtomicFile.EnsureParentDirectory(path);
 
             FileRetry.Execute("usage-append-direct", delegate
             {
@@ -2490,11 +2412,7 @@ namespace TrafficView
 
             EnsurePortablePathAllowed(path, "Verbrauchsdatei");
 
-            string directoryPath = Path.GetDirectoryName(path);
-            if (!string.IsNullOrWhiteSpace(directoryPath))
-            {
-                Directory.CreateDirectory(directoryPath);
-            }
+            AtomicFile.EnsureParentDirectory(path);
 
             string tempPath = string.Format(
                 CultureInfo.InvariantCulture,
@@ -2564,45 +2482,7 @@ namespace TrafficView
 
         private static void AtomicWriteAllLines(string path, IEnumerable<string> lines)
         {
-            if (string.IsNullOrWhiteSpace(path) || lines == null)
-            {
-                return;
-            }
-
-            EnsurePortablePathAllowed(path, "Verbrauchsdatei");
-
-            string directoryPath = Path.GetDirectoryName(path);
-            if (!string.IsNullOrWhiteSpace(directoryPath))
-            {
-                Directory.CreateDirectory(directoryPath);
-            }
-
-            string tempPath = string.Format(
-                CultureInfo.InvariantCulture,
-                "{0}.{1}.tmp",
-                path,
-                Guid.NewGuid().ToString("N"));
-
-            try
-            {
-                FileRetry.Execute("usage-write-temp", delegate
-                {
-                    using (FileStream fileStream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    using (StreamWriter writer = new StreamWriter(fileStream, new UTF8Encoding(false)))
-                    {
-                        foreach (string line in lines)
-                        {
-                            writer.WriteLine(line ?? string.Empty);
-                        }
-                    }
-                });
-
-                AtomicReplaceFile(tempPath, path);
-            }
-            finally
-            {
-                DeleteIfExists(tempPath);
-            }
+            AtomicFile.WriteAllLinesAtomic(path, lines, false, false, "Verbrauchsdatei");
         }
 
         private static void AtomicReplaceFile(string tempPath, string targetPath)
@@ -2614,18 +2494,7 @@ namespace TrafficView
 
             EnsurePortablePathAllowed(targetPath, "Verbrauchsdatei");
             EnsurePortablePathAllowed(tempPath, "Temporaere Verbrauchsdatei");
-
-            FileRetry.Execute("usage-atomic-replace", delegate
-            {
-                if (File.Exists(targetPath))
-                {
-                    File.Replace(tempPath, targetPath, null, true);
-                }
-                else
-                {
-                    File.Move(tempPath, targetPath);
-                }
-            });
+            AtomicFile.ReplaceFile(tempPath, targetPath, false);
         }
 
         private static List<string> MergeUniqueLines(List<string> existingLines, List<string> newLines)
@@ -2686,30 +2555,7 @@ namespace TrafficView
 
         private static void DeleteIfExists(string path)
         {
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                return;
-            }
-
-            try
-            {
-                FileRetry.Execute("usage-delete", delegate
-                {
-                    if (!File.Exists(path))
-                    {
-                        return;
-                    }
-
-                    File.Delete(path);
-                });
-            }
-            catch (Exception ex)
-            {
-                AppLog.WarnOnce(
-                    "traffic-usage-delete-if-exists-failed-" + path,
-                    string.Format("Datei konnte nicht entfernt werden: '{0}'.", path),
-                    ex);
-            }
+            AtomicFile.DeleteQuiet(path);
         }
 
         private static string CreateDeleteBackupPath(string originalPath)
@@ -2765,60 +2611,17 @@ namespace TrafficView
 
         private static void EnsurePortablePathAllowed(string path, string pathLabel)
         {
-            if (!AppStorage.IsPortableMode)
-            {
-                return;
-            }
-
-            if (AppStorage.IsPathWithinBaseDirectory(path))
-            {
-                return;
-            }
-
-            throw new InvalidOperationException(
-                string.Format(
-                    CultureInfo.InvariantCulture,
-                    "{0} liegt ausserhalb des Portable-Verzeichnisses: '{1}'.",
-                    string.IsNullOrWhiteSpace(pathLabel) ? "Pfad" : pathLabel,
-                    path ?? string.Empty));
+            PathIdentity.EnsureWithinPortableBase(path, pathLabel);
         }
 
         private static bool ArePathsEqual(string left, string right)
         {
-            string normalizedLeft = NormalizePathForComparison(left);
-            string normalizedRight = NormalizePathForComparison(right);
-
-            if (normalizedLeft == null || normalizedRight == null)
-            {
-                return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
-            }
-
-            return string.Equals(normalizedLeft, normalizedRight, StringComparison.OrdinalIgnoreCase);
+            return PathIdentity.AreSame(left, right);
         }
 
         private static string NormalizePathForComparison(string path)
         {
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                return null;
-            }
-
-            try
-            {
-                return Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            }
-            catch (ArgumentException)
-            {
-                return null;
-            }
-            catch (NotSupportedException)
-            {
-                return null;
-            }
-            catch (PathTooLongException)
-            {
-                return null;
-            }
+            return PathIdentity.Normalize(path);
         }
 
         private static void RestoreDeleteBackup(string backupPath, string originalPath, bool wasMoved)
@@ -3042,3 +2845,8 @@ namespace TrafficView
         public bool RescueStorageWarning { get; private set; }
     }
 }
+
+
+
+
+

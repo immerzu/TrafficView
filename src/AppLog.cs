@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -94,11 +94,7 @@ namespace TrafficView
 
                 lock (SyncRoot)
                 {
-                    string directory = Path.GetDirectoryName(logPath);
-                    if (!string.IsNullOrWhiteSpace(directory))
-                    {
-                        Directory.CreateDirectory(directory);
-                    }
+                    AtomicFile.EnsureParentDirectory(logPath);
 
                     RotateIfNeeded(logPath);
 
@@ -305,20 +301,7 @@ namespace TrafficView
 
         private static void EnsurePortableLogPathAllowed(string path)
         {
-            if (!AppStorage.IsPortableMode)
-            {
-                return;
-            }
-
-            if (AppStorage.IsPathWithinBaseDirectory(path))
-            {
-                return;
-            }
-
-            throw new InvalidOperationException(
-                string.Format(
-                    "Der Log-Pfad liegt ausserhalb des Portable-Verzeichnisses: '{0}'.",
-                    path ?? string.Empty));
+            PathIdentity.EnsureWithinPortableBase(path, "Log-Pfad");
         }
 
         private static void SafeTraceAppLogFailure(string method, string level, string message, Exception exception)
