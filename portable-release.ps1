@@ -418,5 +418,3 @@ finally {
 Write-Host ''
 Write-Host "Portable-Paket fertig: $zipPath"
 Write-Host "Portable-Paket mit Standard-Einstellungen fertig: $defaultsZipPath"
-
-

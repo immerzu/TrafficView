@@ -536,4 +536,3 @@ foreach ($menuAssetFile in $menuAssetFiles) {
 
 Write-Host ""
 Write-Host "Fertig:" $outputFile
-

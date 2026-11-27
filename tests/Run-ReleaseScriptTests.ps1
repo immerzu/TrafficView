@@ -240,4 +240,3 @@ foreach ($requiredLine in $requiredDefaultSettingsLines) {
 }
 
 Write-Host "Release script tests passed."
-

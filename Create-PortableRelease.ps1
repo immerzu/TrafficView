@@ -412,6 +412,3 @@ finally {
 Write-Host ""
 Write-Host "Portable-Ausgabe erstellt:" $releaseDirectory
 Write-Host "Portable-ZIP erstellt:" $zipPath
-
-
-

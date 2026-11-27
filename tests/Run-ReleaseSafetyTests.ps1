@@ -380,4 +380,3 @@ finally {
 
 Write-Host ""
 Write-Host "Release-Sicherheits-Tests bestanden."
-
