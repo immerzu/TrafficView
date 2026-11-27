@@ -61,7 +61,7 @@ namespace TrafficView
                 float downloadStrokeWidth = Math.Max(4.2F, weightUnit * downloadWeight * 2.52F) + this.ScaleFloat(2F);
                 float uploadOffsetDownloadStrokeWidth = downloadStrokeWidth;
                 float downloadOutwardExpansion = this.IsTaskbarIntegrationActive()
-                    ? DpiHelper.Scale(TaskbarIntegratedDownloadRingOutwardExpansion, this.currentDpi)
+                    ? this.ScaleFloat(TaskbarIntegratedDownloadRingOutwardExpansion)
                     : 0F;
                 downloadStrokeWidth += downloadOutwardExpansion;
                 float uploadStrokeWidth = Math.Max(2.4F, weightUnit * uploadWeight * 1.18F);

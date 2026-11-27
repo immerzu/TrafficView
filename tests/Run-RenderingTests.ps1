@@ -170,7 +170,14 @@ if (-not $smallArcThrows) {
     Write-Host "Hinweis: Der 0,05-Grad-Bogen loest auf dieser Maschine kein OutOfMemory aus; die Untergrenze bleibt trotzdem durchgesetzt."
 }
 
-# --- 5. Ergebnis ------------------------------------------------------------
+# --- 5. Skalierung im Ringpfad (DUP-039) -----------------------------------
+# Der Taskbar-Ring darf DPI nicht ohne den Popup-/Taskbar-Skalierungsfaktor
+# anwenden: sonst weicht genau ein Ringmass bei PopupScale ungleich 100 Prozent ab.
+$ringsSource = Get-Content -LiteralPath (Join-Path $repoRoot "src\TrafficPopupForm.Rings.cs") -Raw
+Assert-True ($ringsSource -notmatch 'DpiHelper\.Scale\s*\(') "Der Ringpfad darf DpiHelper.Scale nicht direkt verwenden (PopupScale/TaskbarScale fehlen dann)."
+Assert-True ($ringsSource -match 'ScaleFloat\(TaskbarIntegratedDownloadRingOutwardExpansion\)') "Der Taskbar-Ring muss die Auswaertsdehnung ueber ScaleFloat skalieren."
+
+# --- 6. Ergebnis ------------------------------------------------------------
 if ($failures.Count -gt 0) {
     foreach ($failure in $failures) {
         Write-Host ("FEHLER: " + $failure) -ForegroundColor Red
