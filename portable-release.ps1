@@ -20,38 +20,9 @@ if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-function Get-FullPath {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Path
-    )
+. (Join-Path $projectRoot "ReleaseCommon.ps1")
 
-    return [System.IO.Path]::GetFullPath($Path)
-}
 
-function Assert-PathIsInside {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$ParentPath,
-
-        [Parameter(Mandatory = $true)]
-        [string]$ChildPath,
-
-        [Parameter(Mandatory = $true)]
-        [string]$Description
-    )
-
-    $fullParentPath = Get-FullPath -Path $ParentPath
-    $fullChildPath = Get-FullPath -Path $ChildPath
-
-    if (-not $fullParentPath.EndsWith([System.IO.Path]::DirectorySeparatorChar.ToString())) {
-        $fullParentPath += [System.IO.Path]::DirectorySeparatorChar
-    }
-
-    if (-not $fullChildPath.StartsWith($fullParentPath, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "$Description liegt ausserhalb des erwarteten Basisordners: $fullChildPath"
-    }
-}
 
 $projectRoot = Get-FullPath -Path $projectRoot
 $distDir = Get-FullPath -Path $distDir
@@ -75,106 +46,12 @@ if (-not (Test-Path $sourceDirectoryPath)) {
     throw "Quellcodeordner nicht gefunden: $sourceDirectoryPath"
 }
 
-function Get-TrafficViewVersion {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$SourceDirectory
-    )
 
-    $versionMatch = Get-ChildItem -LiteralPath $SourceDirectory -Filter *.cs |
-        Sort-Object Name |
-        Select-String -Pattern 'AssemblyVersion\("(?<version>\d+\.\d+\.\d+)\.\d+"\)' |
-        Select-Object -First 1
 
-    if ($null -eq $versionMatch -or -not $versionMatch.Matches[0].Groups['version'].Success) {
-        throw "Versionsnummer konnte nicht aus $SourceDirectory gelesen werden."
-    }
 
-    return $versionMatch.Matches[0].Groups['version'].Value
-}
 
-function ConvertTo-ZipPath {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Path
-    )
 
-    return ($Path -replace '\\', '/').Trim([char]'/')
-}
-
-function Get-RelativePath {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$BasePath,
-
-        [Parameter(Mandatory = $true)]
-        [string]$ChildPath
-    )
-
-    $baseFullPath = Get-FullPath -Path $BasePath
-    if (-not $baseFullPath.EndsWith([System.IO.Path]::DirectorySeparatorChar.ToString())) {
-        $baseFullPath += [System.IO.Path]::DirectorySeparatorChar
-    }
-
-    $baseUri = New-Object System.Uri($baseFullPath)
-    $childUri = New-Object System.Uri((Get-FullPath -Path $ChildPath))
-    return [System.Uri]::UnescapeDataString($baseUri.MakeRelativeUri($childUri).ToString()).Replace('/', [System.IO.Path]::DirectorySeparatorChar)
-}
-
-function Get-CurrentGitCommit {
-    try {
-        $commit = & git -C $projectRoot rev-parse HEAD 2>$null
-        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($commit)) {
-            return ($commit | Select-Object -First 1).Trim()
-        }
-    }
-    catch {
-    }
-
-    return 'unknown'
-}
-
-function New-ReleaseManifest {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$ReleaseDirectory,
-
-        [Parameter(Mandatory = $true)]
-        [string]$Version
-    )
-
-    $manifestPath = Join-Path $ReleaseDirectory 'release-manifest.json'
-    $fileEntries = @(
-        Get-ChildItem -LiteralPath $ReleaseDirectory -Recurse -File -Force |
-            Where-Object {
-                -not ([string]::Equals(
-                    (Get-FullPath -Path $_.FullName),
-                    (Get-FullPath -Path $manifestPath),
-                    [System.StringComparison]::OrdinalIgnoreCase))
-            } |
-            Sort-Object FullName |
-            ForEach-Object {
-                $relativePath = Get-RelativePath -BasePath $ReleaseDirectory -ChildPath $_.FullName
-                [PSCustomObject]@{
-                    path = ConvertTo-ZipPath -Path $relativePath
-                    bytes = $_.Length
-                    sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-                }
-            }
-    )
-
-    $manifest = [PSCustomObject]@{
-        app = 'TrafficView'
-        version = $Version
-        commit = Get-CurrentGitCommit
-        createdUtc = (Get-Date).ToUniversalTime().ToString('o')
-        files = $fileEntries
-    }
-
-    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
-}
-
-$version = Get-TrafficViewVersion -SourceDirectory $sourceDirectoryPath
+$version = Get-TrafficViewAssemblyVersion -SourceDirectory $sourceDirectoryPath
 $zipPath = Join-Path $OutputRoot ("TrafficView_Portable_{0}.zip" -f $version)
 $defaultsZipPath = Join-Path $OutputRoot ("TrafficView_Portable_{0}_Standard.zip" -f $version)
 
@@ -500,11 +377,11 @@ function Publish-TempZipSet {
 
 try {
     New-PortableStageFromDist -TargetDirectory $stageDir
-    New-ReleaseManifest -ReleaseDirectory $stageDir -Version $version
+    New-ReleaseManifest -ReleaseDirectory $stageDir -Version $version -ProjectRoot $projectRoot
     Test-PortableStage -TargetDirectory $stageDir
     Copy-Item -LiteralPath $stageDir -Destination $stageWithDefaultsDir -Recurse -Force
     Set-Content -LiteralPath (Join-Path $stageWithDefaultsDir $settingsFileName) -Value (Get-DefaultSettingsLines) -Encoding ASCII
-    New-ReleaseManifest -ReleaseDirectory $stageWithDefaultsDir -Version $version
+    New-ReleaseManifest -ReleaseDirectory $stageWithDefaultsDir -Version $version -ProjectRoot $projectRoot
     Test-PortableStage -TargetDirectory $stageWithDefaultsDir -AllowDefaultSettings
 
     $tempZipPath = $zipPath + '.tmp-' + [Guid]::NewGuid().ToString('N') + '.zip'
@@ -541,3 +418,5 @@ finally {
 Write-Host ''
 Write-Host "Portable-Paket fertig: $zipPath"
 Write-Host "Portable-Paket mit Standard-Einstellungen fertig: $defaultsZipPath"
+
+

@@ -50,8 +50,8 @@ function Copy-SandboxItem {
 function Initialize-Sandbox {
     New-Item -ItemType Directory -Force -Path $sandboxRoot | Out-Null
     New-Item -ItemType Directory -Force -Path $sandboxDist | Out-Null
-
     Copy-SandboxItem "build.ps1"
+    Copy-SandboxItem "SkinValidation.ps1"
     Copy-SandboxItem "TrafficView.csproj"
     Copy-SandboxItem "TrafficView.manifest"
     Copy-SandboxItem "TrafficView.ico"
@@ -372,3 +372,4 @@ finally {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+

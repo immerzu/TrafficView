@@ -86,6 +86,7 @@ function Initialize-Sandbox {
 
     Copy-SandboxItem "Create-PortableRelease.ps1"
     Copy-SandboxItem "portable-release.ps1"
+    Copy-SandboxItem "ReleaseCommon.ps1"
     Copy-SandboxItem "README.md"
     Copy-SandboxItem "src\AssemblyInfo.cs"
 
@@ -328,3 +329,4 @@ finally {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+

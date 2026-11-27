@@ -41,6 +41,7 @@ function New-ReleaseSandbox {
     New-Item -ItemType Directory -Force -Path $TargetRoot | Out-Null
     Copy-RepoItem -RelativePath "Create-PortableRelease.ps1" -TargetRoot $TargetRoot
     Copy-RepoItem -RelativePath "portable-release.ps1" -TargetRoot $TargetRoot
+    Copy-RepoItem -RelativePath "ReleaseCommon.ps1" -TargetRoot $TargetRoot
     Copy-RepoItem -RelativePath "README.md" -TargetRoot $TargetRoot
     Copy-RepoItem -RelativePath "src\AssemblyInfo.cs" -TargetRoot $TargetRoot
 
@@ -379,3 +380,4 @@ finally {
 
 Write-Host ""
 Write-Host "Release-Sicherheits-Tests bestanden."
+

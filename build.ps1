@@ -39,14 +39,6 @@ $menuAssetFiles = @(
     "LOLO-SOFT_00_SW.png"
 )
 $sourceFiles = @()
-$requiredSkinFiles = @(
-    "skin.ini",
-    "TrafficView.panel.90.png",
-    "TrafficView.panel.png",
-    "TrafficView.panel.110.png",
-    "TrafficView.panel.125.png",
-    "TrafficView.panel.150.png"
-)
 $requiredDisplayModeAssets = [ordered]@{
     "Simple" = [ordered]@{
         "TrafficView.panel.90.png" = @{
@@ -102,12 +94,6 @@ $requiredDisplayModeAssets = [ordered]@{
     }
 }
 $deleteStagingDirectoryName = ".delete"
-$supportedSurfaceEffects = @(
-    "none",
-    "glass",
-    "glass-readable"
-)
-$invalidSkinFolderCharacters = [System.IO.Path]::GetInvalidFileNameChars()
 
 Add-Type -AssemblyName System.Drawing
 
@@ -299,196 +285,7 @@ function Remove-DeleteStagingDirectory {
     }
 }
 
-function Get-SkinMetadata {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$SkinDirectoryPath
-    )
-
-    $skinSettingsPath = Join-Path $SkinDirectoryPath "skin.ini"
-    $skinDirectoryName = Split-Path -Leaf $SkinDirectoryPath
-    $skinId = $skinDirectoryName
-    $displayNameFallback = $skinDirectoryName
-    $surfaceEffect = "none"
-    $clientWidth = 102
-    $clientHeight = 56
-
-    foreach ($line in Get-Content $skinSettingsPath) {
-        if ([string]::IsNullOrWhiteSpace($line)) {
-            continue
-        }
-
-        $trimmedLine = $line.Trim()
-        if ($trimmedLine.StartsWith("#") -or $trimmedLine.StartsWith(";")) {
-            continue
-        }
-
-        $equalsIndex = $trimmedLine.IndexOf("=")
-        if ($equalsIndex -le 0) {
-            continue
-        }
-
-        $key = $trimmedLine.Substring(0, $equalsIndex).Trim()
-        $value = $trimmedLine.Substring($equalsIndex + 1).Trim()
-
-        if ($key -ieq "Id" -and -not [string]::IsNullOrWhiteSpace($value)) {
-            $skinId = $value
-            continue
-        }
-
-        if ($key -ieq "DisplayNameFallback" -and -not [string]::IsNullOrWhiteSpace($value)) {
-            $displayNameFallback = $value
-            continue
-        }
-
-        if ($key -ieq "SurfaceEffect") {
-            $surfaceEffect = $value
-            continue
-        }
-
-        if ($key -ieq "ClientSize") {
-            $parts = $value.Split(',')
-            if ($parts.Length -ne 2) {
-                throw "ClientSize ist ungueltig in: $skinSettingsPath"
-            }
-
-            $parsedWidth = 0
-            $parsedHeight = 0
-            if (-not [int]::TryParse($parts[0].Trim(), [ref]$parsedWidth) -or
-                -not [int]::TryParse($parts[1].Trim(), [ref]$parsedHeight) -or
-                $parsedWidth -le 0 -or
-                $parsedHeight -le 0) {
-                throw "ClientSize ist ungueltig in: $skinSettingsPath"
-            }
-
-            $clientWidth = $parsedWidth
-            $clientHeight = $parsedHeight
-        }
-    }
-
-    if ([string]::IsNullOrWhiteSpace($surfaceEffect)) {
-        $surfaceEffect = "none"
-    }
-
-    if ([string]::IsNullOrWhiteSpace($displayNameFallback)) {
-        $displayNameFallback = $skinId
-    }
-
-    $expectedDirectoryName = Get-SkinFolderNameFromFallback -Value $displayNameFallback
-    if ($expectedDirectoryName -ine $skinDirectoryName) {
-        throw "Skin-Ordnername stimmt nicht mit DisplayNameFallback überein: $skinSettingsPath ($expectedDirectoryName statt $skinDirectoryName)"
-    }
-
-    [PSCustomObject]@{
-        Id = $skinId
-        DisplayNameFallback = $displayNameFallback
-        SurfaceEffect = $surfaceEffect
-        ClientWidth = $clientWidth
-        ClientHeight = $clientHeight
-        DirectoryName = $skinDirectoryName
-        DirectoryPath = $SkinDirectoryPath
-    }
-}
-
-function Get-SkinFolderNameFromFallback {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Value
-    )
-
-    $folderName = $Value.Trim()
-    if ([string]::IsNullOrWhiteSpace($folderName)) {
-        throw "DisplayNameFallback ist leer und kann nicht als Skin-Ordnername verwendet werden."
-    }
-
-    foreach ($invalidCharacter in $invalidSkinFolderCharacters) {
-        if ($folderName.Contains([string]$invalidCharacter)) {
-            throw "DisplayNameFallback enthaelt ungueltige Zeichen fuer einen Skin-Ordner: '$Value'"
-        }
-    }
-
-    if ($folderName.EndsWith(".", [System.StringComparison]::Ordinal)) {
-        throw "DisplayNameFallback darf nicht mit einem Punkt enden: '$Value'"
-    }
-
-    return $folderName
-}
-
-function Test-SkinDirectory {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$SkinDirectoryPath
-    )
-
-    if (-not (Test-Path $SkinDirectoryPath)) {
-        throw "Skin-Ordner nicht gefunden: $SkinDirectoryPath"
-    }
-
-    $skinSettingsPath = Join-Path $SkinDirectoryPath "skin.ini"
-
-    foreach ($fileName in $requiredSkinFiles) {
-        $filePath = Join-Path $SkinDirectoryPath $fileName
-
-        if (-not (Test-Path $filePath)) {
-            throw "Skin-Datei fehlt: $filePath"
-        }
-    }
-
-    $skinMetadata = Get-SkinMetadata -SkinDirectoryPath $SkinDirectoryPath
-    $skinId = $skinMetadata.Id
-    $surfaceEffect = $skinMetadata.SurfaceEffect
-
-    if ([string]::IsNullOrWhiteSpace($skinId)) {
-        throw "Skin-ID leer in: $skinSettingsPath"
-    }
-
-    if ([string]::IsNullOrWhiteSpace($surfaceEffect)) {
-        $surfaceEffect = "none"
-    }
-
-    if ($supportedSurfaceEffects -inotcontains $surfaceEffect) {
-        throw "Nicht unterstützter SurfaceEffect in $skinSettingsPath : $surfaceEffect"
-    }
-
-    $expectedAssetSizes = [ordered]@{
-        "TrafficView.panel.90.png" = @{
-            Width = [int][Math]::Floor((($skinMetadata.ClientWidth * 90) / 100.0) + 0.5)
-            Height = [int][Math]::Floor((($skinMetadata.ClientHeight * 90) / 100.0) + 0.5)
-        }
-        "TrafficView.panel.png" = @{
-            Width = $skinMetadata.ClientWidth
-            Height = $skinMetadata.ClientHeight
-        }
-        "TrafficView.panel.110.png" = @{
-            Width = [int][Math]::Floor((($skinMetadata.ClientWidth * 110) / 100.0) + 0.5)
-            Height = [int][Math]::Floor((($skinMetadata.ClientHeight * 110) / 100.0) + 0.5)
-        }
-        "TrafficView.panel.125.png" = @{
-            Width = [int][Math]::Floor((($skinMetadata.ClientWidth * 125) / 100.0) + 0.5)
-            Height = [int][Math]::Floor((($skinMetadata.ClientHeight * 125) / 100.0) + 0.5)
-        }
-        "TrafficView.panel.150.png" = @{
-            Width = [int][Math]::Floor((($skinMetadata.ClientWidth * 150) / 100.0) + 0.5)
-            Height = [int][Math]::Floor((($skinMetadata.ClientHeight * 150) / 100.0) + 0.5)
-        }
-    }
-
-    foreach ($entry in $expectedAssetSizes.GetEnumerator()) {
-        $filePath = Join-Path $SkinDirectoryPath $entry.Key
-        $bitmap = $null
-        try {
-            $bitmap = New-Object System.Drawing.Bitmap($filePath)
-            if ($bitmap.Width -ne $entry.Value.Width -or $bitmap.Height -ne $entry.Value.Height) {
-                throw "Skin-Datei hat falsche Groesse: $filePath ($($bitmap.Width)x$($bitmap.Height) statt $($entry.Value.Width)x$($entry.Value.Height))"
-            }
-        }
-        finally {
-            if ($bitmap -ne $null) {
-                $bitmap.Dispose()
-            }
-        }
-    }
-}
+. (Join-Path $root "SkinValidation.ps1")
 
 function Test-AllSkinDirectories {
     param(
@@ -509,7 +306,7 @@ function Test-AllSkinDirectories {
     $seenOutputDirectoryNames = @{}
     $skinMetadataList = @()
     foreach ($skinDirectory in $skinDirectories) {
-        Test-SkinDirectory -SkinDirectoryPath $skinDirectory.FullName
+        Test-SkinDirectory -SkinDirectoryPath $skinDirectory.FullName -RequireDirectoryNameMatch
         $skinMetadata = Get-SkinMetadata -SkinDirectoryPath $skinDirectory.FullName
         $skinOutputDirectoryName = Get-SkinFolderNameFromFallback -Value $skinMetadata.DisplayNameFallback
 
@@ -739,3 +536,4 @@ foreach ($menuAssetFile in $menuAssetFiles) {
 
 Write-Host ""
 Write-Host "Fertig:" $outputFile
+
