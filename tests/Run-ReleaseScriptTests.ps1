@@ -8,63 +8,25 @@ $modernReleaseName = "TrafficView_Portable_ScriptTest"
 $modernZipPath = Join-Path $outputRoot ($modernReleaseName + ".zip")
 $legacyOutputRoot = Join-Path $outputRoot "legacy-portable-release"
 
-function Get-FullPath {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Path
-    )
+. (Join-Path $repoRoot "ReleaseCommon.ps1")
 
-    return [System.IO.Path]::GetFullPath($Path)
-}
-
-function Assert-PathIsInside {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$ParentPath,
-
-        [Parameter(Mandatory = $true)]
-        [string]$ChildPath,
-
-        [Parameter(Mandatory = $true)]
-        [string]$Description
-    )
-
-    $fullParentPath = Get-FullPath -Path $ParentPath
-    $fullChildPath = Get-FullPath -Path $ChildPath
-
-    if (-not $fullParentPath.EndsWith([System.IO.Path]::DirectorySeparatorChar.ToString())) {
-        $fullParentPath += [System.IO.Path]::DirectorySeparatorChar
-    }
-
-    if (-not $fullChildPath.StartsWith($fullParentPath, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "$Description liegt ausserhalb des erwarteten Test-Ausgabeordners: $fullChildPath"
-    }
-}
 
 Assert-PathIsInside -ParentPath $repoRoot -ChildPath $outputRoot -Description "Release-Test-Ausgabeordner"
 Assert-PathIsInside -ParentPath $outputRoot -ChildPath $legacyOutputRoot -Description "Legacy-Release-Test-Ausgabeordner"
 
-function Get-TrafficViewVersion {
-    $versionMatch = Get-ChildItem -LiteralPath (Join-Path $repoRoot "src") -Filter "*.cs" -File |
-        Sort-Object Name |
-        Select-String -Pattern 'AssemblyVersion\("(?<Version>\d+\.\d+\.\d+)\.\d+"\)' |
-        Select-Object -First 1
-
-    if (-not $versionMatch) {
-        throw "AssemblyVersion wurde fuer den Release-Skript-Test nicht gefunden."
-    }
-
-    return $versionMatch.Matches[0].Groups["Version"].Value
+# Negativfall: die echte Produktivfunktion muss Pfade ausserhalb ablehnen.
+$outsideBlocked = $false
+try {
+    Assert-PathIsInside -ParentPath (Join-Path $repoRoot "src") -ChildPath (Join-Path $env:TEMP "trafficview-outside.txt") -Description "Negativtest"
+}
+catch {
+    $outsideBlocked = $true
 }
 
-function ConvertTo-ZipPath {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Path
-    )
-
-    return ($Path -replace "\\", "/").Trim([char]'/')
+if (-not $outsideBlocked) {
+    throw "Assert-PathIsInside muss Pfade ausserhalb des Basisordners ablehnen."
 }
+
 
 function Get-ZipEntryNames {
     param(
@@ -228,7 +190,7 @@ foreach ($requiredPath in $requiredReleasePaths) {
 }
 
 Assert-ZipOmitsPrivateAndLegacyFiles -EntryNames $modernEntries
-$version = Get-TrafficViewVersion
+$version = Get-TrafficViewAssemblyVersion -SourceDirectory (Join-Path $repoRoot "src")
 Assert-ZipExeVersion -ZipPath $modernZipPath -ExpectedVersion $version
 $manifestText = Get-ZipEntryText -ZipPath $modernZipPath -RelativePath "release-manifest.json"
 if ($manifestText.IndexOf('"version":  "' + $version + '"', [System.StringComparison]::OrdinalIgnoreCase) -lt 0 -and
@@ -278,3 +240,4 @@ foreach ($requiredLine in $requiredDefaultSettingsLines) {
 }
 
 Write-Host "Release script tests passed."
+
