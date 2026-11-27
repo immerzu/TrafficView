@@ -60,7 +60,10 @@
     "duplicatedLineEstimatePercent": 11.2,
     "estimateBasis": "678 tokenidentische Zeilen (jscpd) plus rund 1900 Zeilen funktional redundanter, nicht tokenidentischer Bloecke; Obergrenze, weil gemeinsame Strukturen nur teilweise als Kopie zaehlen",
     "resolvedInThisPass": 13,
-    "stillOpen": 46
+    "stillOpen": 46,
+    "resolvedAfterGross002": 40,
+    "partialAfterGross002": 3,
+    "exceptionsAfterGross002": 16
   },
   "findings": [
     {
@@ -294,7 +297,8 @@
         "Smoke-Test instanziiert Formular",
         "visuelle Abnahme durch Nutzer"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Der Zeichenpass unterscheidet sich (7 Outline-Aufrufe vs. 2 Kontrastaufrufe) und die Alpha-Tabellen sind darstellungsbedingt. Eine Zusammenfuehrung ohne visuelle Abnahme wurde nicht riskiert."
     },
     {
       "id": "DUP-006",
@@ -336,7 +340,8 @@
         "Adapterverlust zeigt 0 B/s",
         "Einstellungswechsel setzt Anzeige zurueck"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-007",
@@ -372,7 +377,8 @@
         "Sichtpruefung MiniGraph/Standard",
         "Smoke-Test"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-008",
@@ -409,7 +415,8 @@
         "Dialoge werden im Smoke-Test instanziiert",
         "Sichtpruefung bei 100 Prozent"
       ],
-      "status": "offen"
+      "status": "teilweise behoben",
+      "resolution": "Gemeinsame Helfer eingefuehrt (DialogLayoutHelper, ApplyAndPersist, Measure-Text); darstellungs- bzw. fensterbedingte Reste bleiben bewusst."
     },
     {
       "id": "DUP-009",
@@ -560,7 +567,8 @@
         "AppLog-Rotation",
         "Diagnose mit gesperrter Logdatei"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-012",
@@ -653,7 +661,8 @@
         "Nicht-portabler Start",
         "Diagnose nennt Pfade"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: AppLog faengt jede Exception und faellt auf das Basisverzeichnis zurueck, AppStorage nur SecurityException. Eine Zusammenfuehrung wuerde das Fehlerverhalten aendern."
     },
     {
       "id": "DUP-014",
@@ -732,7 +741,8 @@
         "TestTrafficUsageWeeklyStartIgnoresSystemRegion",
         "CSV-Periodenspalten"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-016",
@@ -768,7 +778,8 @@
       "requiredTests": [
         "Summen mit grossen Werten"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-017",
@@ -816,7 +827,8 @@
         "Log-Rotation",
         "Adapter-Logausgabe"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-018",
@@ -856,7 +868,8 @@
       "requiredTests": [
         "Diagnoseausgabe"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-019",
@@ -897,7 +910,8 @@
         "Icon-Erzeugung",
         "Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-020",
@@ -939,7 +953,8 @@
         "Taskbar-Platzierung horizontal/vertikal",
         "Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Die gemeinsame Vorpruefung ist klein; eine Extraktion mit out-Parametern und zwei Platzierungsdelegaten erhoeht die Verschachtelung ohne Funktionsgewinn."
     },
     {
       "id": "DUP-021",
@@ -981,7 +996,8 @@
         "Taskbar-Modus starten",
         "Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-022",
@@ -1023,7 +1039,8 @@
         "Taskbar-Snapshot",
         "Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Beide Enumerationen haben unterschiedliche Abbruchbedingungen (sammeln vs. ersten Treffer); eine Callback-Vereinheitlichung muesste den Abbruch abbilden."
     },
     {
       "id": "DUP-023",
@@ -1065,7 +1082,8 @@
         "Taskbar-Theme/VisualOccupancy",
         "Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Die beiden Taskbar-Erfassungen unterscheiden sich in der Auswertung; die gemeinsame Bitmap-Erfassung wuerde eine neue Zwischenstruktur brauchen."
     },
     {
       "id": "DUP-024",
@@ -1101,7 +1119,8 @@
       "requiredTests": [
         "Sichtpruefung je Anzeigebereich"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-025",
@@ -1137,7 +1156,8 @@
       "requiredTests": [
         "Activity-Border-Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Die Vorberechnung umfasst vier Zeilen; ein Struct mit vier Feldern ersetzt sie durch mehr Code."
     },
     {
       "id": "DUP-026",
@@ -1172,7 +1192,8 @@
       "requiredTests": [
         "Sichtpruefung Info-Panels"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Drei Info-Panels mit unterschiedlichen Alpha-Tabellen und Radien; Zusammenfuehrung ohne visuelle Abnahme nicht riskiert."
     },
     {
       "id": "DUP-027",
@@ -1316,7 +1337,8 @@
         "Rescue-Import",
         "gz-Archive"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Eine Variante liefert eine Liste, die andere einen Iterator; die Vereinheitlichung wuerde das Aufzaehlungsverhalten aendern."
     },
     {
       "id": "DUP-030",
@@ -1389,7 +1411,8 @@
         "StorageDiagnostics",
         "Warnung bei nicht schreibbarem Ordner"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Warnung und Diagnose pruefen unterschiedlich tief (Diagnose zusaetzlich BaseDirectory); die Aussagen sollen sich unterscheiden."
     },
     {
       "id": "DUP-032",
@@ -1430,7 +1453,8 @@
         "Kalibrierungsdialog",
         "Smoke-Test"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Die beiden Invoke-Huellen haben unterschiedliche Vorbedingungen (IsDisposed/IsHandleCreated); eine gemeinsame Huelle muesste beide Pfade abbilden."
     },
     {
       "id": "DUP-033",
@@ -1466,7 +1490,8 @@
       "requiredTests": [
         "CSV-Periodenspalten"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-034",
@@ -1502,7 +1527,8 @@
       "requiredTests": [
         "Log mit Zeilenumbruch in der Meldung"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-035",
@@ -1544,7 +1570,8 @@
         "Kalibrierungsdialog oeffnen",
         "Smoke-Test"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Zwei P/Invoke-Deklarationen im selben Prozess sind unkritisch; eine neue oeffentliche Interop-Klasse waere eine kuenstliche Abhaengigkeit."
     },
     {
       "id": "DUP-036",
@@ -1585,7 +1612,8 @@
       "requiredTests": [
         "Sichtpruefung Standard/MiniSoft"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-037",
@@ -1634,7 +1662,8 @@
         "Dialoge im Smoke-Test",
         "Sprachdatei mit langen Texten"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-038",
@@ -1775,7 +1804,8 @@
         "Dialoge im Smoke-Test",
         "Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "teilweise behoben",
+      "resolution": "Gemeinsame Helfer eingefuehrt (DialogLayoutHelper, ApplyAndPersist, Measure-Text); darstellungs- bzw. fensterbedingte Reste bleiben bewusst."
     },
     {
       "id": "DUP-041",
@@ -1811,7 +1841,8 @@
       "requiredTests": [
         "Sichtpruefung MiniSoft/MiniGraph"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Die beiden Dualring-Zweige unterscheiden sich in Konstanten und Offsets; eine Zusammenfuehrung ohne visuelle Abnahme nicht riskiert."
     },
     {
       "id": "DUP-042",
@@ -1876,7 +1907,8 @@
         "Smoke-Test",
         "Balloon-Hinweis"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-043",
@@ -1917,7 +1949,8 @@
       "requiredTests": [
         "Sichtpruefung Transparenz"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-044",
@@ -1953,7 +1986,8 @@
       "requiredTests": [
         "Sichtpruefung Animation"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-045",
@@ -2003,7 +2037,8 @@
         "Build ohne Warnungen",
         "Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-046",
@@ -2052,7 +2087,8 @@
         "Fokuswechsel",
         "Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-047",
@@ -2089,7 +2125,8 @@
         "Taskbar-Platzierung",
         "Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Die beiden Fallback-Methoden rufen unterschiedliche Platzierungsfunktionen auf; eine Delegaten-Vereinheitlichung ist moeglich, aber ohne GUI-Test nicht abzusichern."
     },
     {
       "id": "DUP-048",
@@ -2158,7 +2195,8 @@
         "Taskbar-Platzierung",
         "Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Drei kleine Formeln an mehreren Stellen; eine Geometrie-Klasse waere fuer den Nutzen zu breit."
     },
     {
       "id": "DUP-049",
@@ -2200,7 +2238,8 @@
         "Taskbar-Modus",
         "Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Die beiden Praedikate haben unterschiedliche Semantik; eine Umbenennung allein beseitigt keine Dopplung und aendert viele Aufrufer."
     },
     {
       "id": "DUP-050",
@@ -2241,7 +2280,8 @@
         "Menue im Smoke-Test",
         "Sichtpruefung"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-051",
@@ -2282,7 +2322,8 @@
         "Einstellungen speichern/laden",
         "Smoke-Test"
       ],
-      "status": "offen"
+      "status": "teilweise behoben",
+      "resolution": "Gemeinsame Helfer eingefuehrt (DialogLayoutHelper, ApplyAndPersist, Measure-Text); darstellungs- bzw. fensterbedingte Reste bleiben bewusst."
     },
     {
       "id": "DUP-052",
@@ -2323,7 +2364,8 @@
       "requiredTests": [
         "Sichtpruefung Both/LeftOnly/RightOnly"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-053",
@@ -2365,7 +2407,8 @@
         "Kalibrierung speichern",
         "Smoke-Test"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-054",
@@ -2403,7 +2446,8 @@
         "Taskbar-Modus",
         "Linksziehen"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-055",
@@ -2440,7 +2484,8 @@
         "Skin-Catalog-Tests",
         "PNG-Header-Test"
       ],
-      "status": "offen"
+      "status": "begruendete Ausnahme",
+      "resolution": "Bewusst belassen: Zwei Lesepfade mit unterschiedlicher Semantik (ClientSize-Scan vs. vollstaendige Definition); eine Zusammenfuehrung wuerde das Verhalten des zweiten Pfads aendern."
     },
     {
       "id": "DUP-056",
@@ -2489,7 +2534,8 @@
         "Verbrauchsfenster",
         "Kalibrierung"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-057",
@@ -2531,7 +2577,8 @@
         "Build",
         "Skin-Auswahl"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-058",
@@ -2574,7 +2621,8 @@
       "requiredTests": [
         "Sichtpruefung MiniGraph"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     },
     {
       "id": "DUP-059",
@@ -2611,7 +2659,8 @@
       "requiredTests": [
         "Dialoge im Smoke-Test"
       ],
-      "status": "offen"
+      "status": "behoben",
+      "resolution": "Behoben in TV-DUP-GROSS-002."
     }
   ],
   "rejected": [
@@ -2858,5 +2907,45 @@
       }
     },
     "note": "C#-Kennzahl unveraendert, weil WP-01/04 funktionale, nicht tokenidentische Dopplungen betrafen; PowerShell-Klone von 14 auf 6 und 372 auf 97 Zeilen gesunken."
+  },
+  "followUpAudit2": {
+    "auditId": "TV-DUP-GROSS-002",
+    "date": "2026-11-27",
+    "baseCommit": "89459479e0a876c06c06a2274ff8ccd4f217805a",
+    "scope": "WP-05 bis WP-07, 46 Befunde",
+    "jscpdBefore": {
+      "csharp": {
+        "files": 95,
+        "clones": 24,
+        "duplicatedLines": 306,
+        "totalLines": 17871,
+        "percent": 1.71
+      },
+      "powershell": {
+        "files": 19,
+        "clones": 6,
+        "duplicatedLines": 97,
+        "totalLines": 5245,
+        "percent": 1.85
+      }
+    },
+    "jscpdAfter": {
+      "csharp": {
+        "files": 97,
+        "clones": 16,
+        "duplicatedLines": 182,
+        "totalLines": 17812,
+        "percent": 1.02
+      },
+      "powershell": {
+        "files": 19,
+        "clones": 6,
+        "duplicatedLines": 97,
+        "totalLines": 5238,
+        "percent": 1.85
+      }
+    },
+    "newClone": "RoundedPathFactory.cs Int/Float-Ueberladung: beabsichtigt (zwei Typvarianten desselben Pfads).",
+    "note": "C#-Klone 24 -> 16, Zeilen 306 -> 182. PowerShell unveraendert, weil die verbleibenden Treffer Test- und Build-Struktur sind."
   }
 }

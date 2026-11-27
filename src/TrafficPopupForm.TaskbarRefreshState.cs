@@ -53,32 +53,36 @@ namespace TrafficView
             }
         }
 
-        private void SetTaskbarIntegrationForcedRightOnly(bool forceRightOnly)
+        private void SetTaskbarRightOnlyFlag(ref bool field, bool value)
         {
-            if (this.taskbarIntegrationForceRightOnlySection == forceRightOnly)
+            if (field == value)
             {
                 return;
             }
 
-            this.taskbarIntegrationForceRightOnlySection = forceRightOnly;
+            field = value;
             this.ApplyDpiLayout(this.currentDpi, false);
             this.lastPresentedLocation = new Point(int.MinValue, int.MinValue);
             this.lastPresentedSize = Size.Empty;
             this.staticSurfaceDirty = true;
         }
 
+        private void SetTaskbarIntegrationForcedRightOnly(bool forceRightOnly)
+        {
+            this.SetTaskbarRightOnlyFlag(ref this.taskbarIntegrationForceRightOnlySection, forceRightOnly);
+        }
+
         private void SetTaskbarIntegrationStickyRightOnly(bool stickyRightOnly)
         {
-            if (this.taskbarIntegrationStickyRightOnlySection == stickyRightOnly)
-            {
-                return;
-            }
+            this.SetTaskbarRightOnlyFlag(ref this.taskbarIntegrationStickyRightOnlySection, stickyRightOnly);
+        }
 
-            this.taskbarIntegrationStickyRightOnlySection = stickyRightOnly;
-            this.ApplyDpiLayout(this.currentDpi, false);
-            this.lastPresentedLocation = new Point(int.MinValue, int.MinValue);
-            this.lastPresentedSize = Size.Empty;
-            this.staticSurfaceDirty = true;
+        private void ReleaseTaskbarRightOnlySection()
+        {
+            this.SetTaskbarIntegrationStickyRightOnly(false);
+            this.SetTaskbarIntegrationForcedRightOnly(false);
+            this.OnTaskbarSectionModeChangeRequested(PopupSectionMode.Both);
+            this.RefreshTaskbarIntegration(false, false);
         }
 
         private void TryToggleTaskbarSectionModeFromLeftDrag()
@@ -124,19 +128,13 @@ namespace TrafficView
 
             if (configuredSectionMode == PopupSectionMode.RightOnly)
             {
-                this.SetTaskbarIntegrationStickyRightOnly(false);
-                this.SetTaskbarIntegrationForcedRightOnly(false);
-                this.OnTaskbarSectionModeChangeRequested(PopupSectionMode.Both);
-                this.RefreshTaskbarIntegration(false, false);
+                this.ReleaseTaskbarRightOnlySection();
                 return;
             }
 
             if (this.taskbarIntegrationStickyRightOnlySection)
             {
-                this.SetTaskbarIntegrationStickyRightOnly(false);
-                this.SetTaskbarIntegrationForcedRightOnly(false);
-                this.OnTaskbarSectionModeChangeRequested(PopupSectionMode.Both);
-                this.RefreshTaskbarIntegration(false, false);
+                this.ReleaseTaskbarRightOnlySection();
                 return;
             }
 

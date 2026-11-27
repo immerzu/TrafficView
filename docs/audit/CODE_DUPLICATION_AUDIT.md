@@ -216,3 +216,84 @@ und 275 Zeilen.
 - Die transaktionalen Schreibpfade (Rescue-Byteposition, GZip, Copy+Append) wurden bewusst
   nicht in `AtomicFile` gezwungen; ihre Tests bleiben der Nachweis.
 - Ein per `-TargetSkinId` umbenannter Skin kann den Build ablehnen (DUP-001).
+
+---
+
+## 12. Nachtrag TV-DUP-GROSS-002 (2026-11-27): WP-05 bis WP-07
+
+Ausgangscommit: `89459479e0a876c06c06a2274ff8ccd4f217805a`.
+Bearbeitet: 46 Befunde. Ergebnis: 27 behoben, 3 teilweise, 16 begruendete Ausnahmen.
+Alle 59 Befunde sind damit abschliessend bewertet.
+
+### 12.1 Restabsicherung (Gruppe A)
+
+- **DUP-001 vollstaendig behoben:** Die Ordnernamen-Gleichheitspruefung entfaellt. Sie war fuer den
+  Build nicht erforderlich, weil der Ausgabeordner ohnehin aus `DisplayNameFallback` gebildet und
+  auf Duplikate geprueft wird. Ein per `-TargetSkinId` umbenannter Skin wird jetzt von Import und
+  Build akzeptiert. Regressionstest: `Test-ImportSkinAcceptsRenamedTarget` (Import in Sandbox,
+  anschliessend `Test-SkinDirectory` auf dem Zielordner).
+- **DUP-039 numerisch geprueft:** `ScaleFloat(v) = v * dpi/96 * popupScale/100 * taskbarFactor`,
+  frueher `DpiHelper.Scale(v) = v * dpi/96`. Bei `v = 1,5` (Konstante):
+  - 96 dpi, 100 %, Faktor 1,00: neu 1,50 / alt 1,50 (kein Unterschied)
+  - 96 dpi, 125 %, Faktor 1,00: neu 1,875 / alt 1,50 (+0,375 px)
+  - 144 dpi, 150 %, Faktor 0,85: neu 2,87 / alt 2,25 (+0,62 px)
+  Die Abweichung wuchs mit PopupScale und DPI; die Vereinheitlichung ist damit bestaetigt.
+- **Gemeinsame Schreib-/Pfadfunktionen:** Smoke-Tests (Rettung, Rotation, Kompression, Export,
+  Diagnose, Einstellungen) unveraendert gruen; keine Transaktionseigenschaft geaendert.
+
+### 12.2 WP-05 — Rendering, Dialoge, toter Code
+
+| Status | Befunde |
+|---|---|
+| behoben | DUP-006 (ResetRateState), DUP-007 (ein Sparkline-Zweig), DUP-024 (GetSectionBounds), DUP-036 (GetSharedRingWidth/CenterInset), DUP-037 (DialogLayoutHelper), DUP-042/043/044 (Luminanz, Winkel, Balloon, if/else), DUP-045 (fuenf tote Methoden), DUP-052 (GetEffectiveSectionMode), DUP-058 (Konstanten genutzt), DUP-059 (ConfigureDialogForm) |
+| teilweise | DUP-008, DUP-040 (gemeinsame Helfer, Rest darstellungsbedingt) |
+| Ausnahme | DUP-005, DUP-026, DUP-041 (Zeichenpaesse/Alpha-Tabellen bewusst getrennt) |
+
+Entfernter toter Code: `DrawTrafficRing`, `GetDisplayedSweepAngle`, `CreateSparklineFillPath`,
+`DrawSparklinePeakMarker`, `GetSparklineValueY` (rund 105 Zeilen). Der Sparkline-Doppelzweig war
+inhaltlich identisch und laeuft jetzt einmal.
+
+### 12.3 WP-06 — Taskleiste
+
+| Status | Befunde |
+|---|---|
+| behoben | DUP-021/046 (AttachTaskbarSnapshot), DUP-054 (gemeinsamer Setter/Toggle) |
+| Ausnahme | DUP-020, DUP-022, DUP-023, DUP-047, DUP-048, DUP-049 |
+
+`AttachTaskbarSnapshot` vereinheitlicht Anker, Host-Bindung und DPI-/Dicken-Refresh. Der
+TaskbarFocus-Pfad hatte den Thickness-Refresh nicht; er laeuft jetzt durch dieselbe Methode.
+Drag-Commit und Maustastenlogik blieben unveraendert.
+
+### 12.4 WP-07 — Hilfsfunktionen
+
+| Status | Befunde |
+|---|---|
+| behoben | DUP-011 (FileRetry-Callback), DUP-015/016 (MathHelpers), DUP-017 (AppLog.SanitizeKey), DUP-018 (RuntimeDiagnostics), DUP-019 (RoundedPathFactory), DUP-033 (Formatkonstante), DUP-034 (Sanitize im Fallback), DUP-050 (AddMenuItem), DUP-053 (NormalizeCalibration), DUP-056 (AppStorage.TryLoadCompanyLogoImage), DUP-057 (tote Methode entfernt) |
+| teilweise | DUP-051 (ApplyAndPersist/PreviewSettings; vier Sonderpfade mit Fenster-Neuplatzierung bleiben) |
+| Ausnahme | DUP-013, DUP-025, DUP-029, DUP-031, DUP-032, DUP-035, DUP-055 |
+
+### 12.5 Erneutes Audit (Gruppe E)
+
+jscpd, identische Parameter (min-lines 5, min-tokens 50):
+
+| Bereich | vorher (8945947) | nachher |
+|---|---|---|
+| C# | 24 Klone, 306 Zeilen (1,71 %) | **16 Klone, 182 Zeilen (1,02 %)** |
+| PowerShell | 6 Klone, 97 Zeilen (1,85 %) | 6 Klone, 97 Zeilen (1,85 %) |
+
+Ein neuer Klon entstand durch die Zusammenfuehrung: die Int-/Float-Ueberladung in
+`RoundedPathFactory` (13 Zeilen). Er ist beabsichtigt (zwei Typvarianten desselben Pfads) und
+wird als Ausnahme gefuehrt. Weitere neue problematische Dopplungen wurden nicht gefunden.
+
+### 12.6 Bewertung und Restrisiken
+
+**Code-Redundanz: 8 von 10** (vorher 7). Tokenidentisch: 1,02 % (C#) und 1,85 % (PowerShell).
+Die verbleibenden Dopplungen sind ueberwiegend bewusst getrennte Darstellungsvarianten und
+kleine Muster ohne Fehlerrisiko.
+
+Restrisiken:
+- DUP-005/026/041: Rendering-Dopplungen bleiben; eine Zusammenfuehrung braucht eine visuelle
+  Abnahme, die ohne GUI-Eingriff nicht moeglich ist.
+- DUP-051: Vier Sonderpfade (PopupScale, Taskbar-Umschaltung, Standort) behalten ihre Reihenfolge.
+- DUP-001: Die Ordnernamen-Regel ist entfallen; der Ausgabeordner wird weiterhin aus
+  `DisplayNameFallback` gebildet, doppelte Namen werden erkannt.
