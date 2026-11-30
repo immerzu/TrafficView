@@ -94,6 +94,11 @@ function Initialize-Sandbox {
     foreach ($relativePath in @(
         "TrafficView.exe",
         "TrafficView.exe.config",
+        "TrafficView.Capture.exe",
+        "Microsoft.Diagnostics.Tracing.TraceEvent.dll",
+        "Microsoft.Diagnostics.FastSerialization.dll",
+        "OSExtensions.dll",
+        "LICENSE-perfview.txt",
         "TrafficView.languages.ini",
         "TrafficView.portable",
         "Manual.txt",
@@ -329,3 +334,4 @@ finally {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+
