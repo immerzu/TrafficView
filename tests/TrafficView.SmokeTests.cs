@@ -221,7 +221,7 @@ namespace TrafficView
             DateTime dayOne = monthStart.AddHours(12);
             DateTime dayTwo = monthStart.AddDays(1).AddHours(12);
             DateTime previousMonth = monthStart.AddDays(-3).AddHours(12);
-            string adapterKey = "charts-test-adapter";
+            string adapterKey = "charts-test-" + Guid.NewGuid().ToString("N");
 
             string trafficPath = TrafficUsageLog.GetUsageFilePath();
             File.AppendAllText(
@@ -3099,6 +3099,7 @@ namespace TrafficView
         }
     }
 }
+
 
 
 
