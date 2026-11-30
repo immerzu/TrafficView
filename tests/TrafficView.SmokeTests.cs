@@ -8,6 +8,8 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Windows.Forms;
+using System.Reflection;
 
 namespace TrafficView
 {
@@ -92,6 +94,7 @@ namespace TrafficView
                 TestDiagnosticsExportManifest();
                 TestStorageDiagnosticsReportsWritableSettingsPath();
                 TestRuntimeDiagnosticsReportsMemoryAndStartup();
+                TestUsageWindowClassifiedRows();
                 Console.WriteLine("Smoke tests passed.");
                 return 0;
             }
@@ -103,6 +106,99 @@ namespace TrafficView
             }
         }
 
+        private static void TestUsageWindowClassifiedRows()
+        {
+            TrafficUsageSummary daily = new TrafficUsageSummary();
+            daily.DownloadBytes = 6000;
+            daily.UploadBytes = 5000;
+            TrafficUsageSummary weekly = new TrafficUsageSummary();
+            weekly.DownloadBytes = 60000;
+            weekly.UploadBytes = 50000;
+            TrafficUsageSummary monthly = new TrafficUsageSummary();
+            monthly.DownloadBytes = 600000;
+            monthly.UploadBytes = 500000;
+
+            ClassifiedUsageSummaries classified = new ClassifiedUsageSummaries();
+            classified.HasData = true;
+            classified.Daily.IntranetDownloadBytes = 1000;
+            classified.Daily.IntranetUploadBytes = 2000;
+            classified.Daily.InternetDownloadBytes = 3000;
+            classified.Daily.InternetUploadBytes = 4000;
+            classified.Weekly.IntranetDownloadBytes = 10000;
+            classified.Weekly.IntranetUploadBytes = 20000;
+            classified.Weekly.InternetDownloadBytes = 30000;
+            classified.Weekly.InternetUploadBytes = 40000;
+            classified.Monthly.IntranetDownloadBytes = 100000;
+            classified.Monthly.IntranetUploadBytes = 200000;
+            classified.Monthly.InternetDownloadBytes = 300000;
+            classified.Monthly.InternetUploadBytes = 400000;
+
+            UsageWindowData data = new UsageWindowData("Test", daily, monthly, weekly, false, classified);
+            using (UsageSummaryForm form = new UsageSummaryForm(
+                delegate { return data; },
+                delegate { return true; },
+                delegate(long bytes) { return TrafficUsageFormatter.FormatAmount(bytes); },
+                delegate(string path) { return true; }))
+            {
+                MethodInfo apply = typeof(UsageSummaryForm).GetMethod(
+                    "ApplyUsageData",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                if (apply == null)
+                {
+                    throw new InvalidOperationException("ApplyUsageData wurde nicht gefunden.");
+                }
+
+                apply.Invoke(form, new object[] { data });
+
+                AssertLabel(form, "dailyIntranetDownloadValueLabel", TrafficUsageFormatter.FormatAmount(1000));
+                AssertLabel(form, "dailyIntranetUploadValueLabel", TrafficUsageFormatter.FormatAmount(2000));
+                AssertLabel(form, "dailyIntranetTotalValueLabel", TrafficUsageFormatter.FormatAmount(3000));
+                AssertLabel(form, "dailyInternetDownloadValueLabel", TrafficUsageFormatter.FormatAmount(3000));
+                AssertLabel(form, "dailyInternetUploadValueLabel", TrafficUsageFormatter.FormatAmount(4000));
+                AssertLabel(form, "dailyInternetTotalValueLabel", TrafficUsageFormatter.FormatAmount(7000));
+                AssertLabel(form, "dailyTotalValueLabel", TrafficUsageFormatter.FormatAmount(daily.TotalBytes));
+
+                FieldInfo gridField = typeof(UsageSummaryForm).GetField("usageGrid", BindingFlags.Instance | BindingFlags.NonPublic);
+                TableLayoutPanel grid = gridField == null ? null : gridField.GetValue(form) as TableLayoutPanel;
+                if (grid == null || grid.RowCount != 10)
+                {
+                    throw new InvalidOperationException("Verbrauchstabelle hat nicht 10 Zeilen.");
+                }
+
+                int rowSum = 0;
+                for (int i = 0; i < grid.RowStyles.Count; i++)
+                {
+                    rowSum += (int)grid.RowStyles[i].Height;
+                }
+
+                if (grid.Height + 1 < rowSum)
+                {
+                    throw new InvalidOperationException("Verbrauchstabelle ist zu niedrig fuer alle Zeilen.");
+                }
+
+                UsageWindowData withoutClassified = new UsageWindowData("Test", daily, monthly, weekly, false, null);
+                apply.Invoke(form, new object[] { withoutClassified });
+                AssertLabel(form, "dailyIntranetDownloadValueLabel", "\u2013");
+                AssertLabel(form, "dailyInternetUploadValueLabel", "\u2013");
+                AssertLabel(form, "dailyTotalValueLabel", TrafficUsageFormatter.FormatAmount(daily.TotalBytes));
+            }
+        }
+
+        private static void AssertLabel(UsageSummaryForm form, string fieldName, string expected)
+        {
+            FieldInfo field = typeof(UsageSummaryForm).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+            Label label = field == null ? null : field.GetValue(form) as Label;
+            if (label == null)
+            {
+                throw new InvalidOperationException("Label nicht gefunden: " + fieldName);
+            }
+
+            if (!string.Equals(label.Text, expected, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "Label " + fieldName + " erwartet '" + expected + "', gefunden '" + label.Text + "'.");
+            }
+        }
         private static void PreparePortableTestEnvironment()
         {
             Directory.CreateDirectory(BaseDirectory);
@@ -2927,3 +3023,4 @@ namespace TrafficView
         }
     }
 }
+

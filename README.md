@@ -28,7 +28,7 @@ Die Erfassung laeuft in einem separaten Prozess `TrafficView.Capture.exe`, der A
 
 - Aktivierung: Rechtsklick auf die Anzeige oder das Tray-Symbol -> `Klassifizierte Messung (Intranet/Internet)`.
 - Anzeige: Im Overlay erscheinen zwei kompakte Zeilen `I Download/Upload` (Intranet) und `N Download/Upload` (Internet). Solange die Zusatzmessung aktiv ist, wird der kleine Verlaufsgraph in diesem Bereich ausgeblendet.
-- Statistik: Im Fenster `Datenverbrauch` stehen zusaetzlich die Zeilen Intranet-Download, Intranet-Upload, Internet-Download und Internet-Upload fuer Tag, Woche und Monat; der CSV-Export enthaelt sie ebenfalls.
+- Statistik: Im Fenster `Datenverbrauch` ist die Tabelle in drei Bereiche gegliedert: `Intranet`, `Internet` und `Gesamt`, jeweils mit Upload, Download und Summe fuer Tag, Woche und Monat. Fehlende klassifizierte Werte erscheinen als `–`; der CSV-Export enthaelt dieselbe Gliederung.
 - Speicherung: getrennt in `Verbrauch_Klassifiziert.txt` (Format `Zeitstempel|Adapter|IntranetDown|IntranetUp|InternetDown|InternetUp`). Die bestehende `Verbrauch.txt` bleibt unveraendert.
 - Grenzen: Bei aktivem Full-Tunnel ist auf der physischen Schnittstelle nur die VPN-Huelle sichtbar; sie zaehlt als Internet. Innere Ziele und IPv6-Datenverkehr erscheinen daher nicht getrennt. Es werden keine Paketinhalte, IP-Adressen oder Mitschnitte gespeichert.
 ### Taskleistenintegration: Bereich umschalten
@@ -158,4 +158,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 
 ```
 
 Before publishing a release, also walk through `docs\ui-release-checklist.md` and note the result in `docs\manual-test-log.md`.
+
 

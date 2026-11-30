@@ -84,6 +84,14 @@ namespace TrafficView
         private readonly Label dailyInternetUploadValueLabel;
         private readonly Label weeklyInternetUploadValueLabel;
         private readonly Label monthlyInternetUploadValueLabel;
+        private readonly Label intranetTotalRowLabel;
+        private readonly Label dailyIntranetTotalValueLabel;
+        private readonly Label weeklyIntranetTotalValueLabel;
+        private readonly Label monthlyIntranetTotalValueLabel;
+        private readonly Label internetTotalRowLabel;
+        private readonly Label dailyInternetTotalValueLabel;
+        private readonly Label weeklyInternetTotalValueLabel;
+        private readonly Label monthlyInternetTotalValueLabel;
         private string adapterDisplayNameForExport;
         private readonly Button exportButton;
         private readonly Button clearButton;
@@ -229,7 +237,7 @@ namespace TrafficView
                 this.weeklyColumnMinimumWidth +
                 this.monthlyColumnMinimumWidth +
                 this.gridWidthReserve;
-            int initialGridHeight = headerCellMinHeight + (dataCellMinHeight * 7) + this.gridHeightReserve;
+            int initialGridHeight = headerCellMinHeight + (dataCellMinHeight * 9) + this.gridHeightReserve;
             string adapterCaptionText = UiLanguage.Get("UsageWindow.AdapterCaption", "Internetverbindung:");
             int initialMirroredSideWidth = Math.Max(
                 this.mirroredSideMinimumWidth,
@@ -309,7 +317,7 @@ namespace TrafficView
             this.usageGrid.Dock = DockStyle.Top;
             this.usageGrid.AutoSize = false;
             this.usageGrid.ColumnCount = 4;
-            this.usageGrid.RowCount = 8;
+            this.usageGrid.RowCount = 10;
             this.usageGrid.Width = initialGridWidth;
             this.usageGrid.Height = initialGridHeight;
             this.usageGrid.Margin = new Padding(0, 0, this.gridRightSpacing, sectionSpacing);
@@ -329,6 +337,8 @@ namespace TrafficView
             this.usageGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, dataCellMinHeight));
             this.usageGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, dataCellMinHeight));
             this.usageGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, dataCellMinHeight));
+            this.usageGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, dataCellMinHeight));
+            this.usageGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, dataCellMinHeight));
 
             this.cornerHeaderControl = CreateCornerLogoControl(
                 new Padding(
@@ -341,40 +351,50 @@ namespace TrafficView
             this.weeklyHeaderLabel = AddCell(this.usageGrid, 2, 0, UiLanguage.Get("UsageWindow.ColumnWeekly", "Wöchentlich"), headerFont, ContentAlignment.MiddleCenter, new Padding(0), headerCellMinHeight);
             this.monthlyHeaderLabel = AddCell(this.usageGrid, 3, 0, UiLanguage.Get("UsageWindow.ColumnMonthly", "Monatlich"), headerFont, ContentAlignment.MiddleCenter, new Padding(0), headerCellMinHeight);
 
-            this.uploadRowLabel = AddCell(this.usageGrid, 0, 1, UiLanguage.Get("UsageWindow.RowUpload", "Upload"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
-            this.dailyUploadValueLabel = AddCell(this.usageGrid, 1, 1, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.weeklyUploadValueLabel = AddCell(this.usageGrid, 2, 1, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.monthlyUploadValueLabel = AddCell(this.usageGrid, 3, 1, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.intranetUploadRowLabel = AddCell(this.usageGrid, 0, 1, UiLanguage.Get("UsageWindow.RowIntranetUpload", "Intranet-Upload"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
+            this.dailyIntranetUploadValueLabel = AddCell(this.usageGrid, 1, 1, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.weeklyIntranetUploadValueLabel = AddCell(this.usageGrid, 2, 1, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.monthlyIntranetUploadValueLabel = AddCell(this.usageGrid, 3, 1, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
 
-            this.downloadRowLabel = AddCell(this.usageGrid, 0, 2, UiLanguage.Get("UsageWindow.RowDownload", "Download"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
-            this.dailyDownloadValueLabel = AddCell(this.usageGrid, 1, 2, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.weeklyDownloadValueLabel = AddCell(this.usageGrid, 2, 2, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.monthlyDownloadValueLabel = AddCell(this.usageGrid, 3, 2, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.intranetDownloadRowLabel = AddCell(this.usageGrid, 0, 2, UiLanguage.Get("UsageWindow.RowIntranetDownload", "Intranet-Download"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
+            this.dailyIntranetDownloadValueLabel = AddCell(this.usageGrid, 1, 2, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.weeklyIntranetDownloadValueLabel = AddCell(this.usageGrid, 2, 2, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.monthlyIntranetDownloadValueLabel = AddCell(this.usageGrid, 3, 2, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
 
-            this.totalRowLabel = AddCell(this.usageGrid, 0, 3, UiLanguage.Get("UsageWindow.RowTotal", "Gesamt"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
-            this.dailyTotalValueLabel = AddCell(this.usageGrid, 1, 3, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.weeklyTotalValueLabel = AddCell(this.usageGrid, 2, 3, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.monthlyTotalValueLabel = AddCell(this.usageGrid, 3, 3, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.intranetTotalRowLabel = AddCell(this.usageGrid, 0, 3, UiLanguage.Get("UsageWindow.RowIntranetTotal", "Intranet-Summe"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
+            this.dailyIntranetTotalValueLabel = AddCell(this.usageGrid, 1, 3, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.weeklyIntranetTotalValueLabel = AddCell(this.usageGrid, 2, 3, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.monthlyIntranetTotalValueLabel = AddCell(this.usageGrid, 3, 3, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
 
-            this.intranetDownloadRowLabel = AddCell(this.usageGrid, 0, 4, UiLanguage.Get("UsageWindow.RowIntranetDownload", "Intranet-Download"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
-            this.dailyIntranetDownloadValueLabel = AddCell(this.usageGrid, 1, 4, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.weeklyIntranetDownloadValueLabel = AddCell(this.usageGrid, 2, 4, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.monthlyIntranetDownloadValueLabel = AddCell(this.usageGrid, 3, 4, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.internetUploadRowLabel = AddCell(this.usageGrid, 0, 4, UiLanguage.Get("UsageWindow.RowInternetUpload", "Internet-Upload"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
+            this.dailyInternetUploadValueLabel = AddCell(this.usageGrid, 1, 4, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.weeklyInternetUploadValueLabel = AddCell(this.usageGrid, 2, 4, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.monthlyInternetUploadValueLabel = AddCell(this.usageGrid, 3, 4, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
 
-            this.intranetUploadRowLabel = AddCell(this.usageGrid, 0, 5, UiLanguage.Get("UsageWindow.RowIntranetUpload", "Intranet-Upload"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
-            this.dailyIntranetUploadValueLabel = AddCell(this.usageGrid, 1, 5, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.weeklyIntranetUploadValueLabel = AddCell(this.usageGrid, 2, 5, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.monthlyIntranetUploadValueLabel = AddCell(this.usageGrid, 3, 5, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.internetDownloadRowLabel = AddCell(this.usageGrid, 0, 5, UiLanguage.Get("UsageWindow.RowInternetDownload", "Internet-Download"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
+            this.dailyInternetDownloadValueLabel = AddCell(this.usageGrid, 1, 5, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.weeklyInternetDownloadValueLabel = AddCell(this.usageGrid, 2, 5, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.monthlyInternetDownloadValueLabel = AddCell(this.usageGrid, 3, 5, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
 
-            this.internetDownloadRowLabel = AddCell(this.usageGrid, 0, 6, UiLanguage.Get("UsageWindow.RowInternetDownload", "Internet-Download"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
-            this.dailyInternetDownloadValueLabel = AddCell(this.usageGrid, 1, 6, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.weeklyInternetDownloadValueLabel = AddCell(this.usageGrid, 2, 6, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.monthlyInternetDownloadValueLabel = AddCell(this.usageGrid, 3, 6, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.internetTotalRowLabel = AddCell(this.usageGrid, 0, 6, UiLanguage.Get("UsageWindow.RowInternetTotal", "Internet-Summe"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
+            this.dailyInternetTotalValueLabel = AddCell(this.usageGrid, 1, 6, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.weeklyInternetTotalValueLabel = AddCell(this.usageGrid, 2, 6, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.monthlyInternetTotalValueLabel = AddCell(this.usageGrid, 3, 6, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
 
-            this.internetUploadRowLabel = AddCell(this.usageGrid, 0, 7, UiLanguage.Get("UsageWindow.RowInternetUpload", "Internet-Upload"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
-            this.dailyInternetUploadValueLabel = AddCell(this.usageGrid, 1, 7, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.weeklyInternetUploadValueLabel = AddCell(this.usageGrid, 2, 7, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
-            this.monthlyInternetUploadValueLabel = AddCell(this.usageGrid, 3, 7, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.uploadRowLabel = AddCell(this.usageGrid, 0, 7, UiLanguage.Get("UsageWindow.RowTotalUpload", "Gesamt-Upload"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
+            this.dailyUploadValueLabel = AddCell(this.usageGrid, 1, 7, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.weeklyUploadValueLabel = AddCell(this.usageGrid, 2, 7, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.monthlyUploadValueLabel = AddCell(this.usageGrid, 3, 7, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+
+            this.downloadRowLabel = AddCell(this.usageGrid, 0, 8, UiLanguage.Get("UsageWindow.RowTotalDownload", "Gesamt-Download"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
+            this.dailyDownloadValueLabel = AddCell(this.usageGrid, 1, 8, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.weeklyDownloadValueLabel = AddCell(this.usageGrid, 2, 8, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.monthlyDownloadValueLabel = AddCell(this.usageGrid, 3, 8, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+
+            this.totalRowLabel = AddCell(this.usageGrid, 0, 9, UiLanguage.Get("UsageWindow.RowTotalSum", "Gesamt-Summe"), rowFont, ContentAlignment.MiddleLeft, new Padding(rowLabelLeftPadding, 0, 0, 0), dataCellMinHeight);
+            this.dailyTotalValueLabel = AddCell(this.usageGrid, 1, 9, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.weeklyTotalValueLabel = AddCell(this.usageGrid, 2, 9, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
+            this.monthlyTotalValueLabel = AddCell(this.usageGrid, 3, 9, string.Empty, valueFont, ContentAlignment.MiddleCenter, new Padding(0), dataCellMinHeight);
             this.buttonPanel = new Panel();
             this.buttonPanel.Dock = DockStyle.Fill;
             this.buttonPanel.Margin = new Padding(0, sectionSpacing, 0, 0);
@@ -566,6 +586,19 @@ namespace TrafficView
             }
         }
 
+        private int MeasureDataRowHeight(params Label[] labels)
+        {
+            int height = 0;
+            if (labels != null)
+            {
+                for (int i = 0; i < labels.Length; i++)
+                {
+                    height = Math.Max(height, MeasureTextHeight(labels[i]));
+                }
+            }
+
+            return height + this.dataRowTextVerticalPadding;
+        }
         private void ApplyUsageData(UsageWindowData usageWindowData)
         {
             string adapterText = usageWindowData.AdapterDisplayName ?? string.Empty;
@@ -588,19 +621,25 @@ namespace TrafficView
 
             ClassifiedUsageSummaries classified = usageWindowData.Classified;
             bool hasClassified = classified != null && classified.HasData;
-            string unavailable = hasClassified ? null : "-";
-            this.dailyIntranetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.IntranetDownloadBytes) : unavailable;
-            this.weeklyIntranetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.IntranetDownloadBytes) : unavailable;
-            this.monthlyIntranetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.IntranetDownloadBytes) : unavailable;
-            this.dailyIntranetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.IntranetUploadBytes) : unavailable;
-            this.weeklyIntranetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.IntranetUploadBytes) : unavailable;
-            this.monthlyIntranetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.IntranetUploadBytes) : unavailable;
-            this.dailyInternetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.InternetDownloadBytes) : unavailable;
-            this.weeklyInternetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.InternetDownloadBytes) : unavailable;
-            this.monthlyInternetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.InternetDownloadBytes) : unavailable;
-            this.dailyInternetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.InternetUploadBytes) : unavailable;
-            this.weeklyInternetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.InternetUploadBytes) : unavailable;
-            this.monthlyInternetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.InternetUploadBytes) : unavailable;
+            string missing = hasClassified ? null : "\u2013";
+            this.dailyIntranetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.IntranetUploadBytes) : missing;
+            this.weeklyIntranetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.IntranetUploadBytes) : missing;
+            this.monthlyIntranetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.IntranetUploadBytes) : missing;
+            this.dailyIntranetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.IntranetDownloadBytes) : missing;
+            this.weeklyIntranetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.IntranetDownloadBytes) : missing;
+            this.monthlyIntranetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.IntranetDownloadBytes) : missing;
+            this.dailyIntranetTotalValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.IntranetDownloadBytes + classified.Daily.IntranetUploadBytes) : missing;
+            this.weeklyIntranetTotalValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.IntranetDownloadBytes + classified.Weekly.IntranetUploadBytes) : missing;
+            this.monthlyIntranetTotalValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.IntranetDownloadBytes + classified.Monthly.IntranetUploadBytes) : missing;
+            this.dailyInternetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.InternetUploadBytes) : missing;
+            this.weeklyInternetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.InternetUploadBytes) : missing;
+            this.monthlyInternetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.InternetUploadBytes) : missing;
+            this.dailyInternetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.InternetDownloadBytes) : missing;
+            this.weeklyInternetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.InternetDownloadBytes) : missing;
+            this.monthlyInternetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.InternetDownloadBytes) : missing;
+            this.dailyInternetTotalValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.InternetDownloadBytes + classified.Daily.InternetUploadBytes) : missing;
+            this.weeklyInternetTotalValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.InternetDownloadBytes + classified.Weekly.InternetUploadBytes) : missing;
+            this.monthlyInternetTotalValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.InternetDownloadBytes + classified.Monthly.InternetUploadBytes) : missing;
             this.UpdateDynamicLayout();
         }
 
@@ -674,6 +713,19 @@ namespace TrafficView
                     Math.Max(
                         MeasureTextWidth(this.downloadRowLabel),
                         MeasureTextWidth(this.totalRowLabel))) + this.rowLabelTextHorizontalPadding);
+            rowLabelWidth = Math.Max(
+                rowLabelWidth,
+                Math.Max(
+                    MeasureTextWidth(this.intranetUploadRowLabel),
+                    Math.Max(
+                        MeasureTextWidth(this.intranetDownloadRowLabel),
+                        Math.Max(
+                            MeasureTextWidth(this.intranetTotalRowLabel),
+                            Math.Max(
+                                MeasureTextWidth(this.internetUploadRowLabel),
+                                Math.Max(
+                                    MeasureTextWidth(this.internetDownloadRowLabel),
+                                    MeasureTextWidth(this.internetTotalRowLabel)))))) + this.rowLabelTextHorizontalPadding);
 
             int adapterValueWidth = MeasureTextWidth(this.adapterValueLabel) + this.adapterValueTextHorizontalPadding;
             int adapterRowHeight = Math.Max(
@@ -701,6 +753,9 @@ namespace TrafficView
                     Math.Max(MeasureTextWidth(this.monthlyDownloadValueLabel), MeasureTextWidth(this.monthlyTotalValueLabel)))) + this.monthlyColumnTextHorizontalPadding;
 
             dailyColumnWidth = Math.Max(this.dailyColumnMinimumWidth, dailyColumnWidth);
+            dailyColumnWidth = Math.Max(dailyColumnWidth, MeasureTextWidth(this.dailyIntranetTotalValueLabel) + this.dailyColumnTextHorizontalPadding);
+            weeklyColumnWidth = Math.Max(weeklyColumnWidth, MeasureTextWidth(this.weeklyIntranetTotalValueLabel) + this.weeklyColumnTextHorizontalPadding);
+            monthlyColumnWidth = Math.Max(monthlyColumnWidth, MeasureTextWidth(this.monthlyIntranetTotalValueLabel) + this.monthlyColumnTextHorizontalPadding);
             weeklyColumnWidth = Math.Max(this.weeklyColumnMinimumWidth, weeklyColumnWidth);
             monthlyColumnWidth = Math.Max(this.monthlyColumnMinimumWidth, monthlyColumnWidth);
 
@@ -717,26 +772,16 @@ namespace TrafficView
                 Math.Max(
                     MeasureTextHeight(this.dailyHeaderLabel),
                     Math.Max(MeasureTextHeight(this.monthlyHeaderLabel), MeasureTextHeight(this.weeklyHeaderLabel))) + this.headerRowTextVerticalPadding);
-            int uploadRowHeight = Math.Max(
-                MeasureTextHeight(this.uploadRowLabel),
-                Math.Max(
-                    MeasureTextHeight(this.dailyUploadValueLabel),
-                    Math.Max(MeasureTextHeight(this.monthlyUploadValueLabel), MeasureTextHeight(this.weeklyUploadValueLabel)))) + this.dataRowTextVerticalPadding;
-            int downloadRowHeight = Math.Max(
-                MeasureTextHeight(this.downloadRowLabel),
-                Math.Max(
-                    MeasureTextHeight(this.dailyDownloadValueLabel),
-                    Math.Max(MeasureTextHeight(this.monthlyDownloadValueLabel), MeasureTextHeight(this.weeklyDownloadValueLabel)))) + this.dataRowTextVerticalPadding;
-            int totalRowHeight = Math.Max(
-                MeasureTextHeight(this.totalRowLabel),
-                Math.Max(
-                    MeasureTextHeight(this.dailyTotalValueLabel),
-                    Math.Max(MeasureTextHeight(this.monthlyTotalValueLabel), MeasureTextHeight(this.weeklyTotalValueLabel)))) + this.dataRowTextVerticalPadding;
-
-            uploadRowHeight = Math.Max(dataRowMinHeight, uploadRowHeight);
-            downloadRowHeight = Math.Max(dataRowMinHeight, downloadRowHeight);
-            totalRowHeight = Math.Max(dataRowMinHeight, totalRowHeight);
-
+            int dataRowHeight = dataRowMinHeight;
+            dataRowHeight = Math.Max(dataRowHeight, this.MeasureDataRowHeight(this.intranetUploadRowLabel, this.dailyIntranetUploadValueLabel, this.weeklyIntranetUploadValueLabel, this.monthlyIntranetUploadValueLabel));
+            dataRowHeight = Math.Max(dataRowHeight, this.MeasureDataRowHeight(this.intranetDownloadRowLabel, this.dailyIntranetDownloadValueLabel, this.weeklyIntranetDownloadValueLabel, this.monthlyIntranetDownloadValueLabel));
+            dataRowHeight = Math.Max(dataRowHeight, this.MeasureDataRowHeight(this.intranetTotalRowLabel, this.dailyIntranetTotalValueLabel, this.weeklyIntranetTotalValueLabel, this.monthlyIntranetTotalValueLabel));
+            dataRowHeight = Math.Max(dataRowHeight, this.MeasureDataRowHeight(this.internetUploadRowLabel, this.dailyInternetUploadValueLabel, this.weeklyInternetUploadValueLabel, this.monthlyInternetUploadValueLabel));
+            dataRowHeight = Math.Max(dataRowHeight, this.MeasureDataRowHeight(this.internetDownloadRowLabel, this.dailyInternetDownloadValueLabel, this.weeklyInternetDownloadValueLabel, this.monthlyInternetDownloadValueLabel));
+            dataRowHeight = Math.Max(dataRowHeight, this.MeasureDataRowHeight(this.internetTotalRowLabel, this.dailyInternetTotalValueLabel, this.weeklyInternetTotalValueLabel, this.monthlyInternetTotalValueLabel));
+            dataRowHeight = Math.Max(dataRowHeight, this.MeasureDataRowHeight(this.uploadRowLabel, this.dailyUploadValueLabel, this.weeklyUploadValueLabel, this.monthlyUploadValueLabel));
+            dataRowHeight = Math.Max(dataRowHeight, this.MeasureDataRowHeight(this.downloadRowLabel, this.dailyDownloadValueLabel, this.weeklyDownloadValueLabel, this.monthlyDownloadValueLabel));
+            dataRowHeight = Math.Max(dataRowHeight, this.MeasureDataRowHeight(this.totalRowLabel, this.dailyTotalValueLabel, this.weeklyTotalValueLabel, this.monthlyTotalValueLabel));
             int minimumGridWidth = rowLabelWidth + dailyColumnWidth + weeklyColumnWidth + monthlyColumnWidth + this.gridWidthReserve;
 
               int mirroredSideWidth = Math.Max(
@@ -769,11 +814,13 @@ namespace TrafficView
             this.usageGrid.ColumnStyles[2].Width = weeklyColumnWidth + extraWeeklyWidth;
             this.usageGrid.ColumnStyles[3].Width = monthlyColumnWidth + additionalGridWidth - extraDailyWidth - extraWeeklyWidth;
             this.usageGrid.RowStyles[0].Height = headerRowHeight;
-            this.usageGrid.RowStyles[1].Height = uploadRowHeight;
-            this.usageGrid.RowStyles[2].Height = downloadRowHeight;
-            this.usageGrid.RowStyles[3].Height = totalRowHeight;
+            for (int rowIndex = 1; rowIndex < 10; rowIndex++)
+            {
+                this.usageGrid.RowStyles[rowIndex].Height = dataRowHeight;
+            }
+
             this.usageGrid.Width = availableGridWidth;
-            this.usageGrid.Height = headerRowHeight + uploadRowHeight + downloadRowHeight + totalRowHeight + this.gridHeightReserve;
+            this.usageGrid.Height = headerRowHeight + (dataRowHeight * 9) + this.gridHeightReserve;
             this.usageGrid.ResumeLayout();
 
             this.rootLayout.PerformLayout();
@@ -927,5 +974,11 @@ namespace TrafficView
         }
     }
 }
+
+
+
+
+
+
 
 

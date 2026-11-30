@@ -68,31 +68,27 @@ namespace TrafficView
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatPeriodEnd(exportTimestampLocal)),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatPeriodEnd(exportTimestampLocal)),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatPeriodEnd(exportTimestampLocal))));
+                csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowIntranetUpload", "Intranet-Upload", usageWindowData.Classified, 0));
+                csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowIntranetDownload", "Intranet-Download", usageWindowData.Classified, 1));
+                csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowIntranetTotal", "Intranet-Summe", usageWindowData.Classified, 2));
+                csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowInternetUpload", "Internet-Upload", usageWindowData.Classified, 3));
+                csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowInternetDownload", "Internet-Download", usageWindowData.Classified, 4));
+                csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowInternetTotal", "Internet-Summe", usageWindowData.Classified, 5));
                 csvLines.Add(string.Join(";",
-                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowUpload", "Upload")),
+                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowTotalUpload", "Gesamt-Upload")),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.DailySummary.UploadBytes, System.Globalization.CultureInfo.InvariantCulture)),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.WeeklySummary.UploadBytes, System.Globalization.CultureInfo.InvariantCulture)),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.MonthlySummary.UploadBytes, System.Globalization.CultureInfo.InvariantCulture))));
                 csvLines.Add(string.Join(";",
-                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowDownload", "Download")),
+                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowTotalDownload", "Gesamt-Download")),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.DailySummary.DownloadBytes, System.Globalization.CultureInfo.InvariantCulture)),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.WeeklySummary.DownloadBytes, System.Globalization.CultureInfo.InvariantCulture)),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.MonthlySummary.DownloadBytes, System.Globalization.CultureInfo.InvariantCulture))));
                 csvLines.Add(string.Join(";",
-                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowTotal", "Gesamt")),
+                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowTotalSum", "Gesamt-Summe")),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.DailySummary.TotalBytes, System.Globalization.CultureInfo.InvariantCulture)),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.WeeklySummary.TotalBytes, System.Globalization.CultureInfo.InvariantCulture)),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.MonthlySummary.TotalBytes, System.Globalization.CultureInfo.InvariantCulture))));
-
-                ClassifiedUsageSummaries classified = usageWindowData.Classified;
-                if (classified != null && classified.HasData)
-                {
-                    csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowIntranetDownload", "Intranet-Download", classified, 0));
-                    csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowIntranetUpload", "Intranet-Upload", classified, 1));
-                    csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowInternetDownload", "Internet-Download", classified, 2));
-                    csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowInternetUpload", "Internet-Upload", classified, 3));
-                }
-
                 if (TrafficUsageLog.IsInternalUsagePath(targetPath))
                 {
                     AppLog.WarnOnce(
@@ -120,38 +116,53 @@ namespace TrafficView
 
         private static string BuildClassifiedCsvLine(string languageKey, string fallback, ClassifiedUsageSummaries classified, int field)
         {
-            long daily;
-            long weekly;
-            long monthly;
-            switch (field)
+            bool hasData = classified != null && classified.HasData;
+            long daily = 0L;
+            long weekly = 0L;
+            long monthly = 0L;
+            if (hasData)
             {
-                case 0:
-                    daily = classified.Daily.IntranetDownloadBytes;
-                    weekly = classified.Weekly.IntranetDownloadBytes;
-                    monthly = classified.Monthly.IntranetDownloadBytes;
-                    break;
-                case 1:
-                    daily = classified.Daily.IntranetUploadBytes;
-                    weekly = classified.Weekly.IntranetUploadBytes;
-                    monthly = classified.Monthly.IntranetUploadBytes;
-                    break;
-                case 2:
-                    daily = classified.Daily.InternetDownloadBytes;
-                    weekly = classified.Weekly.InternetDownloadBytes;
-                    monthly = classified.Monthly.InternetDownloadBytes;
-                    break;
-                default:
-                    daily = classified.Daily.InternetUploadBytes;
-                    weekly = classified.Weekly.InternetUploadBytes;
-                    monthly = classified.Monthly.InternetUploadBytes;
-                    break;
+                switch (field)
+                {
+                    case 0:
+                        daily = classified.Daily.IntranetUploadBytes;
+                        weekly = classified.Weekly.IntranetUploadBytes;
+                        monthly = classified.Monthly.IntranetUploadBytes;
+                        break;
+                    case 1:
+                        daily = classified.Daily.IntranetDownloadBytes;
+                        weekly = classified.Weekly.IntranetDownloadBytes;
+                        monthly = classified.Monthly.IntranetDownloadBytes;
+                        break;
+                    case 2:
+                        daily = classified.Daily.IntranetDownloadBytes + classified.Daily.IntranetUploadBytes;
+                        weekly = classified.Weekly.IntranetDownloadBytes + classified.Weekly.IntranetUploadBytes;
+                        monthly = classified.Monthly.IntranetDownloadBytes + classified.Monthly.IntranetUploadBytes;
+                        break;
+                    case 3:
+                        daily = classified.Daily.InternetUploadBytes;
+                        weekly = classified.Weekly.InternetUploadBytes;
+                        monthly = classified.Monthly.InternetUploadBytes;
+                        break;
+                    case 4:
+                        daily = classified.Daily.InternetDownloadBytes;
+                        weekly = classified.Weekly.InternetDownloadBytes;
+                        monthly = classified.Monthly.InternetDownloadBytes;
+                        break;
+                    default:
+                        daily = classified.Daily.InternetDownloadBytes + classified.Daily.InternetUploadBytes;
+                        weekly = classified.Weekly.InternetDownloadBytes + classified.Weekly.InternetUploadBytes;
+                        monthly = classified.Monthly.InternetDownloadBytes + classified.Monthly.InternetUploadBytes;
+                        break;
+                }
             }
 
+            string missing = "\u2013";
             return string.Join(";",
                 TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get(languageKey, fallback)),
-                TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(daily, System.Globalization.CultureInfo.InvariantCulture)),
-                TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(weekly, System.Globalization.CultureInfo.InvariantCulture)),
-                TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(monthly, System.Globalization.CultureInfo.InvariantCulture)));
+                TrafficUsageFormatter.EscapeCsvValue(hasData ? TrafficUsageFormatter.FormatAmount(daily, System.Globalization.CultureInfo.InvariantCulture) : missing),
+                TrafficUsageFormatter.EscapeCsvValue(hasData ? TrafficUsageFormatter.FormatAmount(weekly, System.Globalization.CultureInfo.InvariantCulture) : missing),
+                TrafficUsageFormatter.EscapeCsvValue(hasData ? TrafficUsageFormatter.FormatAmount(monthly, System.Globalization.CultureInfo.InvariantCulture) : missing));
         }
         private void ShowUsageWindow()
         {
@@ -193,5 +204,7 @@ namespace TrafficView
         }
     }
 }
+
+
 
 
