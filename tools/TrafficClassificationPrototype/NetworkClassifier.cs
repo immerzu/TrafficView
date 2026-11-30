@@ -427,6 +427,3 @@ namespace TrafficClassificationPrototype
         }
     }
 }
-
-
-
