@@ -273,11 +273,12 @@ namespace TrafficView
             AttachPageContent(this.weeklyPage, CreateChartPage(this.weeklyModeCombo, this.weeklyChart), this.weeklyPeriodLabel);
 
             FlowLayoutPanel buttons = new FlowLayoutPanel();
-            buttons.Dock = DockStyle.Fill;
+            buttons.Dock = DockStyle.Bottom;
             buttons.FlowDirection = FlowDirection.RightToLeft;
             buttons.WrapContents = false;
             buttons.AutoSize = false;
-            buttons.Height = 40;
+            buttons.Height = 46;
+            buttons.Padding = new Padding(0, 6, 0, 0);
             buttons.Margin = new Padding(0);
             this.okButton = CreateButton("UsageWindow.Ok", "OK", 90);
             this.okButton.Click += delegate { this.Close(); };
@@ -294,20 +295,16 @@ namespace TrafficView
             header.Controls.Add(this.adapterValueLabel);
             this.adapterValueLabel.Location = new Point(0, 2);
 
-            TableLayoutPanel root = new TableLayoutPanel();
-            root.Dock = DockStyle.Fill;
-            root.ColumnCount = 1;
-            root.RowCount = 3;
-            root.Margin = new Padding(0);
-            root.Padding = new Padding(0);
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
-            root.Controls.Add(header, 0, 0);
-            root.Controls.Add(this.tabControl, 0, 1);
-            root.Controls.Add(buttons, 0, 2);
-            this.Controls.Add(root);
+            Panel tabHost = new Panel();
+            tabHost.Dock = DockStyle.Fill;
+            tabHost.Margin = new Padding(0);
+            tabHost.Padding = new Padding(0, 4, 0, 8);
+            tabHost.BackColor = Color.White;
+            tabHost.Controls.Add(this.tabControl);
+
+            this.Controls.Add(tabHost);
+            this.Controls.Add(buttons);
+            this.Controls.Add(header);
 
             this.tabControl.SelectedIndex = 0;
             this.LoadData();
@@ -814,6 +811,7 @@ namespace TrafficView
         }
     }
 }
+
 
 
 
