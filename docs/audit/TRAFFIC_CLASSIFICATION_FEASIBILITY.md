@@ -607,3 +607,69 @@ Klassifizierung (Management, nicht-physische Komponenten).
 - `tools/TrafficClassificationPrototype/Run-RealtimeTest.ps1` (neu, 1-295)
 
 
+
+---
+
+## 16. TV-NET-GROSS-001: Integration in TrafficView 1.4.44
+
+### 16.1 Aufbau
+
+- **`TrafficView.Capture.exe`** (separater Prozess, Administratorrechte): Echtzeit-Erfassung
+  ueber `Microsoft-Windows-NDIS-PacketCapture` mit TraceEvent 2.0.49. Keine ETL/XML/PCAP-Dateien.
+- **Hauptanwendung** bleibt ohne erhoehte Rechte. Sie startet den Erfasser bei Bedarf mit
+  `ProcessStartInfo.Verb = "runas"` (UAC) und liest die Zaehler ueber eine lokale Named Pipe.
+  Protokoll: `READY`, `S;intranetDown;intranetUp;internetDown;internetUp;eventsLost;events;ms`,
+  `ERROR;...`, `STOP`.
+- **Aktivierung:** Menuepunkt `Klassifizierte Messung (Intranet/Internet)`. Die Einstellung liegt
+  getrennt in `TrafficView.capture.ini` (`Enabled=1`), damit das Format von
+  `TrafficView.settings.ini` unveraendert bleibt.
+- **Erfassungsprozess** beendet sich bei Pipe-Ende oder wenn der Hauptprozess verschwindet,
+  und entfernt seine ETW-Sitzung. Ein harter Prozessabbruch des Erfassers kann eine Sitzung
+  hinterlassen; der naechste Start verwendet einen neuen Sitzungsnamen.
+- **Klassifizierung:** nur physische Adapter (WMI `PhysicalAdapter=TRUE`, Abgleich ueber MAC/Name),
+  lokale Subnetze aus den Adapteradressen, IPv4/IPv6, 802.11-Rohframes ueber LLC/SNAP,
+  Retry-Dedupe, VPN-Huelle = Internet, keine Tunnel-Doppelzaehlung, Loopback ausgeschlossen.
+- **Anzeige:** zwei kompakte Zeilen im Overlay (`I Download/Upload`, `N Download/Upload`).
+  Solange die Zusatzmessung aktiv ist, wird der kleine Verlaufsgraph in diesem Bereich
+  ausgeblendet; die normale Gesamtanzeige bleibt unveraendert.
+- **Verbrauch:** getrennte Datei `Verbrauch_Klassifiziert.txt`
+  (`Zeitstempel|Adapter|IntranetDown|IntranetUp|InternetDown|InternetUp`), Tages-/Wochen-/
+  Monatssummen im Fenster `Datenverbrauch`, vier zusaetzliche CSV-Zeilen.
+
+### 16.2 Messung mit der integrierten Version (VPN aktiv, WLAN 5 GHz)
+
+Testdaten: Intranet-DL 2.770 B, Intranet-UL 614.400 B, Internet-DL 4.000.000 B (+ 91.556 B IPv6),
+Internet-UL 1.048.576 B, parallel 15 Intranet-GETs und 2.000.000 B Internet-DL.
+
+| Phase | Intranet DL | Intranet UL | Internet DL | Internet UL |
+|---|---|---|---|---|
+| Intranet | 21.695 B | 650.968 B | 30.104 B | 22.816 B |
+| Internet | 3.904 B | 4.142 B | 4.636.380 B | 1.337.976 B |
+| Parallel | 32.619 B | 11.629 B | 2.322.740 B | 82.976 B |
+
+- Intranet-Upload: +6,0 % gegenueber 614.400 B (Header).
+- Internet-Download: +13,3 % gegenueber 4.091.556 B (802.11-Header, Retransmits, TLS, Hintergrund).
+- Internet-Upload: +27,6 % gegenueber 1.048.576 B (ACKs des Downloads, TLS, Hintergrund).
+- Intranet-Download enthaelt Broadcasts/Hintergrundverkehr; die Nutzlast ist zu klein fuer
+  einen Prozentvergleich.
+
+### 16.3 Ressourcen und Grenzen
+
+- Erfassungsprozess: ca. 34-41 MB Working Set; Hauptanwendung ca. 66 MB (mit Popup).
+- CPU und Ereignisverluste wurden im 60-s-Prototyp gemessen (0,8 % eines Kerns, 0 verloren);
+  in der integrierten Kurzmessung nicht separat erneut erhoben.
+- Full-Tunnel: physisch ist nur die VPN-Huelle sichtbar; sie zaehlt als Internet. Innere Ziele
+  und IPv6-Datenverkehr werden nicht getrennt ausgewiesen.
+- Bei deaktivierter oder ausgefallener Zusatzmessung werden keine Nullwerte angezeigt; die
+  Anzeige bleibt dann bei der Gesamtmessung.
+- Die Gesamtmessung (`GetIfEntry2`) bleibt unabhaengig und fuehrend.
+
+### 16.4 Tests und Release
+
+- Neuer Test `tests/Run-ClassificationTests.ps1`: Pflichtdateien, Sprachschluessel in vier
+  Abschnitten, Start des Erfassers, READY/Zaehlerstand, sauberes Ende ohne verbleibende
+  ETW-Sitzung (ohne Admin eingeschraenkt).
+- `tests/Run-AllTests.ps1`: alle bisherigen Tests plus Klassifizierung, Build- und Release-Tests
+  bestanden.
+- Portable 1.4.44 enthaelt `TrafficView.Capture.exe`, TraceEvent/FastSerialization/OSExtensions
+  und die MIT-Lizenz; keine Verbrauchs-/Einstellungsdateien.
