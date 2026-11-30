@@ -406,7 +406,6 @@ namespace TrafficView
             this.dataUsageItem.Text = UiLanguage.Get("Menu.DataUsage", "Datenverbrauch");
             this.classificationItem.Text = UiLanguage.Get("Menu.Classification", "Klassifizierte Messung (Intranet/Internet)");
             this.classificationItem.Checked = this.classificationEnabled;
-            this.classificationItem.Enabled = this.classificationClient == null || !this.classificationClient.IsRunning || this.classificationEnabled;
             this.classificationItem.Enabled = true;
             this.transparencyItem.Text = UiLanguage.Format(
                 "Menu.TransparencyFormat",
@@ -527,4 +526,5 @@ namespace TrafficView
         }
     }
 }
+
 

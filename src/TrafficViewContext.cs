@@ -82,12 +82,13 @@ namespace TrafficView
             this.menuVersionNumber = GetMenuVersionNumber();
 
             this.sharedMenu = new ContextMenuStrip();
-            this.sharedMenu.RenderMode = ToolStripRenderMode.System;
+            this.sharedMenu.RenderMode = ToolStripRenderMode.Professional;
+            this.sharedMenu.Renderer = new TrafficViewMenuRenderer();
             this.sharedMenu.ShowImageMargin = false;
-            this.sharedMenu.Padding = Padding.Empty;
+            this.sharedMenu.Padding = new Padding(4, 4, 4, 4);
             this.sharedMenu.Font = new Font(
-                SystemFonts.MenuFont.FontFamily,
-                Math.Max(10F, SystemFonts.MenuFont.Size),
+                "Segoe UI",
+                9F,
                 FontStyle.Regular,
                 GraphicsUnit.Point);
             this.companyLogoImage = LoadCompanyLogoImage();
@@ -169,15 +170,18 @@ namespace TrafficView
             this.sharedMenu.Items.Add(this.calibrationItem);
             this.sharedMenu.Items.Add(this.dataUsageItem);
             this.sharedMenu.Items.Add(this.classificationItem);
+            this.sharedMenu.Items.Add(new ToolStripSeparator());
             this.sharedMenu.Items.Add(this.transparencyItem);
             this.sharedMenu.Items.Add(this.sizeItem);
             this.sharedMenu.Items.Add(this.displayModeItem);
             this.sharedMenu.Items.Add(this.sectionModeItem);
+            this.sharedMenu.Items.Add(new ToolStripSeparator());
             this.sharedMenu.Items.Add(this.taskbarIntegrationItem);
             this.sharedMenu.Items.Add(this.languageItem);
             this.sharedMenu.Items.Add(new ToolStripSeparator());
             this.sharedMenu.Items.Add(this.aboutItem);
             this.sharedMenu.Items.Add(this.exitItem);
+            this.ApplyMenuSpacing(this.sharedMenu.Items);
             this.sharedMenu.Opening += this.Menu_Opening;
             this.sharedMenu.Closed += this.Menu_Closed;
             this.RebuildPanelSkinMenuItems();
@@ -306,4 +310,6 @@ namespace TrafficView
     }
 
 }
+
+
 

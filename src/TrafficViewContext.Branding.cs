@@ -65,14 +65,22 @@ namespace TrafficView
             }
 
             Image trimmedLogoImage = TrimMenuLogoImage(logoImage);
-            int logoHeight = Math.Max(48, (int)Math.Round(this.sharedMenu.Font.Height * 4.8D));
-            int logoColumnWidth = Math.Max(56, (int)Math.Round(this.sharedMenu.Font.Height * 5.5D));
-            int panelWidth = Math.Max(200, (int)Math.Round(this.sharedMenu.Font.Height * 19.1D));
+            int logoHeight = Math.Max(48, (int)Math.Round(this.sharedMenu.Font.Height * 4.2D));
+            int logoColumnWidth = logoHeight + 6;
+            int panelWidth = Math.Max(260, (int)Math.Round(this.sharedMenu.Font.Height * 21D));
+            int panelHeight = logoHeight + 14;
+
+            Panel container = new Panel();
+            container.Size = new Size(panelWidth, panelHeight);
+            container.Margin = Padding.Empty;
+            container.Padding = new Padding(8, 6, 10, 6);
+            container.BackColor = Color.White;
+
             TableLayoutPanel panel = new TableLayoutPanel();
-            panel.Size = new Size(panelWidth, logoHeight);
+            panel.Dock = DockStyle.Fill;
             panel.Margin = Padding.Empty;
             panel.Padding = Padding.Empty;
-            panel.BackColor = SystemColors.Menu;
+            panel.BackColor = Color.White;
             panel.ColumnCount = 2;
             panel.RowCount = 1;
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, logoColumnWidth));
@@ -83,7 +91,7 @@ namespace TrafficView
             logoPanel.Dock = DockStyle.Fill;
             logoPanel.Margin = Padding.Empty;
             logoPanel.Padding = Padding.Empty;
-            logoPanel.BackColor = SystemColors.Menu;
+            logoPanel.BackColor = Color.White;
             logoPanel.Cursor = Cursors.Hand;
             logoPanel.Click += this.CompanyLogo_Click;
 
@@ -97,7 +105,6 @@ namespace TrafficView
             pictureBox.Image = trimmedLogoImage;
             if (!object.ReferenceEquals(trimmedLogoImage, logoImage))
             {
-                // Der zugeschnittene Klon gehoert dem PictureBox und wird mit ihm frei.
                 pictureBox.Disposed += delegate
                 {
                     pictureBox.Image.Dispose();
@@ -105,38 +112,72 @@ namespace TrafficView
             }
 
             pictureBox.SizeMode = PictureBoxSizeMode.Zoom;
-            pictureBox.BackColor = SystemColors.Menu;
+            pictureBox.BackColor = Color.White;
             pictureBox.Anchor = AnchorStyles.Left | AnchorStyles.Top;
             pictureBox.Cursor = Cursors.Hand;
             pictureBox.Click += this.CompanyLogo_Click;
             logoPanel.Controls.Add(pictureBox);
 
-            Label versionLabel = new Label();
-            versionLabel.Dock = DockStyle.Fill;
-            versionLabel.Margin = Padding.Empty;
-            versionLabel.Padding = new Padding(0, 0, 8, 0);
-            versionLabel.AutoSize = false;
-            versionLabel.Text = string.IsNullOrWhiteSpace(versionText) ? "?" : versionText;
-            versionLabel.TextAlign = ContentAlignment.MiddleCenter;
-            versionLabel.Font = new Font(
+            Panel textPanel = new Panel();
+            textPanel.Dock = DockStyle.Fill;
+            textPanel.Margin = Padding.Empty;
+            textPanel.Padding = new Padding(8, 0, 0, 0);
+            textPanel.BackColor = Color.White;
+            textPanel.Cursor = Cursors.Hand;
+            textPanel.Click += this.CompanyLogo_Click;
+
+            Label titleLabel = new Label();
+            titleLabel.Dock = DockStyle.Top;
+            titleLabel.AutoSize = true;
+            titleLabel.Margin = Padding.Empty;
+            titleLabel.Text = GetAssemblyProductName();
+            titleLabel.ForeColor = Color.FromArgb(35, 35, 35);
+            titleLabel.Font = new Font(
                 this.sharedMenu.Font.FontFamily,
-                this.sharedMenu.Font.Size + 0.5F,
+                this.sharedMenu.Font.Size + 2.2F,
                 FontStyle.Bold,
                 GraphicsUnit.Point);
-            versionLabel.BackColor = SystemColors.Menu;
+            titleLabel.BackColor = Color.White;
+            titleLabel.Cursor = Cursors.Hand;
+            titleLabel.Click += this.CompanyLogo_Click;
+
+            Label versionLabel = new Label();
+            versionLabel.Dock = DockStyle.Top;
+            versionLabel.AutoSize = true;
+            versionLabel.Margin = Padding.Empty;
+            versionLabel.Padding = new Padding(0, 1, 0, 0);
+            versionLabel.Text = string.IsNullOrWhiteSpace(versionText) ? "?" : versionText;
+            versionLabel.ForeColor = Color.FromArgb(120, 120, 120);
+            versionLabel.Font = new Font(
+                this.sharedMenu.Font.FontFamily,
+                Math.Max(7.5F, this.sharedMenu.Font.Size - 0.5F),
+                FontStyle.Regular,
+                GraphicsUnit.Point);
+            versionLabel.BackColor = Color.White;
+            versionLabel.Cursor = Cursors.Hand;
+            versionLabel.Click += this.CompanyLogo_Click;
             this.menuVersionLabel = versionLabel;
 
+            textPanel.Controls.Add(versionLabel);
+            textPanel.Controls.Add(titleLabel);
             panel.Controls.Add(logoPanel, 0, 0);
-            panel.Controls.Add(versionLabel, 1, 0);
+            panel.Controls.Add(textPanel, 1, 0);
+            container.Controls.Add(panel);
+            container.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                using (Pen pen = new Pen(Color.FromArgb(236, 236, 236), 1F))
+                {
+                    e.Graphics.DrawLine(pen, 6, container.Height - 1, container.Width - 6, container.Height - 1);
+                }
+            };
 
-            ToolStripControlHost host = new ToolStripControlHost(panel);
+            ToolStripControlHost host = new ToolStripControlHost(container);
             host.AutoSize = false;
-            host.Size = panel.Size;
+            host.Size = container.Size;
             host.Margin = Padding.Empty;
             host.Padding = Padding.Empty;
             return host;
         }
-
         private void CompanyLogo_Click(object sender, EventArgs e)
         {
             if (this.sharedMenu != null && this.sharedMenu.Visible)
@@ -360,3 +401,4 @@ namespace TrafficView
         }
     }
 }
+

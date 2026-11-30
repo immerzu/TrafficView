@@ -153,6 +153,8 @@
     <Compile Include="src\TrafficClassificationSettings.cs" />
     <Compile Include="src\TrafficPopupForm.Classification.cs" />
     <Compile Include="src\TrafficViewContext.Classification.cs" />
+    <Compile Include="src\TrafficViewContext.MenuStyling.cs" />
+    <Compile Include="src\TrafficViewMenuRenderer.cs" />
     <None Include="TrafficView.exe.config" />
     <None Include="TrafficView.languages.ini" />
     <None Include="Manual.txt" />
@@ -173,6 +175,7 @@
 
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>
+
 
 
 
