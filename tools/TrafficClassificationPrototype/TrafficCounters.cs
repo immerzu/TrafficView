@@ -21,12 +21,19 @@ namespace TrafficClassificationPrototype
         private readonly long[] downloadPackets = new long[4];
         private readonly long[] uploadPackets = new long[4];
         private readonly long[] lastDownloadBytes = new long[4];
+        private readonly long[] vpnDownloadBytes = new long[4];
+        private readonly long[] vpnUploadBytes = new long[4];
         private readonly long[] lastUploadBytes = new long[4];
         private DateTime lastRateUtc = DateTime.MinValue;
         private double[] downloadRate = new double[4];
         private double[] uploadRate = new double[4];
 
         internal void Add(TrafficScope scope, bool isUpload, int bytes)
+        {
+            Add(scope, isUpload, bytes, false);
+        }
+
+        internal void Add(TrafficScope scope, bool isUpload, int bytes, bool isVpnPath)
         {
             int index = (int)scope;
             if (index < 0 || index >= 4 || bytes <= 0)
@@ -38,12 +45,40 @@ namespace TrafficClassificationPrototype
             {
                 this.uploadBytes[index] += bytes;
                 this.uploadPackets[index]++;
+                if (isVpnPath)
+                {
+                    this.vpnUploadBytes[index] += bytes;
+                }
             }
             else
             {
                 this.downloadBytes[index] += bytes;
                 this.downloadPackets[index]++;
+                if (isVpnPath)
+                {
+                    this.vpnDownloadBytes[index] += bytes;
+                }
             }
+        }
+
+        internal long VpnDownloadFor(TrafficScope scope)
+        {
+            return this.vpnDownloadBytes[(int)scope];
+        }
+
+        internal long VpnUploadFor(TrafficScope scope)
+        {
+            return this.vpnUploadBytes[(int)scope];
+        }
+
+        internal long VpnDownloadTotal
+        {
+            get { return Sum(this.vpnDownloadBytes); }
+        }
+
+        internal long VpnUploadTotal
+        {
+            get { return Sum(this.vpnUploadBytes); }
         }
 
         internal void UpdateRates(DateTime nowUtc)
@@ -91,6 +126,16 @@ namespace TrafficClassificationPrototype
             return this.uploadBytes[(int)scope];
         }
 
+        internal long DownloadPacketsFor(TrafficScope scope)
+        {
+            return this.downloadPackets[(int)scope];
+        }
+
+        internal long UploadPacketsFor(TrafficScope scope)
+        {
+            return this.uploadPackets[(int)scope];
+        }
+
         internal long PacketsFor(TrafficScope scope)
         {
             return this.downloadPackets[(int)scope] + this.uploadPackets[(int)scope];
@@ -125,8 +170,11 @@ namespace TrafficClassificationPrototype
                 FormatBytes(this.UploadTotal),
                 (Sum(this.downloadPackets) + Sum(this.uploadPackets)).ToString(CultureInfo.InvariantCulture)));
             writer.WriteLine();
+            writer.WriteLine();
+            writer.WriteLine("Davon ueber VPN: Download " + FormatBytes(this.VpnDownloadTotal) +
+                ", Upload " + FormatBytes(this.VpnUploadTotal));
             writer.WriteLine("Hinweis: 'Gesamt' enthaelt Loopback. Loopback verlaesst den PC nicht und ist weder Intranet noch Internet.");
-        }
+            writer.WriteLine("        VPN-Anteile sind in ihrer Kategorie enthalten (Ziel bleibt extern).");        }
 
         internal void WriteCsv(string path)
         {
@@ -267,3 +315,8 @@ namespace TrafficClassificationPrototype
         }
     }
 }
+
+
+
+
+

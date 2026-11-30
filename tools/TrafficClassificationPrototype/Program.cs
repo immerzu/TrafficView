@@ -57,6 +57,7 @@ namespace TrafficClassificationPrototype
         {
             int seconds = ReadIntArgument(args, "--seconds", 10);
             string csvPath = ReadStringArgument(args, "--csv");
+            string jsonPath = ReadStringArgument(args, "--json");
 
             Console.WriteLine("TrafficClassificationPrototype");
             Console.WriteLine("Administratorrechte: " + (EtwCollector.IsAdministrator() ? "ja" : "nein"));
@@ -82,28 +83,29 @@ namespace TrafficClassificationPrototype
             string error;
             Console.WriteLine();
             Console.WriteLine("Sammle " + seconds.ToString(CultureInfo.InvariantCulture) + " Sekunden ...");
-            string xmlPath = collector.Collect(seconds, workDirectory, out error);
-            if (xmlPath == null)
+            EtwCollector.CollectionResult collection = collector.Collect(seconds, workDirectory, out error);
+            if (collection == null)
             {
                 Console.Error.WriteLine("Erfassung fehlgeschlagen: " + error);
                 return 4;
             }
 
-            List<EtwCollector.CollectedEvent> events = EtwCollector.ParseTraceXml(xmlPath);
+            List<EtwCollector.CollectedEvent> events = EtwCollector.ParseTraceXml(collection.XmlPath);
             TrafficCounters counters = new TrafficCounters();
             int unknownRoutes = 0;
 
             for (int i = 0; i < events.Count; i++)
             {
                 EtwCollector.CollectedEvent item = events[i];
+                IPAddress remoteAddress = ResolveRemoteAddress(classifier, item.LocalAddress, item.RemoteAddress);
                 string detail;
-                TrafficScope scope = classifier.Classify(item.RemoteAddress, out detail);
+                TrafficScope scope = classifier.Classify(remoteAddress, out detail);
                 if (scope == TrafficScope.Unknown)
                 {
                     unknownRoutes++;
                 }
 
-                counters.Add(scope, item.IsUpload, item.Size);
+                counters.Add(scope, item.IsUpload, item.Size, classifier.IsVpnRoute(remoteAddress));
             }
 
             DateTime now = DateTime.UtcNow;
@@ -115,9 +117,18 @@ namespace TrafficClassificationPrototype
             Console.WriteLine();
             Console.WriteLine("ETW-Ereignisse (TCP/UDP Nutzlast): " + events.Count.ToString(CultureInfo.InvariantCulture));
             Console.WriteLine("  davon ohne eindeutige Zuordnung: " + unknownRoutes.ToString(CultureInfo.InvariantCulture));
-            Console.WriteLine("  Auswertungsdatei: " + xmlPath);
+            Console.WriteLine("  Auswertungsdatei: " + collection.XmlPath);
+            Console.WriteLine("  Ereignisverluste: " + (collection.EventsLostKnown
+                ? collection.EventsLost.ToString(CultureInfo.InvariantCulture) + " (" + collection.LossDetail + ")"
+                : "nicht ausgewiesen (" + collection.LossDetail + ")"));
             Console.WriteLine("  Hinweis: Ereignisverluste werden von tracerpt nicht ausgewiesen;");
             Console.WriteLine("  die Differenz zu den Kartenzaehlern ist im Bericht dokumentiert.");
+
+            if (!string.IsNullOrWhiteSpace(jsonPath))
+            {
+                WriteJson(jsonPath, seconds, events, unknownRoutes, collection, counters, reference, classifier);
+                Console.WriteLine("JSON geschrieben: " + jsonPath);
+            }
 
             if (!string.IsNullOrWhiteSpace(csvPath))
             {
@@ -126,6 +137,85 @@ namespace TrafficClassificationPrototype
             }
 
             return 0;
+        }
+
+        /// <summary>
+        /// Bestimmt die Remote-Seite: Die lokale Adresse steht in einem der beiden
+        /// Felder. Das ist robuster als die Annahme, dass daddr immer das Ziel ist.
+        /// </summary>
+        private static IPAddress ResolveRemoteAddress(NetworkClassifier classifier, IPAddress local, IPAddress remote)
+        {
+            bool localIsLocal = classifier.IsLocalAddress(local);
+            bool remoteIsLocal = classifier.IsLocalAddress(remote);
+            if (remoteIsLocal && !localIsLocal)
+            {
+                return local;
+            }
+
+            return remote;
+        }
+
+        private static void WriteJson(
+            string path,
+            int seconds,
+            List<EtwCollector.CollectedEvent> events,
+            int unknownRoutes,
+            EtwCollector.CollectionResult collection,
+            TrafficCounters counters,
+            ReferenceCounters reference,
+            NetworkClassifier classifier)
+        {
+            StringBuilder builder = new StringBuilder();
+            builder.AppendLine("{");
+            builder.AppendLine("  \"durationSeconds\": " + seconds.ToString(CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"events\": " + events.Count.ToString(CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"unknownEvents\": " + unknownRoutes.ToString(CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"eventsLostKnown\": " + (collection.EventsLostKnown ? "true" : "false") + ",");
+            builder.AppendLine("  \"eventsLost\": " + collection.EventsLost.ToString(CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"lossDetail\": \"" + EscapeJson(collection.LossDetail) + "\",");
+            builder.AppendLine("  \"categories\": [");
+            TrafficScope[] scopes = new TrafficScope[] { TrafficScope.Loopback, TrafficScope.Intranet, TrafficScope.Internet, TrafficScope.Unknown };
+            for (int i = 0; i < scopes.Length; i++)
+            {
+                TrafficScope scope = scopes[i];
+                builder.AppendLine("    { \"name\": \"" + scope.ToString() + "\", " +
+                    "\"downloadBytes\": " + counters.DownloadFor(scope).ToString(CultureInfo.InvariantCulture) + ", " +
+                    "\"uploadBytes\": " + counters.UploadFor(scope).ToString(CultureInfo.InvariantCulture) + ", " +
+                    "\"downloadPackets\": " + counters.DownloadPacketsFor(scope).ToString(CultureInfo.InvariantCulture) + ", " +
+                    "\"uploadPackets\": " + counters.UploadPacketsFor(scope).ToString(CultureInfo.InvariantCulture) + " }" +
+                    (i < scopes.Length - 1 ? "," : string.Empty));
+            }
+
+            builder.AppendLine("  ],");
+            builder.AppendLine("  \"vpnCategories\": [");
+            for (int i = 0; i < scopes.Length; i++)
+            {
+                TrafficScope scope = scopes[i];
+                builder.AppendLine("    { \"name\": \"" + scope.ToString() + "\", " +
+                    "\"downloadBytes\": " + counters.VpnDownloadFor(scope).ToString(CultureInfo.InvariantCulture) + ", " +
+                    "\"uploadBytes\": " + counters.VpnUploadFor(scope).ToString(CultureInfo.InvariantCulture) + " }" +
+                    (i < scopes.Length - 1 ? "," : string.Empty));
+            }
+
+            builder.AppendLine("  ],");
+            builder.AppendLine("  \"vpn\": { \"downloadBytes\": " + counters.VpnDownloadTotal.ToString(CultureInfo.InvariantCulture) +
+                ", \"uploadBytes\": " + counters.VpnUploadTotal.ToString(CultureInfo.InvariantCulture) + " },");
+            builder.AppendLine("  \"reference\": { \"receivedBytes\": " + reference.TotalReceived.ToString(CultureInfo.InvariantCulture) +
+                ", \"sentBytes\": " + reference.TotalSent.ToString(CultureInfo.InvariantCulture) + " },");
+            builder.AppendLine("  \"localNetworks\": \"" + EscapeJson(classifier.DescribeLocalNetworks()) + "\"");
+            builder.AppendLine("}");
+
+            File.WriteAllText(path, builder.ToString(), new UTF8Encoding(false));
+        }
+
+        private static string EscapeJson(string value)
+        {
+            if (value == null)
+            {
+                return string.Empty;
+            }
+
+            return value.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " ");
         }
 
         private static int RunSelfTest()
@@ -143,9 +233,9 @@ namespace TrafficClassificationPrototype
             failures += CheckScope(classifier, "::1", TrafficScope.Loopback);
             failures += CheckScope(classifier, "255.255.255.255", TrafficScope.Intranet);
             failures += CheckScope(classifier, "224.0.0.1", TrafficScope.Unknown);
-            failures += CheckScope(classifier, "10.99.99.99", TrafficScope.Unknown);
-            failures += CheckScope(classifier, "8.8.8.8", TrafficScope.Internet);
-            failures += CheckScope(classifier, "2001:4860:4860::8888", TrafficScope.Internet);
+            failures += CheckPrivateScope(classifier, "10.99.99.99");
+            failures += CheckExternalScope(classifier, "8.8.8.8");
+            failures += CheckExternalScope(classifier, "2001:4860:4860::8888");
 
             // Ein Ziel im eigenen Subnetz muss Intranet sein, sofern eines existiert.
             NetworkClassifier.LocalNetwork localNetwork = FindUsableLocalNetwork(classifier);
@@ -205,6 +295,32 @@ namespace TrafficClassificationPrototype
         private static NetworkClassifier.LocalNetwork FindUsableLocalNetwork(NetworkClassifier classifier)
         {
             return classifier.GetPrimaryLocalNetwork();
+        }
+
+        private static int CheckPrivateScope(NetworkClassifier classifier, string addressText)
+        {
+            IPAddress address = IPAddress.Parse(addressText);
+            string detail;
+            TrafficScope actual = classifier.Classify(address, out detail);
+            bool vpn = classifier.IsVpnRoute(address);
+            TrafficScope expected = vpn ? TrafficScope.Internet : TrafficScope.Unknown;
+            return Check(
+                "Klassifizierung " + addressText + " -> " + expected + (vpn ? " (VPN aktiv)" : " (ohne VPN)"),
+                actual == expected,
+                actual.ToString() + " (" + detail + ")");
+        }
+
+        private static int CheckExternalScope(NetworkClassifier classifier, string addressText)
+        {
+            IPAddress address = IPAddress.Parse(addressText);
+            string detail;
+            TrafficScope actual = classifier.Classify(address, out detail);
+            bool vpn = classifier.IsVpnRoute(address);
+            TrafficScope expected = TrafficScope.Internet;
+            return Check(
+                "Klassifizierung " + addressText + " -> " + expected + (vpn ? " (VPN aktiv)" : " (ohne VPN)"),
+                actual == expected,
+                actual.ToString() + " (" + detail + ")");
         }
 
         private static int CheckScope(NetworkClassifier classifier, string addressText, TrafficScope expected)
@@ -298,3 +414,11 @@ namespace TrafficClassificationPrototype
         }
     }
 }
+
+
+
+
+
+
+
+

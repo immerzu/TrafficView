@@ -37,6 +37,14 @@ namespace TrafficClassificationPrototype
             }
         }
 
+        internal sealed class CollectionResult
+        {
+            public string XmlPath;
+            public long EventsLost;
+            public bool EventsLostKnown;
+            public string LossDetail;
+        }
+
         internal sealed class CollectedEvent
         {
             public int EventId;
@@ -55,7 +63,7 @@ namespace TrafficClassificationPrototype
         /// Startet eine Kernel-Netzwerksitzung, wartet die angegebene Dauer und beendet sie.
         /// Liefert den Pfad der XML-Auswertung oder null bei Fehlern.
         /// </summary>
-        internal string Collect(int seconds, string workDirectory, out string error)
+        internal CollectionResult Collect(int seconds, string workDirectory, out string error)
         {
             error = null;
             string etlPath = Path.Combine(workDirectory, "traffic.etl");
@@ -75,6 +83,13 @@ namespace TrafficClassificationPrototype
 
                 System.Threading.Thread.Sleep(Math.Max(1, seconds) * 1000);
 
+                CollectionResult result = new CollectionResult();
+                long eventsLost;
+                string lossDetail;
+                result.EventsLostKnown = TryReadEventsLost(out eventsLost, out lossDetail);
+                result.EventsLost = eventsLost;
+                result.LossDetail = lossDetail;
+
                 RunProcess("logman.exe", string.Format(CultureInfo.InvariantCulture, "stop \"{0}\" -ets", SessionName));
 
                 RunProcess("tracerpt.exe", string.Format(
@@ -89,13 +104,61 @@ namespace TrafficClassificationPrototype
                     return null;
                 }
 
-                return xmlPath;
+                result.XmlPath = xmlPath;
+                return result;
             }
             catch (Exception ex)
             {
                 error = ex.Message;
                 TryStopSession();
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// Liest die Sitzungsstatistik waehrend der Laufzeit. logman gibt "Events Lost"
+        /// bzw. "Verlorene Ereignisse" aus; das Format ist sprachabhaengig.
+        /// </summary>
+        private static bool TryReadEventsLost(out long eventsLost, out string detail)
+        {
+            eventsLost = 0L;
+            detail = string.Empty;
+            try
+            {
+                string output = RunProcessCapture("logman.exe", string.Format(CultureInfo.InvariantCulture, "query \"{0}\" -ets", SessionName));
+                System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(
+                    output,
+                    "(?i)(events\\s+lost|verlorene\\s+ereignisse)\\s*[:=]?\\s*(\\d+)");
+                if (match.Success)
+                {
+                    long.TryParse(match.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out eventsLost);
+                    detail = match.Value.Trim();
+                    return true;
+                }
+
+                detail = "Statistik ohne Feld fuer verlorene Ereignisse";
+                return false;
+            }
+            catch (Exception ex)
+            {
+                detail = "Statistik nicht lesbar: " + ex.Message;
+                return false;
+            }
+        }
+
+        private static string RunProcessCapture(string fileName, string arguments)
+        {
+            ProcessStartInfo startInfo = new ProcessStartInfo(fileName, arguments);
+            startInfo.UseShellExecute = false;
+            startInfo.CreateNoWindow = true;
+            startInfo.RedirectStandardOutput = true;
+            startInfo.RedirectStandardError = true;
+
+            using (Process process = Process.Start(startInfo))
+            {
+                string output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+                process.WaitForExit();
+                return output;
             }
         }
 
@@ -176,7 +239,9 @@ namespace TrafficClassificationPrototype
         private static CollectedEvent ParseEvent(XmlElement element)
         {
             int eventId = ReadInt(element, "EventID", -1);
-            if (eventId != 10 && eventId != 11 && eventId != 26 && eventId != 27)
+            bool isTcp = eventId == 10 || eventId == 11 || eventId == 26 || eventId == 27;
+            bool isUdp = eventId == 42 || eventId == 43 || eventId == 58 || eventId == 59;
+            if (!isTcp && !isUdp)
             {
                 return null;
             }
@@ -200,12 +265,13 @@ namespace TrafficClassificationPrototype
                 return null;
             }
 
-            bool isUpload = eventId == 10 || eventId == 26;
+            bool isUpload = eventId == 10 || eventId == 26 || eventId == 42 || eventId == 58;
+            bool isIpv6 = eventId == 26 || eventId == 27 || eventId == 58 || eventId == 59;
             return new CollectedEvent
             {
                 EventId = eventId,
                 TimeStampUtc = ReadTimeStamp(element),
-                Protocol = eventId == 10 || eventId == 11 ? "TCP/UDP IPv4" : "TCP/UDP IPv6",
+                Protocol = (isUdp ? "UDP " : "TCP ") + (isIpv6 ? "IPv6" : "IPv4"),
                 LocalAddress = isUpload ? saddr : daddr,
                 RemoteAddress = isUpload ? daddr : saddr,
                 LocalPort = ReadIntText(isUpload ? sportText : dportText),
@@ -285,3 +351,5 @@ namespace TrafficClassificationPrototype
         }
     }
 }
+
+

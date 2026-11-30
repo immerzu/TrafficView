@@ -20,12 +20,12 @@ keine externen Abhaengigkeiten).
 
 ```text
 TrafficClassificationPrototype.exe --selftest
-TrafficClassificationPrototype.exe --collect --seconds 30 [--csv ergebnis.csv]
+TrafficClassificationPrototype.exe --collect --seconds 12 [--csv ergebnis.csv] [--json ergebnis.json]
 ```
 
 - `--selftest` prueft Klassifizierung, XML-Auswertung und Zaehler ohne ETW.
-- `--collect` startet eine ETW-Sitzung ueber `logman`, wartet die angegebene Dauer,
-  stoppt sie, wandelt die ETL mit `tracerpt` nach XML und wertet die Ereignisse aus.
+- `--collect` startet eine ETW-Sitzung ueber `logman`, wartet die angegebene Dauer
+  (12 s reichen), stoppt sie, wandelt die ETL mit `tracerpt` nach XML und wertet aus.
 - **ETW-Kernelprovider erfordert Administratorrechte.** Ohne Admin endet `--collect`
   mit Exit 2 und einer klaren Meldung; `--selftest` funktioniert immer.
 
@@ -45,11 +45,12 @@ TrafficClassificationPrototype.exe --collect --seconds 30 [--csv ergebnis.csv]
    Internet gezaehlt.
 2. Ein Ziel im **eigenen Subnetz** (Praefix der aktiven Adapter) ist Intranet.
 3. `255.255.255.255` und IPv6-Link-Local gelten als lokal (Intranet).
-4. Multicast ist nicht eindeutig zuordenbar.
+4. Multicast ist nicht eindeutig zuordenbar. TCP und UDP werden getrennt ausgewertet.
 5. Eine **private Adresse ausserhalb der eigenen Subnetze** ist **nicht** Intranet,
-   sondern nicht zuordenbar.
-6. Eine externe Adresse ist Internet, wenn `GetBestRoute2` eine Route liefert; die
-   Route ueber einen VPN-Adapter wird als VPN gekennzeichnet.
+   sondern nicht zuordenbar — es sei denn, die Route fuehrt durch das VPN.
+6. **VPN-Verkehr, der das Heimnetz verlaesst, ist Internet**, auch bei privaten Zielen
+   im Tunnel; die tatsaechlichen Ziele sind verschluesselt. Die VPN-Route wird zusaetzlich
+   als Anteil ausgewiesen.
 7. Alles ohne Route ist nicht zuordenbar.
 
 ## Grenzen
@@ -59,6 +60,7 @@ TrafficClassificationPrototype.exe --collect --seconds 30 [--csv ergebnis.csv]
 - Proxy: Verkehr zu einem Proxy erscheint als Internet, auch wenn das Ziel lokal waere.
 - `logman`/`tracerpt` weisen Ereignisverluste nicht aus; bei hoher Last ist eine
   Unterzaehlung moeglich.
-- Es werden nur TCP/UDP-Ereignisse (IDs 10/11, 26/27) gezaehlt; Retransmits,
-  Connect/Disconnect und Fehlerereignisse werden verworfen, damit nichts doppelt zaehlt.
+- Es werden TCP 10/11 und 26/27 sowie UDP 42/43 und 58/59 gezaehlt; Retransmits (14/30),
+  TCP-Copy (18/34), Connect/Disconnect und Fehler werden verworfen, damit nichts doppelt
+  zaehlt.
 - Es werden keine IP-Adressen, Partner oder Paketinhalte gespeichert.

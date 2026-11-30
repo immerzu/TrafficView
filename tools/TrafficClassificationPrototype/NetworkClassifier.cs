@@ -160,13 +160,28 @@ namespace TrafficClassificationPrototype
             }
 
             // Private Adresse, aber nicht im eigenen Subnetz: kein Intranet-Nachweis.
+            // Fuehrt die Route durch den VPN-Tunnel, ist das tatsaechliche Ziel unbekannt.
+            // Private Adresse, aber nicht im eigenen Subnetz: kein Intranet-Nachweis.
+            // Verlaesst der Verkehr ueber VPN das Heimnetz, ist er Internet.
             if (IsPrivateAddress(destination))
             {
+                if (IsVpnRoute(destination))
+                {
+                    detail = "private Adresse ueber VPN -> Internet (Ziel im Tunnel unbekannt)";
+                    return TrafficScope.Internet;
+                }
+
                 detail = "private Adresse ausserhalb der eigenen Subnetze";
                 return TrafficScope.Unknown;
             }
 
-            // Externe Adresse: Internet nur, wenn eine Route existiert.
+            // Externe Adresse: VPN-Verkehr verlaesst das Heimnetz und ist Internet.
+            if (IsVpnRoute(destination))
+            {
+                detail = "Route ueber VPN -> Internet (Ziel im Tunnel unbekannt)";
+                return TrafficScope.Internet;
+            }
+
             string routeDetail;
             if (TryDescribeRoute(destination, out routeDetail))
             {
@@ -206,6 +221,35 @@ namespace TrafficClassificationPrototype
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Prueft, ob die Adresse eine lokale Unicast-Adresse dieses PCs ist. Damit
+        /// laesst sich die Remote-Seite eines Ereignisses unabhaengig von der
+        /// Event-Richtung bestimmen.
+        /// </summary>
+        internal bool IsLocalAddress(IPAddress address)
+        {
+            if (address == null)
+            {
+                return false;
+            }
+
+            if (IPAddress.IsLoopback(address))
+            {
+                return true;
+            }
+
+            for (int i = 0; i < this.localNetworks.Count; i++)
+            {
+                IPAddress local = this.localNetworks[i].Address;
+                if (local.AddressFamily == address.AddressFamily && local.Equals(address))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         internal bool IsVpnRoute(IPAddress destination)
@@ -383,3 +427,6 @@ namespace TrafficClassificationPrototype
         }
     }
 }
+
+
+
