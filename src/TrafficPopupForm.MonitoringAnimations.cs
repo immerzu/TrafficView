@@ -18,10 +18,105 @@ namespace TrafficView
             return SmoothStep(Math.Max(0D, Math.Min(1D, normalized)));
         }
 
+        // Bildet die absolute Uebertragungsgeschwindigkeit logarithmisch auf 0..1 ab.
+        // Logarithmisch, weil der sichtbare Bereich von wenigen KB/s bis ueber
+        // 50 MB/s reicht; linear waere alles unterhalb einiger MB/s nicht sichtbar.
+        private static double GetArrowPulseDriveRatio(double bytesPerSecond)
+        {
+            double safeBytesPerSecond = Math.Max(0D, bytesPerSecond);
+            if (safeBytesPerSecond <= 0D)
+            {
+                return 0D;
+            }
+
+            double numerator = Math.Log(1D + (safeBytesPerSecond / ArrowPulseSpeedReferenceBytesPerSecond));
+            double denominator = Math.Log(1D + (ArrowPulseSpeedMaxBytesPerSecond / ArrowPulseSpeedReferenceBytesPerSecond));
+            if (denominator <= 0.0001D)
+            {
+                return 0D;
+            }
+
+            return Math.Max(0D, Math.Min(1D, numerator / denominator));
+        }
+
+        private double GetDownloadArrowMotionTarget()
+        {
+            return GetArrowMotionRatio(GetArrowPulseDriveRatio(this.ringDisplayDownloadBytesPerSecond));
+        }
+
+        private double GetUploadArrowMotionTarget()
+        {
+            return GetArrowMotionRatio(GetArrowPulseDriveRatio(this.ringDisplayUploadBytesPerSecond));
+        }
+
+        private static double GetArrowPulseFrequency(double motionRatio)
+        {
+            double clamped = Math.Max(0D, Math.Min(1D, motionRatio));
+            double eased = Math.Pow(clamped, ArrowPulseFrequencyExponent);
+            return ArrowPulseMinFrequency +
+                ((ArrowPulseMaxFrequency - ArrowPulseMinFrequency) * eased);
+        }
+
+        private static double SmoothTowards(
+            double current,
+            double target,
+            double elapsedSeconds,
+            double timeConstantSeconds)
+        {
+            if (timeConstantSeconds <= 0.0001D)
+            {
+                return target;
+            }
+
+            double factor = 1D - Math.Exp(-Math.Max(0D, elapsedSeconds) / timeConstantSeconds);
+            double next = current + ((target - current) * factor);
+            return Math.Abs(next - target) <= 0.0005D ? target : next;
+        }
+
+        private static double NormalizeRadians(double radians)
+        {
+            double twoPi = Math.PI * 2D;
+            double normalized = radians % twoPi;
+            return normalized < 0D ? normalized + twoPi : normalized;
+        }
+
+        // Pulsstaerke und -phase werden pro Frame fortgeschrieben statt aus der
+        // Laufzeit neu berechnet. Dadurch bleibt die Phase bei Frequenzwechsel
+        // stetig und die Pfeile koennen unabhaengig voneinander pulsieren.
+        private void UpdateArrowPulseState(double elapsedSeconds)
+        {
+            double downloadTarget = this.GetDownloadArrowMotionTarget();
+            double uploadTarget = this.GetUploadArrowMotionTarget();
+
+            this.arrowDownloadMotion = SmoothTowards(
+                this.arrowDownloadMotion,
+                downloadTarget,
+                elapsedSeconds,
+                downloadTarget >= this.arrowDownloadMotion
+                    ? ArrowPulseRiseSmoothingSeconds
+                    : ArrowPulseFallSmoothingSeconds);
+            this.arrowUploadMotion = SmoothTowards(
+                this.arrowUploadMotion,
+                uploadTarget,
+                elapsedSeconds,
+                uploadTarget >= this.arrowUploadMotion
+                    ? ArrowPulseRiseSmoothingSeconds
+                    : ArrowPulseFallSmoothingSeconds);
+
+            this.arrowDownloadPulsePhase = NormalizeRadians(
+                this.arrowDownloadPulsePhase +
+                (GetArrowPulseFrequency(this.arrowDownloadMotion) * elapsedSeconds));
+            this.arrowUploadPulsePhase = NormalizeRadians(
+                this.arrowUploadPulsePhase +
+                (GetArrowPulseFrequency(this.arrowUploadMotion) * elapsedSeconds));
+        }
+
         private bool ShouldAnimateCenterArrows()
         {
-            return GetArrowMotionRatio(this.GetCurrentDownloadFillRatio()) > 0.001D ||
-                GetArrowMotionRatio(this.GetCurrentUploadFillRatio()) > 0.001D;
+            // Das Ziel wird mitgeprueft, damit der Timer auch dann startet, wenn
+            // die geglaettete Pulsstaerke noch bei null steht.
+            return Math.Max(this.arrowDownloadMotion, this.GetDownloadArrowMotionTarget()) > 0.001D ||
+                Math.Max(this.arrowUploadMotion, this.GetUploadArrowMotionTarget()) > 0.001D;
         }
 
         private bool ShouldAnimateVisualEffects()
@@ -86,6 +181,7 @@ namespace TrafficView
             this.lastAnimationAdvanceUtc = nowUtc;
 
             this.UpdateRingDisplayRates(this.latestDownloadBytesPerSecond, this.latestUploadBytesPerSecond);
+            this.UpdateArrowPulseState(elapsedSeconds);
             this.DecayPeakHoldRates(nowUtc, elapsedSeconds);
             this.AdvanceMeterGlossRotation(elapsedSeconds);
             this.AdvanceActivityBorderRotation(elapsedSeconds);

@@ -165,6 +165,18 @@ namespace TrafficView
         private const double LowTrafficVisualizationExponent = 0.72D;
         private const double ArrowMotionDeadZoneRatio = 0.05D;
         private const double ArrowMotionFullRatio = 1.0D;
+        // Pulsfrequenz der Pfeile in rad/s. Die Mitte zwischen Minimum und Maximum
+        // entspricht der frueheren festen Frequenz von 3,6 rad/s, damit der
+        // gewohnte Pulscharakter bei mittlerem Verkehr erhalten bleibt.
+        private const double ArrowPulseMinFrequency = 2.2D;
+        private const double ArrowPulseMaxFrequency = 5.8D;
+        private const double ArrowPulseFrequencyExponent = 0.9D;
+        // Zeitkonstanten fuer die weiche Annaeherung der Pulsstaerke.
+        private const double ArrowPulseRiseSmoothingSeconds = 0.35D;
+        private const double ArrowPulseFallSmoothingSeconds = 0.90D;
+        // Referenz- und Obergrenze der logarithmischen Geschwindigkeitsskala.
+        private const double ArrowPulseSpeedReferenceBytesPerSecond = 32D * 1024D;
+        private const double ArrowPulseSpeedMaxBytesPerSecond = 32D * 1024D * 1024D;
         private const int RingSegmentCount = 18;
         private const float RingSegmentGapDegrees = 4.2F;
         private const float MinimumVisibleSegmentSweepDegrees = 0.9F;

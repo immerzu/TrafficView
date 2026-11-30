@@ -40,6 +40,10 @@ namespace TrafficView
         private DateTime peakHoldDownloadCapturedUtc = DateTime.MinValue;
         private DateTime peakHoldUploadCapturedUtc = DateTime.MinValue;
         private DateTime lastAnimationAdvanceUtc = DateTime.MinValue;
+        private double arrowDownloadPulsePhase;
+        private double arrowUploadPulsePhase = Math.PI;
+        private double arrowDownloadMotion;
+        private double arrowUploadMotion;
         private double meterGlossRotationDegrees;
         private double activityBorderRotationDegrees;
         private double simpleActivityBorderDirection = 1D;

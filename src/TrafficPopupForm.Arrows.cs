@@ -15,7 +15,6 @@ namespace TrafficView
             double visualDownloadFillRatio,
             double visualUploadFillRatio)
         {
-            double animationSeconds = this.animationElapsedSeconds;
             float arrowWidth = Math.Max(2.2F, (iconBounds.Width * 0.24F) - this.ScaleFloat(1.2F));
             float arrowHeight = Math.Max(5.8F, (iconBounds.Height * 0.58F) - this.ScaleFloat(1F));
             float shaftWidth = Math.Max(1.2F, arrowWidth * 0.34F);
@@ -24,10 +23,13 @@ namespace TrafficView
             float horizontalOffset = iconBounds.Width * 0.19F;
             float centerX = centerBounds.Left + (centerBounds.Width / 2F);
             float centerY = centerBounds.Top + (centerBounds.Height / 2F);
-            float rawDownloadPulse = 0.5F + (0.5F * (float)Math.Sin(animationSeconds * 3.6D));
-            float rawUploadPulse = 0.5F + (0.5F * (float)Math.Sin((animationSeconds * 3.6D) + Math.PI));
-            float downloadMotionRatio = (float)GetArrowMotionRatio(downloadFillRatio);
-            float uploadMotionRatio = (float)GetArrowMotionRatio(uploadFillRatio);
+            // Phasen laufen unabhaengig und werden in AdvanceVisualAnimations
+            // fortgeschrieben; downloadFillRatio/uploadFillRatio bleiben als
+            // Parameter fuer die Farbgebung erhalten.
+            float rawDownloadPulse = 0.5F + (0.5F * (float)Math.Sin(this.arrowDownloadPulsePhase));
+            float rawUploadPulse = 0.5F + (0.5F * (float)Math.Sin(this.arrowUploadPulsePhase));
+            float downloadMotionRatio = (float)this.arrowDownloadMotion;
+            float uploadMotionRatio = (float)this.arrowUploadMotion;
             float downloadPulse = 0.5F + ((rawDownloadPulse - 0.5F) * downloadMotionRatio);
             float uploadPulse = 0.5F + ((rawUploadPulse - 0.5F) * uploadMotionRatio);
             float downloadYOffset = ((downloadPulse - 0.5F) * bobAmplitude * 1.7F) + this.ScaleFloat(0.45F);
