@@ -55,6 +55,8 @@ namespace TrafficView
         private double peakBytesPerSecond;
         private double peakDownloadBytesPerSecond;
         private double peakUploadBytesPerSecond;
+        private double currentDownloadBytesPerSecond;
+        private double currentUploadBytesPerSecond;
         private int elapsedSeconds;
         private bool calibrationDialogSizeLocked;
         private bool allowClose;
@@ -598,6 +600,8 @@ namespace TrafficView
             this.peakBytesPerSecond = 0D;
             this.peakDownloadBytesPerSecond = 0D;
             this.peakUploadBytesPerSecond = 0D;
+            this.currentDownloadBytesPerSecond = 0D;
+            this.currentUploadBytesPerSecond = 0D;
             this.elapsedSeconds = 0;
             this.SelectedSettings = null;
             this.calibratedSettings = null;
@@ -729,8 +733,8 @@ namespace TrafficView
                 "Calibration.RunningStatus",
                 "Kalibration laeuft... {0} / 30 s | DL {1} | UL {2}",
                 this.elapsedSeconds,
-                TrafficRateFormatter.FormatSpeed(this.peakDownloadBytesPerSecond),
-                TrafficRateFormatter.FormatSpeed(this.peakUploadBytesPerSecond));
+                TrafficRateFormatter.FormatSpeed(this.currentDownloadBytesPerSecond),
+                TrafficRateFormatter.FormatSpeed(this.currentUploadBytesPerSecond));
 
             if (this.elapsedSeconds >= CalibrationDurationSeconds)
             {
@@ -764,7 +768,7 @@ namespace TrafficView
                     }
 
                     NetworkSnapshot snapshot = NetworkSnapshot.Capture(captureSettings);
-                    DateTime nowUtc = DateTime.UtcNow;
+                    DateTime captureUtc = DateTime.UtcNow;
 
                     if (cancellationToken.IsCancellationRequested || this.IsDisposed || this.Disposing)
                     {
@@ -789,10 +793,13 @@ namespace TrafficView
                                         captureSettings.GetAdapterDisplayName()));
                             }
 
-                            if (this.lastSampleUtc != DateTime.MinValue && this.lastSnapshot.HasAdapters && snapshot.HasAdapters)
+                            bool sameAdapter = this.lastSnapshot.HasAdapters &&
+                                snapshot.HasAdapters &&
+                                string.Equals(snapshot.AdapterKey, this.lastSnapshot.AdapterKey, StringComparison.OrdinalIgnoreCase);
+                            if (this.lastSampleUtc != DateTime.MinValue && sameAdapter)
                             {
-                                double elapsed = (nowUtc - this.lastSampleUtc).TotalSeconds;
-                                if (elapsed > 0.1D)
+                                double elapsed = (captureUtc - this.lastSampleUtc).TotalSeconds;
+                                if (elapsed >= 0.5D)
                                 {
                                     long downloadDiff = snapshot.BytesReceived - this.lastSnapshot.BytesReceived;
                                     long uploadDiff = snapshot.BytesSent - this.lastSnapshot.BytesSent;
@@ -800,6 +807,8 @@ namespace TrafficView
                                     double downloadBytesPerSecond = Math.Max(0L, downloadDiff) / elapsed;
                                     double uploadBytesPerSecond = Math.Max(0L, uploadDiff) / elapsed;
                                     double totalBytesPerSecond = Math.Max(0L, totalDiff) / elapsed;
+                                    this.currentDownloadBytesPerSecond = downloadBytesPerSecond;
+                                    this.currentUploadBytesPerSecond = uploadBytesPerSecond;
                                     if (downloadBytesPerSecond > this.peakDownloadBytesPerSecond)
                                     {
                                         this.peakDownloadBytesPerSecond = downloadBytesPerSecond;
@@ -815,8 +824,15 @@ namespace TrafficView
                                 }
                             }
 
-                            this.lastSnapshot = snapshot;
-                            this.lastSampleUtc = nowUtc;
+                            // Nur gueltige Messpunkte werden zur Basis. Ein kurzfristig
+                            // fehlender Adapter (Umschaltbestaetigung) darf die Basis nicht
+                            // auf Null setzen, sonst entsteht aus dem vollen Zaehlerstand
+                            // eine unrealistische Spitze.
+                            if (snapshot.HasAdapters)
+                            {
+                                this.lastSnapshot = snapshot;
+                                this.lastSampleUtc = captureUtc;
+                            }
                             this.statusLabel.Text = UiLanguage.Format(
                                 "Calibration.RunningStatus",
                                 "Kalibration laeuft... {0} / 30 s | DL {1} | UL {2}",
@@ -1366,3 +1382,4 @@ namespace TrafficView
     }
 
 }
+
