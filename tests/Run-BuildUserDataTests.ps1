@@ -60,6 +60,8 @@ function Initialize-Sandbox {
     Copy-SandboxItem "Manual.txt"
     Copy-SandboxItem "README.md"
     Copy-SandboxItem "src"
+    Copy-SandboxItem "Capture"
+    Copy-SandboxItem "lib"
     Copy-SandboxItem "DisplayModeAssets"
 
     Copy-Item -LiteralPath (Join-Path $sandboxRoot "src\AppEnums.cs") -Destination $pristineSourcePath -Force
@@ -372,3 +374,4 @@ finally {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+
