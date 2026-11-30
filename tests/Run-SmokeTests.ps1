@@ -44,6 +44,7 @@ $sourceFiles = @(
     (Join-Path $sourceDir "TrafficUsageFormatter.cs"),
     (Join-Path $sourceDir "DialogForms.cs"),
     (Join-Path $sourceDir "DialogLayoutHelper.cs"),
+    (Join-Path $sourceDir "ClassifiedUsageLog.cs"),
     (Join-Path $sourceDir "UsageSummaryForm.cs"),
     (Join-Path $sourceDir "CalibrationForm.cs"),
     $testSourcePath
@@ -71,3 +72,4 @@ if ($LASTEXITCODE -ne 0) {
 if ($LASTEXITCODE -ne 0) {
     throw "Smoke-Tests fehlgeschlagen."
 }
+
