@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
 using System.Windows.Forms;
@@ -205,6 +206,7 @@ namespace TrafficView
             this.usageGrid.Padding = new Padding(0);
             this.usageGrid.BackColor = Color.White;
             this.usageGrid.CellBorderStyle = TableLayoutPanelCellBorderStyle.Single;
+            this.usageGrid.SizeChanged += delegate { this.ApplyTableRegion(); };
             this.usageGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34F));
             this.usageGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22F));
             this.usageGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22F));
@@ -326,12 +328,22 @@ namespace TrafficView
             layout.Margin = new Padding(0);
             layout.Padding = new Padding(0);
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            periodLabel.Dock = DockStyle.Fill;
+            periodLabel.AutoSize = true;
+            periodLabel.Dock = DockStyle.Top;
+            periodLabel.Padding = new Padding(10, 4, 10, 2);
+
+            Panel contentHost = new Panel();
+            contentHost.Dock = DockStyle.Fill;
+            contentHost.Margin = new Padding(0);
+            contentHost.Padding = new Padding(10, 4, 10, 8);
+            contentHost.BackColor = Color.White;
             content.Dock = DockStyle.Fill;
+            contentHost.Controls.Add(content);
+
             layout.Controls.Add(periodLabel, 0, 0);
-            layout.Controls.Add(content, 0, 1);
+            layout.Controls.Add(contentHost, 0, 1);
             page.Controls.Add(layout);
         }
         private static Label CreatePeriodLabel()
@@ -412,6 +424,7 @@ namespace TrafficView
             chart.NoDataText = UiLanguage.Get("UsageWindow.NoData", "keine Daten");
             chart.FutureText = UiLanguage.Get("UsageWindow.Future", "zukuenftig");
             chart.NoClassifiedHint = UiLanguage.Get("UsageWindow.NoClassifiedData", "Keine klassifizierten Daten");
+            chart.NoClassifiedDetail = UiLanguage.Get("UsageWindow.NoClassifiedDetail", "Aktivieren Sie die klassifizierte Messung im Menue.");
             chart.IntranetLabel = UiLanguage.Get("UsageWindow.SummaryIntranet", "Intranet");
             chart.InternetLabel = UiLanguage.Get("UsageWindow.SummaryInternet", "Internet");
             chart.TotalLabel = UiLanguage.Get("UsageWindow.SummaryTotal", "Gesamt");
@@ -492,6 +505,26 @@ namespace TrafficView
         }
 
 
+        private void ApplyTableRegion()
+        {
+            if (this.usageGrid.Width <= 0 || this.usageGrid.Height <= 0)
+            {
+                return;
+            }
+
+            int radius = Math.Max(4, (int)Math.Round(6F * (this.DeviceDpi > 0 ? this.DeviceDpi / 96F : 1F)));
+            using (GraphicsPath path = RoundedPathFactory.Create(
+                new Rectangle(0, 0, this.usageGrid.Width, this.usageGrid.Height),
+                radius))
+            {
+                Region oldRegion = this.usageGrid.Region;
+                this.usageGrid.Region = new Region(path);
+                if (oldRegion != null)
+                {
+                    oldRegion.Dispose();
+                }
+            }
+        }
         private void ApplyUsageData(UsageWindowData usageWindowData)
         {
             string adapterText = usageWindowData.AdapterDisplayName ?? string.Empty;
@@ -672,6 +705,7 @@ namespace TrafficView
             int targetHeight = headerHeight + (groupHeight * 3) + (dataHeight * 9) + 14;
             this.usageGrid.MinimumSize = new Size(0, targetHeight);
             this.usageGrid.Height = targetHeight;
+            this.ApplyTableRegion();
         }
 
         private void RefreshTimer_Tick(object sender, EventArgs e)
@@ -780,6 +814,10 @@ namespace TrafficView
         }
     }
 }
+
+
+
+
 
 
 

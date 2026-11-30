@@ -78,6 +78,7 @@ namespace TrafficView
         internal string NoDataText = "keine Daten";
         internal string FutureText = "zukuenftig";
         internal string NoClassifiedHint = "Keine klassifizierten Daten";
+        internal string NoClassifiedDetail = "Aktivieren Sie die klassifizierte Messung im Menue.";
         internal string IntranetLabel = "Intranet";
         internal string InternetLabel = "Internet";
         internal string TotalLabel = "Gesamt";
@@ -127,6 +128,15 @@ namespace TrafficView
                 Math.Max(10, this.ClientSize.Width - leftMargin - rightMargin),
                 Math.Max(10, this.ClientSize.Height - topMargin - bottomMargin));
 
+            Rectangle chartBounds = new Rectangle(1, 1, Math.Max(4, this.ClientSize.Width - 3), Math.Max(4, this.ClientSize.Height - 3));
+            using (GraphicsPath cardPath = RoundedPathFactory.Create(chartBounds, Math.Max(5, (int)(8F * scale))))
+            using (Brush cardBrush = new SolidBrush(Color.FromArgb(252, 253, 255)))
+            using (Pen cardBorder = new Pen(Color.FromArgb(230, 237, 245), 1F))
+            {
+                graphics.FillPath(cardBrush, cardPath);
+                graphics.DrawPath(cardBorder, cardPath);
+            }
+
             bool anyClassified = false;
             long maxValue = 0L;
             for (int i = 0; i < this.groups.Count; i++)
@@ -145,16 +155,7 @@ namespace TrafficView
 
             if (!anyClassified)
             {
-                using (StringFormat centered = new StringFormat())
-                {
-                    centered.Alignment = StringAlignment.Center;
-                    centered.LineAlignment = StringAlignment.Center;
-                    using (Brush brush = new SolidBrush(Color.FromArgb(130, 130, 130)))
-                    {
-                        graphics.DrawString(this.NoClassifiedHint, this.Font, brush, plot, centered);
-                    }
-                }
-
+                this.DrawEmptyState(graphics, plot, scale);
                 return;
             }
 
@@ -288,6 +289,55 @@ namespace TrafficView
             this.DrawLegend(graphics, plot, scale);
         }
 
+        private void DrawEmptyState(Graphics graphics, Rectangle plot, float scale)
+        {
+            int cardWidth = Math.Min((int)(440F * scale), Math.Max(120, plot.Width - (int)(40F * scale)));
+            int cardHeight = (int)(116F * scale);
+            Rectangle card = new Rectangle(
+                plot.Left + ((plot.Width - cardWidth) / 2),
+                plot.Top + ((plot.Height - cardHeight) / 2),
+                cardWidth,
+                cardHeight);
+
+            using (GraphicsPath path = RoundedPathFactory.Create(card, Math.Max(5, (int)(9F * scale))))
+            using (Brush fill = new SolidBrush(Color.FromArgb(246, 250, 254)))
+            using (Pen border = new Pen(Color.FromArgb(219, 233, 246), 1F))
+            {
+                graphics.FillPath(fill, path);
+                graphics.DrawPath(border, path);
+            }
+
+            int iconSize = (int)(10F * scale);
+            int iconX = card.Left + (int)(18F * scale);
+            int iconY = card.Top + (int)(22F * scale);
+            using (Brush intranetBrush = new SolidBrush(IntranetColor))
+            using (Brush internetBrush = new SolidBrush(InternetColor))
+            {
+                graphics.FillRectangle(intranetBrush, iconX, iconY + iconSize, iconSize, iconSize);
+                graphics.FillRectangle(internetBrush, iconX + iconSize + 2, iconY, iconSize, (iconSize * 2) + 2);
+            }
+
+            int textLeft = iconX + (iconSize * 2) + (int)(14F * scale);
+            int textWidth = Math.Max(40, card.Right - textLeft - (int)(16F * scale));
+            using (Font titleFont = new Font(this.Font.FontFamily, Math.Max(8.5F, this.Font.Size + 0.5F), FontStyle.Bold, GraphicsUnit.Point))
+            using (Brush titleBrush = new SolidBrush(Color.FromArgb(30, 90, 150)))
+            {
+                graphics.DrawString(
+                    this.NoClassifiedHint,
+                    titleFont,
+                    titleBrush,
+                    new RectangleF(textLeft, iconY - (2F * scale), textWidth, (this.Font.Height + 6F) * scale));
+            }
+
+            using (Brush detailBrush = new SolidBrush(Color.FromArgb(110, 125, 140)))
+            {
+                graphics.DrawString(
+                    this.NoClassifiedDetail,
+                    this.Font,
+                    detailBrush,
+                    new RectangleF(textLeft, iconY + ((this.Font.Height + 4F) * scale), textWidth, (this.Font.Height * 2.5F) * scale));
+            }
+        }
         private void DrawLegend(Graphics graphics, Rectangle plot, float scale)
         {
             int y = this.ClientSize.Height - (int)(15F * scale);
@@ -343,8 +393,20 @@ namespace TrafficView
         {
             base.OnMouseMove(e);
 
-            if (this.groups.Count == 0)
+            bool hasClassified = false;
+            for (int i = 0; i < this.groups.Count; i++)
             {
+                if (this.groups[i].HasClassifiedData)
+                {
+                    hasClassified = true;
+                    break;
+                }
+            }
+
+            if (!hasClassified)
+            {
+                this.lastTooltipIndex = -1;
+                this.toolTip.Hide(this);
                 return;
             }
 
@@ -502,6 +564,7 @@ namespace TrafficView
         }
     }
 }
+
 
 
 

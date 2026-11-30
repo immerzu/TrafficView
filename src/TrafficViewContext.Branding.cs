@@ -65,10 +65,10 @@ namespace TrafficView
             }
 
             Image trimmedLogoImage = TrimMenuLogoImage(logoImage);
-            int logoHeight = Math.Max(48, (int)Math.Round(this.sharedMenu.Font.Height * 4.2D));
+            int logoHeight = Math.Max(40, (int)Math.Round(this.sharedMenu.Font.Height * 2.6D));
             int logoColumnWidth = logoHeight + 6;
-            int panelWidth = Math.Max(260, (int)Math.Round(this.sharedMenu.Font.Height * 21D));
-            int panelHeight = logoHeight + 14;
+            int panelWidth = Math.Max(250, (int)Math.Round(this.sharedMenu.Font.Height * 18D));
+            int panelHeight = logoHeight + 12;
 
             Panel container = new Panel();
             container.Size = new Size(panelWidth, panelHeight);
@@ -118,23 +118,29 @@ namespace TrafficView
             pictureBox.Click += this.CompanyLogo_Click;
             logoPanel.Controls.Add(pictureBox);
 
-            Panel textPanel = new Panel();
+            TableLayoutPanel textPanel = new TableLayoutPanel();
             textPanel.Dock = DockStyle.Fill;
             textPanel.Margin = Padding.Empty;
             textPanel.Padding = new Padding(8, 0, 0, 0);
             textPanel.BackColor = Color.White;
             textPanel.Cursor = Cursors.Hand;
+            textPanel.ColumnCount = 1;
+            textPanel.RowCount = 2;
+            textPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            textPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 55F));
+            textPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 45F));
             textPanel.Click += this.CompanyLogo_Click;
 
             Label titleLabel = new Label();
-            titleLabel.Dock = DockStyle.Top;
-            titleLabel.AutoSize = true;
+            titleLabel.Dock = DockStyle.Fill;
+            titleLabel.AutoSize = false;
+            titleLabel.TextAlign = ContentAlignment.BottomLeft;
             titleLabel.Margin = Padding.Empty;
             titleLabel.Text = GetAssemblyProductName();
             titleLabel.ForeColor = Color.FromArgb(35, 35, 35);
             titleLabel.Font = new Font(
                 this.sharedMenu.Font.FontFamily,
-                this.sharedMenu.Font.Size + 2.2F,
+                this.sharedMenu.Font.Size + 2.0F,
                 FontStyle.Bold,
                 GraphicsUnit.Point);
             titleLabel.BackColor = Color.White;
@@ -142,15 +148,15 @@ namespace TrafficView
             titleLabel.Click += this.CompanyLogo_Click;
 
             Label versionLabel = new Label();
-            versionLabel.Dock = DockStyle.Top;
-            versionLabel.AutoSize = true;
+            versionLabel.Dock = DockStyle.Fill;
+            versionLabel.AutoSize = false;
+            versionLabel.TextAlign = ContentAlignment.TopLeft;
             versionLabel.Margin = Padding.Empty;
-            versionLabel.Padding = new Padding(0, 1, 0, 0);
             versionLabel.Text = string.IsNullOrWhiteSpace(versionText) ? "?" : versionText;
             versionLabel.ForeColor = Color.FromArgb(120, 120, 120);
             versionLabel.Font = new Font(
                 this.sharedMenu.Font.FontFamily,
-                Math.Max(7.5F, this.sharedMenu.Font.Size - 0.5F),
+                Math.Max(7.5F, this.sharedMenu.Font.Size - 0.8F),
                 FontStyle.Regular,
                 GraphicsUnit.Point);
             versionLabel.BackColor = Color.White;
@@ -158,8 +164,8 @@ namespace TrafficView
             versionLabel.Click += this.CompanyLogo_Click;
             this.menuVersionLabel = versionLabel;
 
-            textPanel.Controls.Add(versionLabel);
-            textPanel.Controls.Add(titleLabel);
+            textPanel.Controls.Add(titleLabel, 0, 0);
+            textPanel.Controls.Add(versionLabel, 0, 1);
             panel.Controls.Add(logoPanel, 0, 0);
             panel.Controls.Add(textPanel, 1, 0);
             container.Controls.Add(panel);
@@ -401,4 +407,6 @@ namespace TrafficView
         }
     }
 }
+
+
 

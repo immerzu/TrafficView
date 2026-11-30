@@ -17,6 +17,8 @@ namespace TrafficView
 
             this.popupForm.SuspendTopMostEnforcement();
             this.UpdateMenuState();
+            this.sharedMenu.PerformLayout();
+            this.ApplyMenuRoundedRegion();
         }
 
         private void Menu_Closed(object sender, ToolStripDropDownClosedEventArgs e)
@@ -526,5 +528,6 @@ namespace TrafficView
         }
     }
 }
+
 
 

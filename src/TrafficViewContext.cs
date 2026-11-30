@@ -86,6 +86,8 @@ namespace TrafficView
             this.sharedMenu.Renderer = new TrafficViewMenuRenderer();
             this.sharedMenu.ShowImageMargin = false;
             this.sharedMenu.Padding = new Padding(4, 4, 4, 4);
+            this.sharedMenu.SizeChanged += delegate { this.ApplyMenuRoundedCorners(); };
+            this.sharedMenu.Opened += delegate { this.ApplyMenuRoundedCorners(); };
             this.sharedMenu.Font = new Font(
                 "Segoe UI",
                 9F,
@@ -310,6 +312,9 @@ namespace TrafficView
     }
 
 }
+
+
+
 
 
 
