@@ -6,12 +6,14 @@ using System.Windows.Forms;
 namespace TrafficView
 {
     /// <summary>
-    /// Moderne, abgerundete Schaltflaeche mit dezentem Farbverlauf und Lichtkante.
+    /// Vollstaendig selbst gezeichnete Schaltflaeche ohne native Button-Rahmen.
+    /// Heller Verlauf, sanfte Rundung, Lichtkante und leichter 3D-Eindruck.
     /// </summary>
-    internal sealed class UsageActionButton : Button
+    internal sealed class UsageActionButton : Control, IButtonControl
     {
         private bool hovered;
         private bool pressed;
+        private bool isDefault;
 
         internal UsageActionButton()
         {
@@ -19,14 +21,40 @@ namespace TrafficView
                 ControlStyles.UserPaint |
                 ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.OptimizedDoubleBuffer |
-                ControlStyles.ResizeRedraw,
+                ControlStyles.ResizeRedraw |
+                ControlStyles.Selectable,
                 true);
-            this.FlatStyle = FlatStyle.Flat;
-            this.FlatAppearance.BorderSize = 0;
-            this.BackColor = Color.White;
-            this.ForeColor = Color.FromArgb(31, 41, 55);
+            this.TabStop = true;
             this.Cursor = Cursors.Hand;
-            this.UseVisualStyleBackColor = false;
+            this.BackColor = Color.FromArgb(250, 251, 253);
+            this.ForeColor = Color.FromArgb(31, 41, 55);
+            this.AccessibleRole = AccessibleRole.PushButton;
+        }
+
+        public DialogResult DialogResult { get; set; }
+
+        public void NotifyDefault(bool value)
+        {
+            if (this.isDefault != value)
+            {
+                this.isDefault = value;
+                this.Invalidate();
+            }
+        }
+
+        public void PerformClick()
+        {
+            if (this.Enabled)
+            {
+                this.OnClick(EventArgs.Empty);
+            }
+        }
+
+        protected override void OnTextChanged(EventArgs e)
+        {
+            base.OnTextChanged(e);
+            this.AccessibleName = this.Text;
+            this.Invalidate();
         }
 
         protected override void OnMouseEnter(EventArgs e)
@@ -44,53 +72,97 @@ namespace TrafficView
             base.OnMouseLeave(e);
         }
 
-        protected override void OnMouseDown(MouseEventArgs mevent)
+        protected override void OnMouseDown(MouseEventArgs e)
         {
-            if (mevent.Button == MouseButtons.Left)
+            if (e.Button == MouseButtons.Left)
             {
                 this.pressed = true;
+                this.Focus();
                 this.Invalidate();
             }
 
-            base.OnMouseDown(mevent);
+            base.OnMouseDown(e);
         }
 
-        protected override void OnMouseUp(MouseEventArgs mevent)
+        protected override void OnMouseUp(MouseEventArgs e)
         {
-            this.pressed = false;
+            if (e.Button == MouseButtons.Left && this.pressed)
+            {
+                this.pressed = false;
+                this.Invalidate();
+                if (this.ClientRectangle.Contains(e.Location))
+                {
+                    this.PerformClick();
+                }
+            }
+
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+            {
+                this.pressed = true;
+                this.Invalidate();
+                e.Handled = true;
+            }
+
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+            {
+                this.pressed = false;
+                this.Invalidate();
+                this.PerformClick();
+                e.Handled = true;
+            }
+
+            base.OnKeyUp(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
             this.Invalidate();
-            base.OnMouseUp(mevent);
+            base.OnGotFocus(e);
         }
 
-        protected override void OnResize(EventArgs e)
+        protected override void OnLostFocus(EventArgs e)
         {
-            base.OnResize(e);
-            this.ApplyRoundedRegion();
+            this.Invalidate();
+            base.OnLostFocus(e);
         }
 
-        protected override void OnPaint(PaintEventArgs pevent)
+        protected override void OnPaint(PaintEventArgs e)
         {
-            Graphics graphics = pevent.Graphics;
+            Graphics graphics = e.Graphics;
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
             float scale = this.DeviceDpi > 0 ? this.DeviceDpi / 96F : 1F;
-            int inset = Math.Max(1, (int)(2F * scale));
-            Rectangle bounds = new Rectangle(inset, inset, this.ClientSize.Width - (inset * 2), this.ClientSize.Height - (inset * 2) - 1);
-            if (bounds.Width <= 2 || bounds.Height <= 2)
-            {
-                return;
-            }
-
+            Rectangle bounds = new Rectangle(1, 1, Math.Max(2, this.ClientSize.Width - 3), Math.Max(2, this.ClientSize.Height - 3));
             int radius = Math.Max(3, (int)(4F * scale));
-            Color top = this.pressed
-                ? Color.FromArgb(220, 226, 234)
-                : (this.hovered ? Color.FromArgb(243, 246, 250) : Color.White);
-            Color bottom = this.pressed
-                ? Color.FromArgb(220, 226, 234)
-                : (this.hovered ? Color.FromArgb(243, 246, 250) : Color.FromArgb(230, 235, 241));
 
-
+            Color top;
+            Color bottom;
+            if (this.pressed)
+            {
+                top = Color.FromArgb(214, 221, 230);
+                bottom = Color.FromArgb(206, 214, 224);
+            }
+            else if (this.hovered)
+            {
+                top = Color.FromArgb(247, 249, 252);
+                bottom = Color.FromArgb(238, 242, 247);
+            }
+            else
+            {
+                top = Color.White;
+                bottom = Color.FromArgb(230, 235, 241);
+            }
 
             using (GraphicsPath path = RoundedPathFactory.Create(bounds, radius))
             {
@@ -99,18 +171,24 @@ namespace TrafficView
                     graphics.FillPath(brush, path);
                 }
 
-                using (Pen border = new Pen(Color.FromArgb(220, 228, 238), 1F))
+                // Leichter 3D-Eindruck: helle Lichtkante oben, dezente Schattenkante unten.
+                using (Pen topLight = new Pen(Color.FromArgb(245, Color.White), 1F))
+                {
+                    graphics.DrawLine(topLight, bounds.Left + radius, bounds.Top + 1, bounds.Right - radius, bounds.Top + 1);
+                }
+
+                using (Pen bottomShade = new Pen(Color.FromArgb(222, 229, 237), 1F))
+                {
+                    graphics.DrawLine(bottomShade, bounds.Left + radius, bounds.Bottom - 1, bounds.Right - radius, bounds.Bottom - 1);
+                }
+
+                using (Pen border = new Pen(this.Focused ? Color.FromArgb(150, 190, 230) : Color.FromArgb(214, 222, 232), 1F))
                 {
                     graphics.DrawPath(border, path);
                 }
-
-                using (Pen highlight = new Pen(Color.FromArgb(220, Color.White), 1F))
-                {
-                    graphics.DrawLine(highlight, bounds.Left + radius, bounds.Top + 1, bounds.Right - radius, bounds.Top + 1);
-                }
             }
 
-            Rectangle textBounds = new Rectangle(4, 0, this.ClientSize.Width - 8, this.ClientSize.Height);
+            Rectangle textBounds = new Rectangle(6, 0, Math.Max(4, this.ClientSize.Width - 12), this.ClientSize.Height);
             Color textColor = this.Enabled ? this.ForeColor : Color.FromArgb(160, 160, 160);
             TextRenderer.DrawText(
                 graphics,
@@ -120,32 +198,6 @@ namespace TrafficView
                 textColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
-
-        private void ApplyRoundedRegion()
-        {
-            if (this.ClientSize.Width <= 2 || this.ClientSize.Height <= 2)
-            {
-                return;
-            }
-
-            float scale = this.DeviceDpi > 0 ? this.DeviceDpi / 96F : 1F;
-            int radius = Math.Max(3, (int)(4F * scale));
-            using (GraphicsPath path = RoundedPathFactory.Create(new Rectangle(0, 0, this.ClientSize.Width, this.ClientSize.Height), radius))
-            {
-                Region old = this.Region;
-                this.Region = new Region(path);
-                if (old != null)
-                {
-                    old.Dispose();
-                }
-            }
-        }
     }
 }
-
-
-
-
-
-
 

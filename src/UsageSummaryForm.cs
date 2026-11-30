@@ -107,9 +107,9 @@ namespace TrafficView
         private readonly UsageBarChart weeklyChart;
         private readonly ComboBox dailyModeCombo;
         private readonly ComboBox weeklyModeCombo;
-        private readonly Button exportButton;
-        private readonly Button clearButton;
-        private readonly Button okButton;
+        private UsageActionButton exportButton;
+        private UsageActionButton clearButton;
+        private UsageActionButton okButton;
         private readonly Timer refreshTimer;
         private readonly Font boldFont;
         private int loadedMonthKey;
@@ -282,27 +282,7 @@ namespace TrafficView
             AttachPageContent(this.dailyPage, CreateChartPage(this.dailyModeCombo, this.dailyChart), this.dailyPeriodLabel);
             AttachPageContent(this.weeklyPage, CreateChartPage(this.weeklyModeCombo, this.weeklyChart), this.weeklyPeriodLabel);
 
-            FlowLayoutPanel buttons = new FlowLayoutPanel();
-            buttons.Dock = DockStyle.Bottom;
-            buttons.FlowDirection = FlowDirection.RightToLeft;
-            buttons.WrapContents = false;
-            buttons.AutoSize = false;
-            buttons.BackColor = Color.White;
-            buttons.Height = Math.Max(S(46), this.Font.Height + S(16));
-            buttons.Padding = new Padding(0, S(6), 0, 0);
-            buttons.Margin = new Padding(0);
-            this.okButton = CreateButton("UsageWindow.Ok", "OK", 90);
-            this.okButton.Click += delegate { this.Close(); };
-            this.clearButton = CreateButton("UsageWindow.Clear", "Verbrauchsdaten loeschen", 200);
-            this.clearButton.Click += this.ClearButton_Click;
-            this.exportButton = CreateButton("UsageWindow.ExportCsv", "CSV exportieren...", 160);
-            this.exportButton.Click += this.ExportButton_Click;
-            this.AcceptButton = this.okButton;
-            this.CancelButton = this.okButton;
-            buttons.Controls.Add(this.okButton);
-            buttons.Controls.Add(this.clearButton);
-            buttons.Controls.Add(this.exportButton);
-
+            FlowLayoutPanel buttons = CreateActionBar();
             header.Controls.Add(this.adapterValueLabel);
             this.adapterValueLabel.Location = new Point(0, S(2));
 
@@ -496,23 +476,48 @@ namespace TrafficView
             return page;
         }
 
-        private Button CreateButton(string key, string fallback, int width)
+        private FlowLayoutPanel CreateActionBar()
         {
-            Button button = new UsageActionButton();
+            FlowLayoutPanel panel = new FlowLayoutPanel();
+            panel.Dock = DockStyle.Bottom;
+            panel.FlowDirection = FlowDirection.RightToLeft;
+            panel.WrapContents = false;
+            panel.AutoSize = false;
+            panel.BackColor = Color.FromArgb(250, 251, 253);
+            panel.Margin = new Padding(0);
+            panel.Padding = new Padding(0, S(4), 0, 0);
+            panel.Height = S(30) + S(4);
+
+            this.okButton = CreateActionButton("UsageWindow.Ok", "OK", 90);
+            this.okButton.Click += delegate { this.Close(); };
+            this.clearButton = CreateActionButton("UsageWindow.Clear", "Verbrauchsdaten loeschen", 200);
+            this.clearButton.Click += this.ClearButton_Click;
+            this.exportButton = CreateActionButton("UsageWindow.ExportCsv", "CSV exportieren...", 160);
+            this.exportButton.Click += this.ExportButton_Click;
+
+            panel.Controls.Add(this.okButton);
+            panel.Controls.Add(this.clearButton);
+            panel.Controls.Add(this.exportButton);
+
+            this.AcceptButton = this.okButton;
+            this.CancelButton = this.okButton;
+            return panel;
+        }
+
+        private UsageActionButton CreateActionButton(string key, string fallback, int minimumWidth)
+        {
+            UsageActionButton button = new UsageActionButton();
             button.Text = UiLanguage.Get(key, fallback);
-            button.AutoSize = true;
-            button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             int textWidth = TextRenderer.MeasureText(
                 button.Text,
                 this.Font,
                 Size.Empty,
                 TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
-            int minWidth = Math.Max(S(width), textWidth + S(34));
-            button.MinimumSize = new Size(minWidth, S(30));
+            button.Size = new Size(Math.Max(S(minimumWidth), textWidth + S(34)), S(30));
             button.Margin = new Padding(6, 0, 0, 0);
+            button.AccessibleName = button.Text;
             return button;
         }
-
         private void LoadData()
         {
             UsageWindowData data = this.loadUsageWindowData != null ? this.loadUsageWindowData() : null;
@@ -848,6 +853,9 @@ namespace TrafficView
         }
     }
 }
+
+
+
 
 
 
