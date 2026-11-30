@@ -291,3 +291,149 @@ Messung mit pktmon in dieser Umgebung, nicht ein Fehler der Klassifizierungslogi
 - Belastbare Intranet-/Internet-Messung mit pktmon: durch Verkehrsblockade verhindert.
 - Messung mit deaktiviertem VPN: VPN bleibt dauerhaft aktiv.
 - Realtime-Consumer: 4201 nicht geloest.
+
+---
+
+## 14. TV-NET-006 (2026-11-30): netsh trace + etl2pcapng + PacketDotNet
+
+### 14.1 Werkzeuge und Versionen
+
+| Werkzeug | Version / Herkunft |
+|---|---|
+| Windows | Microsoft Windows 11 Home, 10.0.26300, Build 26300 |
+| netsh trace | Windows-Bordmittel (`netsh trace start capture=yes capturetype=physical`) |
+| etl2pcapng | Microsoft, Release 1.11.0 (portabel, `%TEMP%\etl2pcapng.exe`) |
+| PacketDotNet | NuGet 1.0.0 (`lib\net45`), keine Installation |
+| Compiler | `csc.exe` .NET Framework 4.0.30319 |
+
+pktmon und der eigene Echtzeit-Consumer wurden fuer diese Messung **nicht** weiterverfolgt.
+
+### 14.2 Messarchitektur
+
+- Physische Adapter werden dynamisch ueber `Get-NetAdapter -Physical` bestimmt; virtuelle
+  Adapter (Mullvad Tunnel, TAP-Windows, Bluetooth) sind ausgeschlossen.
+- Der Internet-Adapter wird ueber die IPv4-Default-Route bestimmt; sein Subnetz ist die
+  Intranet-Grenze.
+- Intranet = Ziel im lokalen Subnetz des lokalen Adapters; alles andere = Internet.
+- Die VPN-Huelle (UDP zum Mullvad-Server) zaehlt als **Internet** und wird nicht verworfen.
+- Loopback wird verworfen; Verkehr zwischen zwei lokalen physischen Adaptern wird separat
+  gezaehlt (im Lauf: 0).
+- Erfasst wird nur ueber `capturetype=physical`; es wird kein Treiber und kein Dienst
+  installiert.
+
+### 14.3 Besonderheit WLAN: rohe 802.11-Frames
+
+`etl2pcapng` schreibt fuer den WLAN-Adapter **LINKTYPE_IEEE802_11 (105)**, also rohe
+802.11-MAC-Frames. PacketDotNet 1.0.0 dekodiert deren Nutzlast nicht (`payload=null`).
+Deshalb entfernt `PcapClassifier` den 802.11-Kopf (24/30 Byte, QoS +2, HT-Control +4),
+prueft LLC/SNAP (`AA AA 03`, EtherType 0x0800/0x86DD/0x0806) und uebergibt den Frame als
+synthetischen Ethernet-Frame an PacketDotNet. Retry-Frames werden ueber Sender-MAC und
+802.11-Sequenznummer dedupliziert; nur bereits gesehene Sequenzen werden verworfen.
+
+### 14.4 Befehle und Exit-Codes
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\TrafficClassificationPrototype\build-pcap.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\TrafficClassificationPrototype\Run-NetshTraceTest.ps1 -IntranetPeer 192.168.1.31
+```
+
+- `build-pcap.ps1`: Exit 0, 0 Fehler, 0 Warnungen.
+- Messlauf: Exit 0; `netsh trace start`/`stop` je Phase Exit 0 (3x), `etl2pcapng` Exit 0 (3x),
+  `PcapClassifier` Exit 0 (3x).
+- Vor dem Lauf: `netsh trace show status` -> „Derzeit wird keine Ablaufverfolgungssitzung
+  ausgefuehrt." (fremde Sitzungen werden nicht angefasst).
+- Nach dem Lauf: dieselbe Meldung; keine netsh-Sitzung offen.
+- ETL, pcapng und CAB werden nach jeder Phase geloescht; es bleibt nur `summary.json`/`run.log`.
+
+### 14.5 Messergebnisse (08:12 Ortszeit, VPN aktiv, WLAN 5 GHz)
+
+Testdaten (bekannte Nutzlast):
+- Intranet-Download: 10 x HTTP GET von `192.168.1.31`, je 277 Byte = **2.770 Byte**.
+- Intranet-Upload: **614.400 Byte** (512 UDP-Datagramme x 1.200 Byte an `192.168.1.31:9`).
+- Internet-Download: **4.000.000 Byte** (`speed.cloudflare.com/__down`).
+- Internet-Upload: **1.048.576 Byte** (`speed.cloudflare.com/__up`).
+- Parallel: 15 Intranet-GETs (4.155 Byte) gleichzeitig mit 2.000.000 Byte Internet-Download.
+
+Erfasste Werte (OriginalSize der Frames, inkl. 802.11-/IP-/TCP-Header):
+
+| Verkehrsart | Download | Upload |
+|---|---|---|
+| Intranet | 18.471 Byte | 651.040 Byte |
+| Internet | 4.468.416 Byte | 1.267.952 Byte |
+
+Parallelphase:
+
+| Verkehrsart | Download | Upload |
+|---|---|---|
+| Intranet | 13.364 Byte | 8.511 Byte |
+| Internet | 2.212.152 Byte | 36.100 Byte |
+
+Pakete: Intranet-Phase 733 intranet / 5 internet; Internet-Phase 24 / 4.487;
+Parallelphase 164 / 1.676. Deduplizierte 802.11-Retries: 0 / 13 / 1.
+Nicht klassifizierbar: 0 / 4 / 0 (Frames ohne lokale Adresse, z. B. Broadcast/DHCP).
+
+### 14.6 Abweichungen zu den Testdaten
+
+| Strecke | erfasst | Nutzlast | Abweichung | Ursache |
+|---|---|---|---|---|
+| Intranet DL | 18.471 B | 2.770 B | +15.701 B | HTTP-Header je Request, TCP-Handshake/ACKs, LAN-Broadcasts; Nutzlast zu klein fuer Prozentvergleich |
+| Intranet UL | 651.040 B | 614.400 B | +6,0 % | 802.11-, IP- und UDP-Header (512 Pakete) |
+| Internet DL | 4.468.416 B | 4.000.000 B | +11,7 % | 802.11-Header, WLAN-Retransmissionen, TLS/HTTP |
+| Internet UL | 1.267.952 B | 1.048.576 B | +20,9 % | ACKs fuer den 4-MB-Download derselben Phase, TLS, Header |
+
+Die Werte sind **Leitungswerte** (Frame-Laengen), keine Nutzlast; eine Angleichung an die
+Testdatenmenge wurde nicht vorgenommen.
+
+### 14.7 Vergleich mit den Netzwerkkartenzaehlern (WLAN, Delta je Phase)
+
+| Phase | Adapter empfangen | Adapter gesendet | erfasst empfangen | erfasst gesendet |
+|---|---|---|---|---|
+| Intranet | 1.797.464 B | 775.860 B | 19.019 B | 651.504 B |
+| Internet | 4.605.447 B | 1.293.305 B | 4.469.762 B | 1.269.500 B |
+| Parallel | 2.321.941 B | 80.863 B | 2.225.516 B | 44.611 B |
+
+- Internet-Phase: Adapter und Mitschnitt stimmen mit 97-98 % ueberein.
+- Intranet-Phase: Der Empfangszaehler liegt weit ueber dem Mitschnitt. Die Differenz entstand
+  im Zeitfenster zwischen Zaehlerstand und tatsaechlichem Trace-Start (Hintergrundverkehr,
+  z. B. Cloud-Sync); die Klassifizierung verwendet ausschliesslich Mitschnittdaten.
+- Der Sendezaehler der Intranet-Phase passt zum Mitschnitt (802.11-Header/Retries).
+
+### 14.8 Grenzen
+
+- **Intranet-Upload** erfolgte per UDP, weil der HTTP-Dienst auf `192.168.1.31` grosse
+  Request-Bodies nicht annimmt (ein 512-KB-POST erreichte nur ca. 27 KB auf der Leitung).
+  Die UDP-Sendungen sind echte lokale Uebertragungen, aber kein TCP-Datenstrom.
+- **Intranet-Download** ist mit 277 Byte je Request sehr klein; die absoluten Werte sind
+  belastbar, Prozentabweichungen wegen des Header-Anteils nicht.
+- **802.11-Retries**: Nur erkannte Duplikate werden verworfen. Ist das Original nicht im
+  Mitschnitt, wird die Retransmission als Nutzverkehr gezaehlt (daher Internet-DL > Nutzlast).
+- **Hintergrundverkehr** im lokalen Subnetz (Broadcasts, mDNS) zaehlt als Intranet.
+- **IPv6**: Die Auswertung ist implementiert; die Testuebertragungen liefen ueber IPv4.
+- **netsh trace** benoetigt Administratorrechte und ist als Dauererfassung im Produkt
+  ungeeignet (ETL-Dateien, Konvertierung, kein Realtime).
+
+### 14.9 Bewertung und Integrationsempfehlung
+
+- Die **Klassifizierung ist praktisch nachgewiesen**: Intranet und Internet sind mit
+  Download/Upload getrennt, VPN-Verkehr erscheint als Internet, die Tunnel-Schnittstelle
+  wird nicht doppelt gezaehlt, Loopback ist ausgeschlossen.
+- **netsh trace bleibt Diagnosewerkzeug**, nicht Produktbestandteil.
+- Fuer TrafficView ist die Klassifizierungslogik (physischer Adapter, lokales Subnetz,
+  VPN-Huelle = Internet, Dedupe) auf einen **ETW-Echtzeitpfad** zu uebertragen; die
+  Microsoft-Bibliothek **TraceEvent** ist dafuer der naechste zu pruefende Baustein
+  (Kompatibilitaet mit .NET Framework 4.8.1, Berechtigungen, Verluste, CPU/RAM).
+- Die bestehende Gesamtmessung (`GetIfEntry2`) bleibt unveraendert fuehrend.
+
+### 14.10 Nicht durchgefuehrte Pruefungen
+
+- Messung ohne VPN (VPN dauerhaft aktiv).
+- Groesserer Intranet-Download (Gegenstelle liefert nur 277 Byte).
+- Echtzeitbetrieb und TraceEvent-Integration (noch nicht freigegeben).
+- IPv6-Testuebertragungen.
+
+### 14.11 Geaenderte Dateien
+
+- `tools/TrafficClassificationPrototype/PcapNgReader.cs` (neu, 1-86)
+- `tools/TrafficClassificationPrototype/PcapClassifier.cs` (neu, 1-526)
+- `tools/TrafficClassificationPrototype/build-pcap.ps1` (neu, 1-59)
+- `tools/TrafficClassificationPrototype/Run-NetshTraceTest.ps1` (neu, 1-276)

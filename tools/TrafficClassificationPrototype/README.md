@@ -64,3 +64,24 @@ TrafficClassificationPrototype.exe --collect --seconds 12 [--csv ergebnis.csv] [
   TCP-Copy (18/34), Connect/Disconnect und Fehler werden verworfen, damit nichts doppelt
   zaehlt.
 - Es werden keine IP-Adressen, Partner oder Paketinhalte gespeichert.
+
+## Paketbasierte Messung (TV-NET-006, netsh trace)
+
+Zusaetzlich zum ETW-Pfad gibt es eine paketbasierte Messung mit Windows-Bordmitteln.
+Sie braucht Administratorrechte und laeuft nur im Prototyp, nicht im Produkt.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build-pcap.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Run-NetshTraceTest.ps1 -IntranetPeer 192.168.1.31
+```
+
+- `Run-NetshTraceTest.ps1` erfasst drei kurze Phasen (Intranet, Internet, parallel) ueber
+  `netsh trace start capture=yes capturetype=physical`, konvertiert mit Microsoft
+  `etl2pcapng` (muss als `%TEMP%\etl2pcapng.exe` vorliegen) und wertet mit
+  `bin\PcapClassifier.exe` aus.
+- Physische Adapter kommen aus `Get-NetAdapter -Physical`; die virtuelle VPN-Schnittstelle
+  wird nicht erfasst, die VPN-Huelle zaehlt als Internet.
+- Ergebnisse: `%TEMP%\TrafficNetshTest\summary.json`; ETL, pcapng und CAB werden geloescht.
+- WLAN liefert rohe 802.11-Frames (LINKTYPE 105); `PcapClassifier` entfernt den MAC-Kopf,
+  dedupliziert Retries ueber Sender-MAC und Sequenznummer und nutzt `OriginalLength`.
+- Details und Messwerte: `docs/audit/TRAFFIC_CLASSIFICATION_FEASIBILITY.md`, Abschnitt 14.
