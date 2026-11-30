@@ -44,6 +44,7 @@ function New-ReleaseSandbox {
     Copy-RepoItem -RelativePath "ReleaseCommon.ps1" -TargetRoot $TargetRoot
     Copy-RepoItem -RelativePath "README.md" -TargetRoot $TargetRoot
     Copy-RepoItem -RelativePath "src\AssemblyInfo.cs" -TargetRoot $TargetRoot
+    Copy-RepoItem -RelativePath "Capture\AssemblyInfo.cs" -TargetRoot $TargetRoot
 
     $distTarget = Join-Path $TargetRoot "dist"
     New-Item -ItemType Directory -Force -Path $distTarget | Out-Null
@@ -385,4 +386,5 @@ finally {
 
 Write-Host ""
 Write-Host "Release-Sicherheits-Tests bestanden."
+
 
