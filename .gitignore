@@ -8,6 +8,10 @@ _build_staging/
 dist/TrafficView/
 dist/TrafficView.new.exe
 dist/TrafficView.exe
+dist/TrafficView.Capture.exe
+dist/Microsoft.Diagnostics.Tracing.TraceEvent.dll
+dist/Microsoft.Diagnostics.FastSerialization.dll
+dist/OSExtensions.dll
 dist/TrafficView.settings.ini
 dist/*.bak_*
 dist/*.ini_
@@ -44,4 +48,5 @@ dist/TrafficView.exitwarnung.txt
 *.build_backup
 *.txt_
 .reasonix/
+
 
