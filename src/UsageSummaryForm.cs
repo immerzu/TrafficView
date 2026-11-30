@@ -145,8 +145,8 @@ namespace TrafficView
             this.MinimizeBox = false;
             this.ShowInTaskbar = false;
             this.StartPosition = FormStartPosition.CenterParent;
-            this.ClientSize = new Size((int)Math.Round(800F * this.uiScale), (int)Math.Round(760F * this.uiScale));
-            this.BackColor = Color.White;
+            this.ClientSize = new Size((int)Math.Round(800F * this.uiScale), (int)Math.Round(680F * this.uiScale));
+            this.BackColor = Color.FromArgb(250, 251, 253);
             this.boldFont = new Font(this.Font, FontStyle.Bold);
 
             this.Padding = new Padding(S(12), S(10), S(12), S(10));
@@ -508,7 +508,7 @@ namespace TrafficView
                 Size.Empty,
                 TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
             int minWidth = Math.Max(S(width), textWidth + S(34));
-            button.MinimumSize = new Size(minWidth, Math.Max(S(30), this.Font.Height + S(14)));
+            button.MinimumSize = new Size(minWidth, S(30));
             button.Margin = new Padding(6, 0, 0, 0);
             return button;
         }
@@ -721,9 +721,9 @@ namespace TrafficView
         {
             float scale = this.DeviceDpi > 0 ? this.DeviceDpi / 96F : 1F;
             int lineHeight = GetLineHeight();
-            int headerHeight = lineHeight + 10;
-            int groupHeight = lineHeight + 7;
-            int dataHeight = lineHeight + 5;
+            int headerHeight = lineHeight + 7;
+            int groupHeight = lineHeight + 5;
+            int dataHeight = lineHeight + 3;
             this.usageGrid.RowStyles[0].Height = headerHeight;
             for (int row = 1; row < 13; row++)
             {
@@ -848,6 +848,10 @@ namespace TrafficView
         }
     }
 }
+
+
+
+
 
 
 

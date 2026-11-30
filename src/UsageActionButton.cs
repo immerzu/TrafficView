@@ -22,10 +22,9 @@ namespace TrafficView
                 ControlStyles.ResizeRedraw,
                 true);
             this.FlatStyle = FlatStyle.Flat;
-            this.FlatAppearance.BorderSize = 1;
-            this.FlatAppearance.BorderColor = Color.FromArgb(201, 208, 217);
+            this.FlatAppearance.BorderSize = 0;
             this.BackColor = Color.White;
-            this.ForeColor = Color.FromArgb(26, 58, 92);
+            this.ForeColor = Color.FromArgb(31, 41, 55);
             this.Cursor = Cursors.Hand;
             this.UseVisualStyleBackColor = false;
         }
@@ -91,11 +90,24 @@ namespace TrafficView
                 ? Color.FromArgb(220, 226, 234)
                 : (this.hovered ? Color.FromArgb(243, 246, 250) : Color.FromArgb(230, 235, 241));
 
+            using (GraphicsPath shadowPath = RoundedPathFactory.Create(
+                new Rectangle(bounds.Left, bounds.Top + 1, bounds.Width, bounds.Height),
+                radius))
+            using (Brush shadow = new SolidBrush(Color.FromArgb(28, 0, 0, 0)))
+            {
+                graphics.FillPath(shadow, shadowPath);
+            }
+
             using (GraphicsPath path = RoundedPathFactory.Create(bounds, radius))
             {
                 using (LinearGradientBrush brush = new LinearGradientBrush(bounds, top, bottom, LinearGradientMode.Vertical))
                 {
                     graphics.FillPath(brush, path);
+                }
+
+                using (Pen border = new Pen(Color.FromArgb(220, 228, 238), 1F))
+                {
+                    graphics.DrawPath(border, path);
                 }
 
                 using (Pen highlight = new Pen(Color.FromArgb(220, Color.White), 1F))
@@ -136,6 +148,8 @@ namespace TrafficView
         }
     }
 }
+
+
 
 
 
