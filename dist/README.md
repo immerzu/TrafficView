@@ -1,4 +1,4 @@
-# TrafficView 1.4.46
+# TrafficView 1.4.47
 ## Deutsch
 
 TrafficView erlaubt im Normalbetrieb nur eine aktive Instanz. Ein zweiter Start zeigt nur einen Hinweis und laesst die bereits laufende Instanz weiterarbeiten.
@@ -68,10 +68,10 @@ Die Ausgabe landet standardmaessig im Ordner `01_Ausgabe` neben dem Repository (
 Jedes Portable-ZIP wird von einer `.sha256`-Datei begleitet. Nach dem Download kann die ZIP-Integritaet wie folgt geprueft werden:
 
 ```powershell
-Get-FileHash .\TrafficView_Portable_1.4.46.zip -Algorithm SHA256
+Get-FileHash .\TrafficView_Portable_1.4.47.zip -Algorithm SHA256
 ```
 
-Der ausgegebene Hash muss mit dem Inhalt von `TrafficView_Portable_1.4.46.zip.sha256` uebereinstimmen.
+Der ausgegebene Hash muss mit dem Inhalt von `TrafficView_Portable_1.4.47.zip.sha256` uebereinstimmen.
 
 ### Alles pruefen
 
@@ -98,7 +98,7 @@ Eine Sicherung kann bei Bedarf mit `-Mode Restore -BackupPath <BackupOrdner>` wi
 Versionsnummern werden mit einem Skript konsistent in README und AssemblyInfo aktualisiert:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.46
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.47
 ```
 
 Vor einem Release sollte zusaetzlich die manuelle UI-Checkliste unter `docs\ui-release-checklist.md` abgearbeitet und das Ergebnis in `docs\manual-test-log.md` notiert werden.
@@ -154,7 +154,7 @@ Restore a backup with `-Mode Restore -BackupPath <BackupFolder>` when needed.
 Version numbers are updated consistently in README files and AssemblyInfo with:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.46
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.47
 ```
 
 Before publishing a release, also walk through `docs\ui-release-checklist.md` and note the result in `docs\manual-test-log.md`.
