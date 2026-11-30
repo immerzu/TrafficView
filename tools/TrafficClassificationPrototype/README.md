@@ -85,3 +85,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Run-NetshTraceTest.ps1 -In
 - WLAN liefert rohe 802.11-Frames (LINKTYPE 105); `PcapClassifier` entfernt den MAC-Kopf,
   dedupliziert Retries ueber Sender-MAC und Sequenznummer und nutzt `OriginalLength`.
 - Details und Messwerte: `docs/audit/TRAFFIC_CLASSIFICATION_FEASIBILITY.md`, Abschnitt 14.
+
+## Echtzeitmessung (TV-NET-007, TraceEvent)
+
+Kontinuierliche Erfassung ueber `Microsoft-Windows-NDIS-PacketCapture` mit
+`Microsoft.Diagnostics.Tracing.TraceEvent` 2.0.49. Keine ETL/XML/PCAP-Dateien.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build-realtime.ps1
+.\bin\RealtimeNdisPrototype.exe --selftest
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Run-RealtimeTest.ps1 -IntranetPeer 192.168.1.31
+```
+
+- `build-realtime.ps1` laedt TraceEvent 2.0.49 (net45) nach `%TEMP%` und kopiert
+  TraceEvent.dll, FastSerialization.dll und OSExtensions.dll nach `bin\`.
+- `--selftest` prueft Ethernet/IPv4, Ethernet/IPv6 und 802.11/IPv6.
+- `Run-RealtimeTest.ps1` misst drei Phasen (Intranet, Internet, parallel) und prueft
+  den Neustart; Ergebnis in `%TEMP%\TrafficRealtimeTest\summary.json`.
+- Administratorrechte erforderlich; ohne Admin endet der Prototyp mit Exit 2.
+- Nur physische Adapter (IfIndex-Liste aus `Get-NetAdapter -Physical`); VPN-Huelle
+  zaehlt als Internet, der Tunnel-Adapter wird nicht erfasst.
+- Details und Messwerte: `docs/audit/TRAFFIC_CLASSIFICATION_FEASIBILITY.md`, Abschnitt 15.

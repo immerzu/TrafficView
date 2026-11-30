@@ -437,3 +437,173 @@ Testdatenmenge wurde nicht vorgenommen.
 - `tools/TrafficClassificationPrototype/PcapClassifier.cs` (neu, 1-526)
 - `tools/TrafficClassificationPrototype/build-pcap.ps1` (neu, 1-59)
 - `tools/TrafficClassificationPrototype/Run-NetshTraceTest.ps1` (neu, 1-276)
+
+---
+
+## 15. TV-NET-007 (2026-11-30): Echtzeitmessung mit Microsoft TraceEvent
+
+### 15.1 Bibliothek und Version
+
+| Baustein | Version / Groesse |
+|---|---|
+| Microsoft.Diagnostics.Tracing.TraceEvent | 2.0.49, `lib\net45`, 2.857.856 Byte |
+| Microsoft.Diagnostics.FastSerialization | 2.0.49, 52.816 Byte |
+| OSExtensions (TraceEvent-Abhaengigkeit) | 2.0.49, 32.496 Byte |
+| Lizenz | MIT (perfview) |
+| Ziel | .NET Framework 4.8.1 (mit `csc.exe` 4.0.30319 gebaut) |
+
+TraceEvent 3.x/4.x liefern nur `netstandard2.0`; fuer .NET Framework 4.8.1 wurde
+deshalb die letzte Version mit direktem `net45`-Ziel gewaehlt (keine
+netstandard-Abhaengigkeitskette).
+
+**Wichtig:** `OSExtensions.dll` muss mit ausgeliefert werden. Fehlt sie, wirft
+`TraceEventSession.Stop()` eine `FileNotFoundException`, die ETW-Sitzung bleibt im
+System haengen. Beim ersten Lauf sind dadurch 15 eigene Sitzungen liegen geblieben;
+sie wurden mit `logman stop <Name> -ets` beendet. Mit `OSExtensions.dll` im
+Programmverzeichnis entfernt `Stop()` die Sitzung zuverlaessig (geprueft: keine
+`TrafficViewNdisRealtime-*`-Sitzung nach dem Lauf).
+
+### 15.2 Erfassung
+
+- Provider: `Microsoft-Windows-NDIS-PacketCapture`, GUID
+  `{2ED6006E-4729-4609-B423-3EE7BCD678EF}`, Level Verbose, alle Keywords.
+- Eine Provider-Filterkonfiguration ist **nicht** erforderlich; der Provider liefert
+  ohne Filter alle Pakete. Die Einschraenkung auf physische Adapter erfolgt im
+  Auswerter ueber `LowerIfIndex` (Liste aus `Get-NetAdapter -Physical`).
+- Relevante Ereignisse: ID **1001** (PacketFragment) und ID **1003** (VMSwitch);
+  ID 1002 (Metadaten) wird ignoriert.
+- Felder: `Fragment` (Byte[]), `LowerIfIndex`, Keywords.
+- Keywords: `0x10000` = 802.11, `0x40000000` = Paketstart, `0x80000000` = Paketende,
+  `0x100000000` = Senden, `0x200000000` = Empfangen.
+- Fragmentierung: Fragmente werden je Adapter/Medium/Richtung gesammelt und bei
+  Paketende zusammengesetzt. Die Obergrenze liegt bei 1 MB, weil UDP-Segmentierung
+  (USO/LSO) Frames groesser als 65.535 Byte erzeugt; mit der alten 64-KB-Grenze
+  gingen 512-UDP-Datagramm-Bursts verloren.
+- Keine ETL-, XML- oder PCAP-Datei. Nur eine benannte Echtzeit-Etw-Sitzung.
+
+### 15.3 Klassifizierung (uebernommen aus TV-NET-006)
+
+- Lokale Adressen/Subnetze nur von physischen Adaptern (IfIndex-Liste), keine
+  VPN-/TAP-/Hyper-V-Adapter.
+- 802.11-Datenframes: MAC-Kopf entfernen, LLC/SNAP pruefen, als Ethernet weitergeben.
+  Das Protected-Bit wird ignoriert, weil ndiscap entschluesselte Nutzlast liefert.
+- 802.11-Retries werden ueber Sender-MAC und Sequenznummer dedupliziert; das Fenster
+  wird jede Sekunde geleert.
+- IPv4 und IPv6; VLAN-Tags werden uebersprungen.
+- Richtung ueber die lokale Adresse (Quelle = Upload, Ziel = Download), nicht ueber
+  das Keyword.
+- Intranet = Ziel im lokalen Subnetz; Broadcast/Multicast/link-local = lokal;
+  alles andere Internet. VPN-Huelle = Internet, Tunnel-Adapter wird nicht erfasst.
+- Vier Zaehler; Paket-, Duplikat- und Fehlzaehler sind nur Diagnose.
+
+### 15.4 Befehle und Exit-Codes
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build-realtime.ps1     # Exit 0
+.\bin\RealtimeNdisPrototype.exe --selftest                                   # Exit 0, 3x OK
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Run-RealtimeTest.ps1 -IntranetPeer 192.168.1.31
+```
+
+- Selbsttest: Ethernet/IPv6 OK, 802.11/IPv6 OK, Ethernet/IPv4 OK.
+- Abnahmelauf: Exit 0; Neustart-Test Exit 0; danach keine eigene ETW-Sitzung mehr.
+- Keine Administrator-Fehlermeldung; das Skript prueft die Erhoehung vorab.
+
+### 15.5 Messergebnisse (VPN aktiv, WLAN 5 GHz, 60 s)
+
+Testdaten: Intranet-DL 2.770 B (10 x 277 B), Intranet-UL 614.400 B (512 UDP x 1.200 B),
+Internet-DL 4.000.000 B, Internet-UL 1.048.576 B, zusaetzlich IPv6-DL 91.687 B,
+parallel 15 Intranet-GETs (4.155 B) und 2.000.000 B Internet-DL.
+
+| Verkehrsart | Download | Upload |
+|---|---|---|
+| Intranet | 19.045 B | 651.106 B |
+| Internet | 4.714.960 B | 1.450.348 B |
+
+Parallelphase: Intranet 13.270 B DL, Internet 2.269.452 B DL.
+
+### 15.6 Abweichungen
+
+| Strecke | erfasst | Testdaten | Abweichung | Ursache |
+|---|---|---|---|---|
+| Intranet DL | 19.045 B | 2.770 B | +16.275 B | HTTP-Header, TCP, LAN-Broadcasts; Nutzlast zu klein fuer Prozentvergleich |
+| Intranet UL | 651.106 B | 614.400 B | +6,0 % | 802.11-/IP-/UDP-Header |
+| Internet DL | 4.714.960 B | 4.091.687 B (IPv4+IPv6) | +15,2 % | 802.11-Header, WLAN-Retransmits, TLS, Hintergrund |
+| Internet UL | 1.450.348 B | 1.048.576 B | +38,3 % | ACKs des 4-MB-Downloads, TLS, Hintergrund |
+| Parallel Internet DL | 2.269.452 B | 2.000.000 B | +13,5 % | wie oben |
+
+### 15.7 Vergleich mit netsh-Referenz und Adapterzaehlern
+
+netsh-Referenz (TV-NET-006, gleiche Testdaten):
+
+| Strecke | netsh | Echtzeit | Differenz |
+|---|---|---|---|
+| Intranet DL | 18.471 B | 19.045 B | +3,1 % |
+| Intranet UL | 651.040 B | 651.106 B | +0,01 % |
+| Internet DL | 4.468.416 B | 4.714.960 B | +5,5 % |
+| Internet UL | 1.267.952 B | 1.450.348 B | +14,4 % |
+
+WLAN-Adapterzähler je Phase (Delta) gegen erfasste Bytes:
+
+| Phase | Adapter rx | erfasst DL | Adapter tx | erfasst UL |
+|---|---|---|---|---|
+| Intranet | 145.254 B | 138.061 B | 657.690 B | 667.766 B |
+| Internet | 4.648.738 B | 4.716.543 B | 1.347.342 B | 1.452.980 B |
+| Parallel | 2.285.285 B | 2.282.722 B | 44.132 B | 55.370 B |
+
+Abweichung 0,1-8 %; die Adapterzaehler enthalten auch Verkehr ausserhalb der
+Klassifizierung (Management, nicht-physische Komponenten).
+
+### 15.8 CPU, RAM, Ereignisverluste
+
+| Messgroesse | Wert |
+|---|---|
+| Laufzeit | 60,1 s |
+| ETW-Events | 10.625 |
+| Ereignisverluste | **0** |
+| Verworfene Retry-Duplikate | 0 |
+| Nicht klassifizierbar | 12 |
+| CPU (Prozess, gesamt) | 500 ms (ca. 0,8 % eines Kerns) |
+| RAM (Working Set) | 38,2 MB (Spitze 38,2 MB) |
+| Pakete | 10.593 |
+
+### 15.9 Grenzen
+
+- **Full-Tunnel:** Auf der physischen WLAN-Schnittstelle ist nur die VPN-Huelle
+  sichtbar. Innere Ziele und IPv6-Datenverkehr erscheinen als IPv4-UDP zur
+  VPN-Gegenstelle; `ipv6Packets` bleibt im Hauptlauf 0. Der Selbsttest belegt die
+  IPv6-Dekodierung; im Neustart-Lauf wurden 4 IPv6-Pakete (Link-Local) erkannt.
+- **Hintergrundverkehr** zaehlt mit; Phasenwerte sind keine isolierten Nutzlasten.
+- **802.11-Retries:** Nur erkannte Duplikate werden verworfen; fehlt das Original im
+  Mitschnitt, zaehlt die Retransmission als Nutzverkehr.
+- **Administratorrechte** sind fuer die ETW-Sitzung erforderlich.
+- Die Phasenzuordnung ueber Sekunden-Snapshots hat eine Unschaerfe von ca. 1 s;
+  deshalb 4 s Nachlauf und frische Basis-Snapshots.
+
+### 15.10 Integrationsempfehlung
+
+1. **Getrennte Erfassung mit Adminrechten:** TrafficView laeuft portable und ohne
+   Dienst. Die Echtzeiterfassung sollte als separater Hilfsprozess mit UAC-Start
+   laufen und die vier Zaehler per Named Pipe an die UI liefern. Kein Dienst, keine
+   Installation, keine dauerhaften Systemaenderungen.
+2. **Fallback ohne Admin:** bestehende Gesamtmessung (`GetIfEntry2`) bleibt aktiv und
+   unabhaengig; die Klassifizierung ist eine optionale Zusatzfunktion.
+3. **Bibliothek:** TraceEvent 2.0.49 (MIT) plus FastSerialization und OSExtensions,
+   zusammen ca. 2,8 MB, kompatibel mit .NET Framework 4.8.1 und dem bestehenden
+   csc-Build. DLLs muessen neben der EXE liegen.
+4. **Ressourcen:** ca. 0,8 % eines Kerns und 38 MB Working Set im Test; fuer ein
+   kleines Overlay ist der RAM-Bedarf der groesste Kostenpunkt (TraceEvent-Puffer).
+   Vor Produktintegration Puffergroessen und Intervall prüfen.
+5. **Zuverlaessiges Aufraeumen** ist Pflicht: `OSExtensions.dll` mitliefern,
+   Sitzung beim Beenden stoppen, verwaiste Sitzungen beim Start erkennen.
+6. **Keine Produktintegration ohne Freigabe.**
+
+### 15.11 Geaenderte Dateien
+
+- `tools/TrafficClassificationPrototype/NdisRealtimeCapture.cs` (neu, 1-130)
+- `tools/TrafficClassificationPrototype/NdisTrafficCounter.cs` (neu, 1-349)
+- `tools/TrafficClassificationPrototype/NdisPacketParser.cs` (neu, 1-163)
+- `tools/TrafficClassificationPrototype/RealtimeNdisMain.cs` (neu, 1-365)
+- `tools/TrafficClassificationPrototype/build-realtime.ps1` (neu, 1-70)
+- `tools/TrafficClassificationPrototype/Run-RealtimeTest.ps1` (neu, 1-295)
+
+
