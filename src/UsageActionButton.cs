@@ -90,13 +90,7 @@ namespace TrafficView
                 ? Color.FromArgb(220, 226, 234)
                 : (this.hovered ? Color.FromArgb(243, 246, 250) : Color.FromArgb(230, 235, 241));
 
-            using (GraphicsPath shadowPath = RoundedPathFactory.Create(
-                new Rectangle(bounds.Left, bounds.Top + 1, bounds.Width, bounds.Height),
-                radius))
-            using (Brush shadow = new SolidBrush(Color.FromArgb(28, 0, 0, 0)))
-            {
-                graphics.FillPath(shadow, shadowPath);
-            }
+
 
             using (GraphicsPath path = RoundedPathFactory.Create(bounds, radius))
             {
@@ -148,6 +142,7 @@ namespace TrafficView
         }
     }
 }
+
 
 
 
