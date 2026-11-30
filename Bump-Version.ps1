@@ -145,6 +145,14 @@ $assemblyContent = $assemblyContent -replace 'AssemblyVersion\("\d+\.\d+\.\d+\.\
 $assemblyContent = $assemblyContent -replace 'AssemblyFileVersion\("\d+\.\d+\.\d+\.\d+"\)', "AssemblyFileVersion(`"$assemblyVersion`")"
 Add-PendingWrite -Path $assemblyInfoPath -UpdatedContent $assemblyContent
 
+$captureAssemblyInfoPath = Join-Path $repoRoot "Capture\AssemblyInfo.cs"
+if (Test-Path -LiteralPath $captureAssemblyInfoPath) {
+    $captureContent = [System.IO.File]::ReadAllText($captureAssemblyInfoPath)
+    $captureContent = $captureContent -replace 'AssemblyVersion\("\d+\.\d+\.\d+\.\d+"\)', "AssemblyVersion(`"$assemblyVersion`")"
+    $captureContent = $captureContent -replace 'AssemblyFileVersion\("\d+\.\d+\.\d+\.\d+"\)', "AssemblyFileVersion(`"$assemblyVersion`")"
+    Add-PendingWrite -Path $captureAssemblyInfoPath -UpdatedContent $captureContent
+}
+
 # Verteilkopien im Ausgabeordner mitziehen, damit der naechste Build nichts Altes zeigt.
 if (Test-Path -LiteralPath $distributionReadmePath) {
     $content = [System.IO.File]::ReadAllText($distributionReadmePath)
@@ -181,3 +189,4 @@ catch {
 }
 
 Write-Host "TrafficView-Version aktualisiert auf $assemblyVersion"
+
