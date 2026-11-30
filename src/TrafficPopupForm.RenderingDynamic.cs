@@ -66,7 +66,12 @@ namespace TrafficView
                 this.DrawTrafficTexts(graphics);
             }
 
-            if (this.ShouldDrawSparkline())
+            if (drawLeftSection && this.classifiedDisplayAvailable)
+            {
+                this.DrawClassifiedTrafficTexts(graphics);
+            }
+
+            if (this.ShouldDrawSparkline() && !this.classifiedDisplayAvailable)
             {
                 this.DrawMiniTrafficSparkline(graphics, meterBounds);
             }
@@ -171,3 +176,4 @@ namespace TrafficView
         }
     }
 }
+

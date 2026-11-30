@@ -144,6 +144,11 @@
     <Compile Include="src\TrafficUsageFormatter.cs" />
     <Compile Include="src\TrafficViewEventModels.cs" />
     <Compile Include="src\UsageSummaryForm.cs" />
+    <Compile Include="src\ClassifiedUsageLog.cs" />
+    <Compile Include="src\TrafficClassificationClient.cs" />
+    <Compile Include="src\TrafficClassificationSettings.cs" />
+    <Compile Include="src\TrafficPopupForm.Classification.cs" />
+    <Compile Include="src\TrafficViewContext.Classification.cs" />
     <None Include="TrafficView.exe.config" />
     <None Include="TrafficView.languages.ini" />
     <None Include="Manual.txt" />
@@ -164,3 +169,4 @@
 
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>
+

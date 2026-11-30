@@ -66,7 +66,10 @@ function Get-UserDataFiles {
         "TrafficView.settings.ini",
         "TrafficView.settings.ini_",
         "Verbrauch.txt",
-        "Verbrauch.archiv.txt"
+        "Verbrauch.archiv.txt",
+        "Verbrauch_Klassifiziert.txt",
+        "Verbrauch_Klassifiziert.archiv.txt",
+        "TrafficView.capture.ini"
     )
 
     $files = @()
@@ -462,3 +465,4 @@ foreach ($file in $remainingFiles) {
 Write-Host "Vorheriger Stand gesichert:" $preRestoreDirectory
 Write-Host "Nutzerdaten wiederhergestellt nach:" $fullAppDirectory
 Write-Host "Wiederhergestellte Dateien:" $filesToRestore.Count
+

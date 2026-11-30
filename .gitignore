@@ -19,6 +19,14 @@ dist/Verbrauch.txt
 dist/Verbrauch.archiv.txt
 dist/Verbrauch.archiv.*.txt.gz
 dist/Verbrauch.notgespeichert*
+/Verbrauch_Klassifiziert.txt
+/Verbrauch_Klassifiziert.archiv.txt
+/TrafficView.capture.ini
+dist/Verbrauch_Klassifiziert.txt
+dist/Verbrauch_Klassifiziert.archiv.txt
+dist/TrafficView.capture.ini
+dist/TrafficView.capture.ini_
+dist/TrafficView.Capture.new.exe
 /TrafficView.exitwarnung.txt
 dist/TrafficView.exitwarnung.txt
 
@@ -29,7 +37,11 @@ dist/TrafficView.exitwarnung.txt
 /Verbrauch.txt
 /Verbrauch.archiv.txt
 /Verbrauch.notgespeichert*
+/Verbrauch_Klassifiziert.txt
+/Verbrauch_Klassifiziert.archiv.txt
+/TrafficView.capture.ini
 /TrafficView.exitwarnung.txt
 *.build_backup
 *.txt_
 .reasonix/
+

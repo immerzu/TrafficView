@@ -95,6 +95,10 @@ function Remove-PortableNoise {
         'Verbrauch.archiv.txt',
         'Verbrauch.archiv.txt_',
         'TrafficView_Code.txt',
+        'TrafficView.capture.ini',
+        'TrafficView.capture.ini_',
+        'Verbrauch_Klassifiziert.txt',
+        'Verbrauch_Klassifiziert.archiv.txt',
         $settingsBackupFileName,
         $settingsFileName
     )
@@ -201,6 +205,11 @@ function Test-PortableStage {
         'release-manifest.json',
         'TrafficView.exe',
         'TrafficView.exe.config',
+        'TrafficView.Capture.exe',
+        'Microsoft.Diagnostics.Tracing.TraceEvent.dll',
+        'Microsoft.Diagnostics.FastSerialization.dll',
+        'OSExtensions.dll',
+        'LICENSE-perfview.txt',
         'TrafficView.languages.ini',
         'TrafficView.portable',
         'Manual.txt',
@@ -418,3 +427,5 @@ finally {
 Write-Host ''
 Write-Host "Portable-Paket fertig: $zipPath"
 Write-Host "Portable-Paket mit Standard-Einstellungen fertig: $defaultsZipPath"
+
+

@@ -29,6 +29,7 @@ namespace TrafficView
         private readonly ToolStripMenuItem calibrationStatusItem;
         private readonly ToolStripMenuItem calibrationItem;
         private readonly ToolStripMenuItem dataUsageItem;
+        private readonly ToolStripMenuItem classificationItem;
         private readonly ToolStripMenuItem transparencyItem;
         private readonly ToolStripMenuItem sizeItem;
         private readonly ToolStripMenuItem displayModeItem;
@@ -68,6 +69,7 @@ namespace TrafficView
             this.popupForm = new TrafficPopupForm(this.settings);
             this.popupForm.RatesUpdated += this.PopupForm_RatesUpdated;
             this.popupForm.TrafficUsageMeasured += this.PopupForm_TrafficUsageMeasured;
+            this.InitializeTrafficClassification();
             this.popupForm.OverlayMenuRequested += this.PopupForm_OverlayMenuRequested;
             this.popupForm.OverlayLocationCommitted += this.PopupForm_OverlayLocationCommitted;
             this.popupForm.TaskbarIntegrationNoSpaceAcknowledged += this.PopupForm_TaskbarIntegrationNoSpaceAcknowledged;
@@ -95,6 +97,7 @@ namespace TrafficView
             this.calibrationStatusItem.Enabled = false;
             this.calibrationItem = new ToolStripMenuItem(string.Empty, null, this.CalibrationItem_Click);
             this.dataUsageItem = new ToolStripMenuItem(string.Empty, null, this.DataUsageItem_Click);
+            this.classificationItem = new ToolStripMenuItem(string.Empty, null, this.ClassificationItem_Click);
             this.transparencyItem = new ToolStripMenuItem(string.Empty, null, this.TransparencyItem_Click);
             this.sizeItem = new ToolStripMenuItem(string.Empty);
             this.displayModeItem = new ToolStripMenuItem(string.Empty);
@@ -165,6 +168,7 @@ namespace TrafficView
             this.sharedMenu.Items.Add(this.calibrationStatusItem);
             this.sharedMenu.Items.Add(this.calibrationItem);
             this.sharedMenu.Items.Add(this.dataUsageItem);
+            this.sharedMenu.Items.Add(this.classificationItem);
             this.sharedMenu.Items.Add(this.transparencyItem);
             this.sharedMenu.Items.Add(this.sizeItem);
             this.sharedMenu.Items.Add(this.displayModeItem);
@@ -215,6 +219,8 @@ namespace TrafficView
 
         protected override void ExitThreadCore()
         {
+            this.ShutdownTrafficClassification();
+
             this.PersistCurrentSettings(true);
 
             if (!this.trafficUsageLog.Shutdown(TimeSpan.FromSeconds(5)))
@@ -300,3 +306,4 @@ namespace TrafficView
     }
 
 }
+

@@ -8,6 +8,17 @@ $outputFile = Join-Path $outputDir "TrafficView.exe"
 $buildStagingDirectory = Join-Path $root "_build_staging"
 $stagedOutputFile = Join-Path $buildStagingDirectory "TrafficView.exe"
 $fallbackOutputFile = Join-Path $outputDir "TrafficView.new.exe"
+$captureSourceDirectory = Join-Path $root "Capture"
+$captureStagedOutputFile = Join-Path $buildStagingDirectory "TrafficView.Capture.exe"
+$captureOutputFile = Join-Path $outputDir "TrafficView.Capture.exe"
+$captureFallbackOutputFile = Join-Path $outputDir "TrafficView.Capture.new.exe"
+$traceEventLibraryDirectory = Join-Path $root "lib\TraceEvent"
+$captureLibraryFiles = @(
+    "Microsoft.Diagnostics.Tracing.TraceEvent.dll",
+    "Microsoft.Diagnostics.FastSerialization.dll",
+    "OSExtensions.dll",
+    "LICENSE-perfview.txt"
+)
 $settingsOutputFile = Join-Path $outputDir "TrafficView.settings.ini"
 $settingsBackupOutputFile = Join-Path $outputDir "TrafficView.settings.ini_"
 $usageOutputFile = Join-Path $outputDir "Verbrauch.txt"
@@ -439,8 +450,16 @@ if (Test-Path -LiteralPath $stagedOutputFile) {
     Remove-Item -LiteralPath $stagedOutputFile -Force
 }
 
+if (Test-Path -LiteralPath $captureStagedOutputFile) {
+    Remove-Item -LiteralPath $captureStagedOutputFile -Force
+}
+
 if (Test-Path -LiteralPath $fallbackOutputFile) {
     Remove-Item -LiteralPath $fallbackOutputFile -Force
+}
+
+if (Test-Path -LiteralPath $captureFallbackOutputFile) {
+    Remove-Item -LiteralPath $captureFallbackOutputFile -Force
 }
 
 $compilerCandidates = @(
@@ -478,6 +497,24 @@ if (-not (Test-Path $readmeSourceFile)) {
     throw "README-Datei nicht gefunden: $readmeSourceFile"
 }
 
+if (-not (Test-Path $captureSourceDirectory)) {
+    throw "Quellordner des Erfassungsprozesses nicht gefunden: $captureSourceDirectory"
+}
+
+foreach ($captureLibraryFile in $captureLibraryFiles) {
+    $captureLibraryPath = Join-Path $traceEventLibraryDirectory $captureLibraryFile
+    if (-not (Test-Path $captureLibraryPath)) {
+        throw "Erfassungsbibliothek nicht gefunden: $captureLibraryPath"
+    }
+}
+
+$captureSourceFiles = Get-ChildItem -LiteralPath $captureSourceDirectory -Filter "*.cs" -File |
+    Sort-Object Name |
+    Select-Object -ExpandProperty FullName
+if (-not $captureSourceFiles -or $captureSourceFiles.Count -eq 0) {
+    throw "Keine C#-Quelldateien im Erfassungsordner gefunden: $captureSourceDirectory"
+}
+
 $sourceFiles = Get-ProjectCompileSourceFiles -ProjectFilePath $projectFile -ProjectRoot $root
 if (-not $sourceFiles -or $sourceFiles.Count -eq 0) {
     throw "Keine C#-Quelldateien in '$projectFile' gefunden."
@@ -510,6 +547,34 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Publish-BuiltExecutable -StagedPath $stagedOutputFile -OutputPath $outputFile -FallbackPath $fallbackOutputFile
+
+$traceEventDll = Join-Path $traceEventLibraryDirectory "Microsoft.Diagnostics.Tracing.TraceEvent.dll"
+$fastSerializationDll = Join-Path $traceEventLibraryDirectory "Microsoft.Diagnostics.FastSerialization.dll"
+
+& $compiler `
+    /nologo `
+    /target:winexe `
+    /optimize+ `
+    /platform:anycpu `
+    /win32icon:$iconFile `
+    /win32manifest:$manifestFile `
+    /out:$captureStagedOutputFile `
+    /reference:System.dll `
+    /reference:System.Core.dll `
+    /reference:System.Management.dll `
+    /reference:$traceEventDll `
+    /reference:$fastSerializationDll `
+    $captureSourceFiles
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Build des Erfassungsprozesses fehlgeschlagen."
+}
+
+Publish-BuiltExecutable -StagedPath $captureStagedOutputFile -OutputPath $captureOutputFile -FallbackPath $captureFallbackOutputFile
+
+foreach ($captureLibraryFile in $captureLibraryFiles) {
+    Copy-Item (Join-Path $traceEventLibraryDirectory $captureLibraryFile) (Join-Path $outputDir $captureLibraryFile) -Force
+}
 
 Copy-Item $configSourceFile $configOutputFile -Force
 Copy-Item $languageSourceFile $languageOutputFile -Force

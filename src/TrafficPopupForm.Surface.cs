@@ -70,6 +70,7 @@ namespace TrafficView
                 this.lastRenderedAnimationFrame != animationFrame ||
                 !string.Equals(this.lastRenderedDownloadText, this.downloadValueLabel.Text, StringComparison.Ordinal) ||
                 !string.Equals(this.lastRenderedUploadText, this.uploadValueLabel.Text, StringComparison.Ordinal) ||
+                !string.Equals(this.lastRenderedClassifiedSignature, this.BuildClassifiedSignature(), StringComparison.Ordinal) ||
                 this.lastRenderedTrafficHistoryVersion != this.trafficHistoryVersion ||
                 !AreNearlyEqual(this.lastRenderedDownloadFillRatio, visualDownloadFillRatio) ||
                 !AreNearlyEqual(this.lastRenderedUploadFillRatio, visualUploadFillRatio);
@@ -111,6 +112,7 @@ namespace TrafficView
                 this.lastRenderedAnimationFrame = animationFrame;
                 this.lastRenderedDownloadText = this.downloadValueLabel.Text;
                 this.lastRenderedUploadText = this.uploadValueLabel.Text;
+                this.lastRenderedClassifiedSignature = this.BuildClassifiedSignature();
                 this.lastRenderedTrafficHistoryVersion = this.trafficHistoryVersion;
                 this.lastRenderedDownloadFillRatio = visualDownloadFillRatio;
                 this.lastRenderedUploadFillRatio = visualUploadFillRatio;
@@ -204,3 +206,4 @@ namespace TrafficView
 
     }
 }
+

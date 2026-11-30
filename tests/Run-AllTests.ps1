@@ -24,6 +24,7 @@ function Invoke-CheckedScript {
 }
 
 Invoke-CheckedScript -Name "Build" -ScriptPath (Join-Path $repoRoot "build.ps1")
+Invoke-CheckedScript -Name "Classification tests" -ScriptPath (Join-Path $PSScriptRoot "Run-ClassificationTests.ps1")
 Invoke-CheckedScript -Name "Smoke tests" -ScriptPath (Join-Path $PSScriptRoot "Run-SmokeTests.ps1")
 Invoke-CheckedScript -Name "Rendering tests" -ScriptPath (Join-Path $PSScriptRoot "Run-RenderingTests.ps1")
 Invoke-CheckedScript -Name "Build user data tests" -ScriptPath (Join-Path $PSScriptRoot "Run-BuildUserDataTests.ps1")
@@ -34,3 +35,4 @@ Invoke-CheckedScript -Name "Release safety tests" -ScriptPath (Join-Path $PSScri
 
 Write-Host ""
 Write-Host "All tests passed."
+

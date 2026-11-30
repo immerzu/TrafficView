@@ -51,6 +51,11 @@ function Get-RequiredReleaseRelativePaths {
         "release-manifest.json",
         "TrafficView.exe",
         "TrafficView.exe.config",
+        "TrafficView.Capture.exe",
+        "Microsoft.Diagnostics.Tracing.TraceEvent.dll",
+        "Microsoft.Diagnostics.FastSerialization.dll",
+        "OSExtensions.dll",
+        "LICENSE-perfview.txt",
         "TrafficView.languages.ini",
         "TrafficView.portable",
         "Manual.txt",
@@ -97,6 +102,9 @@ function Test-NoPrivateRuntimeFiles {
         $_.Name -eq "TrafficView.settings.ini" -or
         $_.Name -eq "TrafficView.settings.ini_" -or
         $_.Name -eq "TrafficView.new.exe" -or
+        $_.Name -eq "TrafficView.Capture.new.exe" -or
+        $_.Name -eq "TrafficView.capture.ini" -or
+        $_.Name -eq "TrafficView.capture.ini_" -or
         $_.Name -eq "TrafficView.log" -or
         $_.Name -like "Verbrauch*.txt" -or
         $_.Name -like "Verbrauch*.txt_" -or
@@ -180,6 +188,9 @@ function Test-ZipEntryIsForbidden {
         $normalizedEntryName -match "(^|/)Skins(/|$)" -or
         $leafName -eq "TrafficView_Code.txt" -or
         $leafName -eq "TrafficView.new.exe" -or
+        $leafName -eq "TrafficView.Capture.new.exe" -or
+        $leafName -eq "TrafficView.capture.ini" -or
+        $leafName -eq "TrafficView.capture.ini_" -or
         $leafName -eq "TrafficView.settings.ini" -or
         $leafName -eq "TrafficView.settings.ini_" -or
         $leafName -eq "TrafficView.log" -or
@@ -329,6 +340,11 @@ try {
     $releaseItems = @(
         "TrafficView.exe",
         "TrafficView.exe.config",
+        "TrafficView.Capture.exe",
+        "Microsoft.Diagnostics.Tracing.TraceEvent.dll",
+        "Microsoft.Diagnostics.FastSerialization.dll",
+        "OSExtensions.dll",
+        "LICENSE-perfview.txt",
         "TrafficView.languages.ini",
         "TrafficView.portable",
         "Manual.txt",
@@ -412,3 +428,5 @@ finally {
 Write-Host ""
 Write-Host "Portable-Ausgabe erstellt:" $releaseDirectory
 Write-Host "Portable-ZIP erstellt:" $zipPath
+
+

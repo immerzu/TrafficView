@@ -13,18 +13,26 @@ namespace TrafficView
             this.trafficUsageLog.RequestFlush();
 
             TrafficUsageSummaries summaries = this.trafficUsageLog.GetSummaries(this.settings);
+            ClassifiedUsageSummaries classified = this.GetClassifiedUsageSummaries();
 
             return new UsageWindowData(
                 this.settings.GetAdapterDisplayName(),
                 summaries.Daily,
                 summaries.Monthly,
                 summaries.Weekly,
-                summaries.IsIncomplete);
+                summaries.IsIncomplete,
+                classified);
         }
 
         private bool ClearUsageData()
         {
-            return this.trafficUsageLog.ClearAll();
+            bool cleared = this.trafficUsageLog.ClearAll();
+            if (this.classifiedUsageLog != null && !this.classifiedUsageLog.ClearAll())
+            {
+                cleared = false;
+            }
+
+            return cleared;
         }
 
         private bool ExportUsageData(string targetPath)
@@ -76,6 +84,15 @@ namespace TrafficView
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.WeeklySummary.TotalBytes, System.Globalization.CultureInfo.InvariantCulture)),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.MonthlySummary.TotalBytes, System.Globalization.CultureInfo.InvariantCulture))));
 
+                ClassifiedUsageSummaries classified = usageWindowData.Classified;
+                if (classified != null && classified.HasData)
+                {
+                    csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowIntranetDownload", "Intranet-Download", classified, 0));
+                    csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowIntranetUpload", "Intranet-Upload", classified, 1));
+                    csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowInternetDownload", "Internet-Download", classified, 2));
+                    csvLines.Add(BuildClassifiedCsvLine("UsageWindow.RowInternetUpload", "Internet-Upload", classified, 3));
+                }
+
                 if (TrafficUsageLog.IsInternalUsagePath(targetPath))
                 {
                     AppLog.WarnOnce(
@@ -100,6 +117,42 @@ namespace TrafficView
             }
         }
 
+
+        private static string BuildClassifiedCsvLine(string languageKey, string fallback, ClassifiedUsageSummaries classified, int field)
+        {
+            long daily;
+            long weekly;
+            long monthly;
+            switch (field)
+            {
+                case 0:
+                    daily = classified.Daily.IntranetDownloadBytes;
+                    weekly = classified.Weekly.IntranetDownloadBytes;
+                    monthly = classified.Monthly.IntranetDownloadBytes;
+                    break;
+                case 1:
+                    daily = classified.Daily.IntranetUploadBytes;
+                    weekly = classified.Weekly.IntranetUploadBytes;
+                    monthly = classified.Monthly.IntranetUploadBytes;
+                    break;
+                case 2:
+                    daily = classified.Daily.InternetDownloadBytes;
+                    weekly = classified.Weekly.InternetDownloadBytes;
+                    monthly = classified.Monthly.InternetDownloadBytes;
+                    break;
+                default:
+                    daily = classified.Daily.InternetUploadBytes;
+                    weekly = classified.Weekly.InternetUploadBytes;
+                    monthly = classified.Monthly.InternetUploadBytes;
+                    break;
+            }
+
+            return string.Join(";",
+                TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get(languageKey, fallback)),
+                TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(daily, System.Globalization.CultureInfo.InvariantCulture)),
+                TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(weekly, System.Globalization.CultureInfo.InvariantCulture)),
+                TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(monthly, System.Globalization.CultureInfo.InvariantCulture)));
+        }
         private void ShowUsageWindow()
         {
             bool pausePopupTopMost = this.popupForm.Visible;
@@ -140,3 +193,5 @@ namespace TrafficView
         }
     }
 }
+
+

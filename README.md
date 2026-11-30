@@ -12,11 +12,25 @@ Wenn eine neue Portable-Version entpackt wird und die bisherigen Verbrauchsdaten
 - alle `Verbrauch.archiv.*.txt.gz` falls vorhanden
 - alle `Verbrauch.notgespeichert*.txt` falls vorhanden (noch nicht uebernommene Rettungsdaten)
 - die zugehoerigen `Verbrauch.notgespeichert*.txt.meta` falls vorhanden (Transaktionsdaten)
+- `Verbrauch_Klassifiziert.txt` falls vorhanden
+- `Verbrauch_Klassifiziert.archiv.txt` falls vorhanden
 - `TrafficView.settings.ini`
 - `TrafficView.settings.ini_` falls vorhanden
+- `TrafficView.capture.ini` falls vorhanden
 
 Damit bleiben aktuelle Verbrauchsdaten, ausgelagerte Archivdaten, komprimierte Monatsarchive, offene Rettungstransaktionen samt Metadaten sowie Adapter-, Kalibrations- und Anzeigeeinstellungen erhalten. Die Datei `TrafficView.settings.ini_` dient zusaetzlich als Sicherungskopie der gespeicherten Einstellungen.
 
+### Klassifizierte Messung (Intranet/Internet)
+
+TrafficView kann zusaetzlich zum Gesamtverbrauch den Verkehr getrennt nach Intranet und Internet erfassen, jeweils Download und Upload. VPN-Verkehr zaehlt zum Internet; der VPN-Tunnel wird nicht doppelt gezaehlt. Die Messung ist routerunabhaengig und braucht keine Router-Zugangsdaten.
+
+Die Erfassung laeuft in einem separaten Prozess `TrafficView.Capture.exe`, der Administratorrechte benoetigt. Die Hauptanwendung bleibt ohne erhoehte Rechte. Beim Aktivieren im Menue fragt Windows einmalig nach der Freigabe; wird sie abgelehnt, bleibt die normale Gesamtmessung unveraendert aktiv.
+
+- Aktivierung: Rechtsklick auf die Anzeige oder das Tray-Symbol -> `Klassifizierte Messung (Intranet/Internet)`.
+- Anzeige: Im Overlay erscheinen zwei kompakte Zeilen `I Download/Upload` (Intranet) und `N Download/Upload` (Internet). Solange die Zusatzmessung aktiv ist, wird der kleine Verlaufsgraph in diesem Bereich ausgeblendet.
+- Statistik: Im Fenster `Datenverbrauch` stehen zusaetzlich die Zeilen Intranet-Download, Intranet-Upload, Internet-Download und Internet-Upload fuer Tag, Woche und Monat; der CSV-Export enthaelt sie ebenfalls.
+- Speicherung: getrennt in `Verbrauch_Klassifiziert.txt` (Format `Zeitstempel|Adapter|IntranetDown|IntranetUp|InternetDown|InternetUp`). Die bestehende `Verbrauch.txt` bleibt unveraendert.
+- Grenzen: Bei aktivem Full-Tunnel ist auf der physischen Schnittstelle nur die VPN-Huelle sichtbar; sie zaehlt als Internet. Innere Ziele und IPv6-Datenverkehr erscheinen daher nicht getrennt. Es werden keine Paketinhalte, IP-Adressen oder Mitschnitte gespeichert.
 ### Taskleistenintegration: Bereich umschalten
 
 Befindet sich TrafficView auf der Taskleiste, wird dort standardmaessig zuerst nur die rechte Seite der Anzeige gezeigt. Wird die Anzeige auf der Taskleiste nach links gezogen und ist dort genug Platz vorhanden, kann wieder die Ansicht `beide Teile` erscheinen. Ein weiteres leichtes Ziehen nach links auf der Taskleiste erlaubt nun wieder den Wechsel zwischen `beide Teile` und `nur rechts`.
@@ -144,3 +158,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 
 ```
 
 Before publishing a release, also walk through `docs\ui-release-checklist.md` and note the result in `docs\manual-test-log.md`.
+

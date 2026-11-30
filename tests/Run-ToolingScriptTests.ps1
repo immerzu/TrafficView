@@ -594,7 +594,8 @@ $scriptsToParse = @(
     "tests\Run-ReleaseSafetyTests.ps1",
     "tests\Run-AllTests.ps1",
     "tests\Run-ReleaseScriptTests.ps1",
-    "tests\Run-SmokeTests.ps1"
+    "tests\Run-SmokeTests.ps1",
+    "tests\Run-ClassificationTests.ps1"
 )
 
 foreach ($relativeScriptPath in $scriptsToParse) {
@@ -1124,3 +1125,4 @@ Test-ImportSkinRejectsOversizedPng
 Test-ImportSkinRejectsOversizedBitmapDimensions
 
 Write-Host "Tooling script tests passed."
+

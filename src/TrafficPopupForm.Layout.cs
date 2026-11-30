@@ -22,14 +22,17 @@ namespace TrafficView
                 ? SimpleValueFontSize
                 : BaseValueFontSize;
             Font newValueFont = new Font("Segoe UI Semibold", this.ScaleFloat(valueFontSize), FontStyle.Bold, GraphicsUnit.Pixel);
+            Font newClassifiedFont = new Font("Segoe UI", Math.Max(3.5F, this.ScaleFloat(5.2F)), FontStyle.Regular, GraphicsUnit.Pixel);
 
             Font previousFormFont = this.formFont;
             Font previousCaptionFont = this.captionFont;
             Font previousValueFont = this.valueFont;
+            Font previousClassifiedFont = this.classifiedFont;
 
             this.formFont = newFormFont;
             this.captionFont = newCaptionFont;
             this.valueFont = newValueFont;
+            this.classifiedFont = newClassifiedFont;
 
             this.SuspendLayout();
 
@@ -135,6 +138,7 @@ namespace TrafficView
             DisposeFont(previousFormFont);
             DisposeFont(previousCaptionFont);
             DisposeFont(previousValueFont);
+            DisposeFont(previousClassifiedFont);
         }
 
         private Size GetBaseClientSizeForCurrentSection(Size baseClientSize)
@@ -276,3 +280,4 @@ namespace TrafficView
 
     }
 }
+

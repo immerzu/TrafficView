@@ -52,6 +52,7 @@ namespace TrafficView
                 DisposeFont(this.captionFont);
                 DisposeFont(this.valueFont);
                 DisposeFont(this.formFont);
+                DisposeFont(this.classifiedFont);
             }
 
             base.Dispose(disposing);
@@ -129,3 +130,4 @@ namespace TrafficView
         }
     }
 }
+
