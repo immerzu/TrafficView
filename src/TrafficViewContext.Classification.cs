@@ -8,8 +8,9 @@ namespace TrafficView
     {
         private TrafficClassificationClient classificationClient;
         private ClassifiedUsageLog classifiedUsageLog;
-        private bool classificationEnabled;
         private bool classificationFailureShown;
+        private int classificationStartAttempts;
+        private System.Threading.Timer classificationRetryTimer;
         private long classificationLastIntranetDownload;
         private long classificationLastIntranetUpload;
         private long classificationLastInternetDownload;
@@ -19,13 +20,11 @@ namespace TrafficView
 
         private void InitializeTrafficClassification()
         {
-            this.classificationEnabled = TrafficClassificationSettings.LoadEnabled();
+            // Klassifizierte Messung ist eine Grundfunktion und startet immer automatisch.
+            // Eine frueher gespeicherte Deaktivierung wird bewusst ignoriert.
             this.classifiedUsageLog = new ClassifiedUsageLog();
-
-            if (this.classificationEnabled)
-            {
-                ThreadPool.QueueUserWorkItem(delegate { this.StartTrafficClassification(); });
-            }
+            this.classificationStartAttempts = 0;
+            ThreadPool.QueueUserWorkItem(delegate { this.StartTrafficClassification(); });
         }
 
         private void StartTrafficClassification()
@@ -35,6 +34,21 @@ namespace TrafficView
                 return;
             }
 
+            TrafficClassificationClient previous = this.classificationClient;
+            if (previous != null)
+            {
+                try
+                {
+                    previous.SnapshotReceived -= this.ClassificationSnapshotReceived;
+                    previous.StateChanged -= this.ClassificationStateChanged;
+                    previous.Dispose();
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            this.classificationStartAttempts++;
             TrafficClassificationClient client = new TrafficClassificationClient();
             client.SnapshotReceived += this.ClassificationSnapshotReceived;
             client.StateChanged += this.ClassificationStateChanged;
@@ -70,8 +84,34 @@ namespace TrafficView
             });
         }
 
+        private void ScheduleClassificationRetry()
+        {
+            if (this.classificationRetryTimer != null)
+            {
+                return;
+            }
+
+            this.classificationRetryTimer = new System.Threading.Timer(delegate(object state)
+            {
+                System.Threading.Timer timer = this.classificationRetryTimer;
+                this.classificationRetryTimer = null;
+                if (timer != null)
+                {
+                    timer.Dispose();
+                }
+
+                ThreadPool.QueueUserWorkItem(delegate { this.StartTrafficClassification(); });
+            }, null, 20000, Timeout.Infinite);
+        }
+
         private void ShutdownTrafficClassification()
         {
+            if (this.classificationRetryTimer != null)
+            {
+                this.classificationRetryTimer.Dispose();
+                this.classificationRetryTimer = null;
+            }
+
             this.StopTrafficClassification();
             if (this.classifiedUsageLog != null)
             {
@@ -85,24 +125,6 @@ namespace TrafficView
 
                 this.classifiedUsageLog = null;
             }
-        }
-
-        private void ClassificationItem_Click(object sender, EventArgs e)
-        {
-            if (this.classificationEnabled)
-            {
-                this.classificationEnabled = false;
-                TrafficClassificationSettings.SaveEnabled(false);
-                this.StopTrafficClassification();
-                this.UpdateMenuState();
-                return;
-            }
-
-            this.classificationEnabled = true;
-            TrafficClassificationSettings.SaveEnabled(true);
-            this.classificationFailureShown = false;
-            ThreadPool.QueueUserWorkItem(delegate { this.StartTrafficClassification(); });
-            this.UpdateMenuState();
         }
 
         private void ClassificationStateChanged(object sender, EventArgs e)
@@ -125,19 +147,25 @@ namespace TrafficView
             if (client.State == TrafficClassificationState.Failed)
             {
                 AppLog.WarnOnce("classification-failed", "Klassifizierte Messung nicht verfuegbar: " + client.LastError);
-                if (this.classificationEnabled && !this.classificationFailureShown)
+                bool permissionDenied = client.LastError != null &&
+                    client.LastError.IndexOf("Administratorfreigabe", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!this.classificationFailureShown)
                 {
                     this.classificationFailureShown = true;
-                    this.classificationEnabled = false;
-                    TrafficClassificationSettings.SaveEnabled(false);
                     this.RunClassificationOnUi(delegate
                     {
-                        this.UpdateMenuState();
                         this.ShowBalloonTip(
-                            UiLanguage.Get("Classification.Unavailable", "Intranet/Internet-Messung nicht verfuegbar."),
+                            UiLanguage.Get("Classification.Unavailable", "Intranet/Internet-Messung nicht verfuegbar.") + " " + client.LastError,
                             ToolTipIcon.Warning,
                             8000);
                     });
+                }
+
+                // Nur voruebergehende Ausfaelle automatisch erneut versuchen; eine
+                // abgelehnte UAC-Freigabe wird nicht in einer Schleife wiederholt.
+                if (!permissionDenied && this.classificationStartAttempts <= 3)
+                {
+                    this.ScheduleClassificationRetry();
                 }
             }
         }
@@ -261,4 +289,7 @@ namespace TrafficView
         }
     }
 }
+
+
+
 

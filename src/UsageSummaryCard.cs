@@ -51,12 +51,27 @@ namespace TrafficView
             Rectangle bounds = new Rectangle(0, 0, this.ClientSize.Width - 1, this.ClientSize.Height - 1);
             int radius = Math.Max(4, (int)(7F * (this.DeviceDpi > 0 ? this.DeviceDpi / 96F : 1F)));
 
+            Rectangle shadowBounds = new Rectangle(bounds.Left + 1, bounds.Top + 2, bounds.Width, bounds.Height);
+            using (GraphicsPath shadowPath = RoundedPathFactory.Create(shadowBounds, radius))
+            using (Brush shadow = new SolidBrush(Color.FromArgb(18, 40, 70, 110)))
+            {
+                graphics.FillPath(shadow, shadowPath);
+            }
+
             using (GraphicsPath path = RoundedPathFactory.Create(bounds, radius))
-            using (Brush background = new SolidBrush(Blend(Colour.White, this.accentColor, 0.10F)))
-            using (Pen border = new Pen(Blend(Colour.White, this.accentColor, 0.35F), 1F))
+            using (LinearGradientBrush background = new LinearGradientBrush(
+                bounds,
+                Blend(Colour.White, this.accentColor, 0.16F),
+                Blend(Colour.White, this.accentColor, 0.04F),
+                LinearGradientMode.Vertical))
+            using (Pen border = new Pen(Blend(Colour.White, this.accentColor, 0.40F), 1F))
             {
                 graphics.FillPath(background, path);
                 graphics.DrawPath(border, path);
+                using (Pen highlight = new Pen(Color.FromArgb(170, Color.White), 1F))
+                {
+                    graphics.DrawLine(highlight, bounds.Left + radius, bounds.Top + 1, bounds.Right - radius, bounds.Top + 1);
+                }
             }
 
             int barWidth = Math.Max(4, (int)(5F * (this.DeviceDpi > 0 ? this.DeviceDpi / 96F : 1F)));
@@ -104,3 +119,4 @@ namespace TrafficView
         }
     }
 }
+

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -406,9 +406,6 @@ namespace TrafficView
                 : UiLanguage.Get("Menu.Show", "Anzeigen");
             this.calibrationItem.Text = UiLanguage.Get("Menu.Calibration", "Kalibration (30 s)...");
             this.dataUsageItem.Text = UiLanguage.Get("Menu.DataUsage", "Datenverbrauch");
-            this.classificationItem.Text = UiLanguage.Get("Menu.Classification", "Klassifizierte Messung (Intranet/Internet)");
-            this.classificationItem.Checked = this.classificationEnabled;
-            this.classificationItem.Enabled = true;
             this.transparencyItem.Text = UiLanguage.Format(
                 "Menu.TransparencyFormat",
                 "Transparenz ({0} %)",
@@ -528,6 +525,7 @@ namespace TrafficView
         }
     }
 }
+
 
 
 

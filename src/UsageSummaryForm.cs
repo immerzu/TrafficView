@@ -59,6 +59,7 @@ namespace TrafficView
         private readonly Func<bool> clearUsageData;
         private readonly Func<long, string> formatUsageAmount;
         private readonly Func<string, bool> exportUsageData;
+        private readonly float uiScale = 1F;
 
         private readonly Label adapterValueLabel;
         private readonly Label periodLabel;
@@ -129,30 +130,38 @@ namespace TrafficView
             this.AccessibleName = this.Text;
             this.AccessibleRole = AccessibleRole.Dialog;
             this.TopMost = false;
-            this.AutoScaleMode = AutoScaleMode.Font;
+            float scaleOverride;
+            if (float.TryParse(Environment.GetEnvironmentVariable("TRAFFICVIEW_UI_SCALE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out scaleOverride) &&
+                scaleOverride >= 1F && scaleOverride <= 4F)
+            {
+                this.uiScale = scaleOverride;
+            }
+
+            this.AutoScaleMode = this.uiScale > 1.01F ? AutoScaleMode.None : AutoScaleMode.Font;
             this.AutoScaleDimensions = new SizeF(7F, 15F);
-            this.Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
+            this.Font = new Font("Segoe UI", 9F * this.uiScale, FontStyle.Regular, GraphicsUnit.Point);
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.ShowInTaskbar = false;
             this.StartPosition = FormStartPosition.CenterParent;
-            this.ClientSize = new Size(800, 740);
+            this.ClientSize = new Size((int)Math.Round(800F * this.uiScale), (int)Math.Round(760F * this.uiScale));
             this.BackColor = Color.White;
             this.boldFont = new Font(this.Font, FontStyle.Bold);
 
-            this.Padding = new Padding(12, 10, 12, 10);
+            this.Padding = new Padding(S(12), S(10), S(12), S(10));
 
             this.adapterValueLabel = new Label();
             this.adapterValueLabel.AutoSize = true;
             this.adapterValueLabel.Font = this.boldFont;
-            this.adapterValueLabel.Margin = new Padding(0, 0, 8, 4);
+            this.adapterValueLabel.Margin = new Padding(0, 0, S(8), S(4));
 
             Panel header = new Panel();
             header.Dock = DockStyle.Top;
-            header.Height = 26;
+            header.Height = this.Font.Height + S(10);
             header.Margin = new Padding(0);
-            this.tabControl = new TabControl();
+            this.tabControl = new UsageTabControl();
+            ((UsageTabControl)this.tabControl).UiScale = this.uiScale;
             this.tabControl.Dock = DockStyle.Fill;
             this.tabControl.Margin = new Padding(0, 4, 0, 8);
 
@@ -162,6 +171,7 @@ namespace TrafficView
             this.tabControl.TabPages.Add(this.overviewPage);
             this.tabControl.TabPages.Add(this.dailyPage);
             this.tabControl.TabPages.Add(this.weeklyPage);
+            ((UsageTabControl)this.tabControl).RecalculateItemSize();
 
             this.periodLabel = CreatePeriodLabel();
             this.dailyPeriodLabel = CreatePeriodLabel();
@@ -180,10 +190,10 @@ namespace TrafficView
 
             TableLayoutPanel cards = new TableLayoutPanel();
             cards.Dock = DockStyle.Top;
-            cards.Height = 84;
+            cards.Height = Math.Max(80, (GetLineHeight() * 3) + 16);
             cards.ColumnCount = 3;
             cards.RowCount = 1;
-            cards.Margin = new Padding(0, 0, 0, 8);
+            cards.Margin = new Padding(0, 0, 0, S(8));
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
@@ -193,12 +203,12 @@ namespace TrafficView
             this.intranetCard.Dock = DockStyle.Fill;
             this.internetCard.Dock = DockStyle.Fill;
             this.totalCard.Dock = DockStyle.Fill;
-            this.intranetCard.Margin = new Padding(0, 0, 6, 0);
-            this.internetCard.Margin = new Padding(6, 0, 6, 0);
-            this.totalCard.Margin = new Padding(6, 0, 0, 0);
+            this.intranetCard.Margin = new Padding(0, 0, S(6), 0);
+            this.internetCard.Margin = new Padding(S(6), 0, S(6), 0);
+            this.totalCard.Margin = new Padding(S(6), 0, 0, 0);
 
             this.usageGrid = new TableLayoutPanel();
-            this.usageGrid.Dock = DockStyle.Top;
+            this.usageGrid.Dock = DockStyle.Fill;
             this.usageGrid.AutoSize = false;
             this.usageGrid.ColumnCount = 4;
             this.usageGrid.RowCount = 13;
@@ -277,8 +287,9 @@ namespace TrafficView
             buttons.FlowDirection = FlowDirection.RightToLeft;
             buttons.WrapContents = false;
             buttons.AutoSize = false;
-            buttons.Height = 46;
-            buttons.Padding = new Padding(0, 6, 0, 0);
+            buttons.BackColor = Color.White;
+            buttons.Height = Math.Max(S(46), this.Font.Height + S(16));
+            buttons.Padding = new Padding(0, S(6), 0, 0);
             buttons.Margin = new Padding(0);
             this.okButton = CreateButton("UsageWindow.Ok", "OK", 90);
             this.okButton.Click += delegate { this.Close(); };
@@ -293,12 +304,12 @@ namespace TrafficView
             buttons.Controls.Add(this.exportButton);
 
             header.Controls.Add(this.adapterValueLabel);
-            this.adapterValueLabel.Location = new Point(0, 2);
+            this.adapterValueLabel.Location = new Point(0, S(2));
 
             Panel tabHost = new Panel();
             tabHost.Dock = DockStyle.Fill;
             tabHost.Margin = new Padding(0);
-            tabHost.Padding = new Padding(0, 4, 0, 8);
+            tabHost.Padding = new Padding(0, S(4), 0, S(8));
             tabHost.BackColor = Color.White;
             tabHost.Controls.Add(this.tabControl);
 
@@ -316,7 +327,7 @@ namespace TrafficView
             this.refreshTimer.Start();
         }
 
-        private static void AttachPageContent(TabPage page, Control content, Label periodLabel)
+        private void AttachPageContent(TabPage page, Control content, Label periodLabel)
         {
             TableLayoutPanel layout = new TableLayoutPanel();
             layout.Dock = DockStyle.Fill;
@@ -329,12 +340,12 @@ namespace TrafficView
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             periodLabel.AutoSize = true;
             periodLabel.Dock = DockStyle.Top;
-            periodLabel.Padding = new Padding(10, 4, 10, 2);
+            periodLabel.Padding = new Padding(S(10), S(4), S(10), S(2));
 
             Panel contentHost = new Panel();
             contentHost.Dock = DockStyle.Fill;
             contentHost.Margin = new Padding(0);
-            contentHost.Padding = new Padding(10, 4, 10, 8);
+            contentHost.Padding = new Padding(S(10), S(4), S(10), S(8));
             contentHost.BackColor = Color.White;
             content.Dock = DockStyle.Fill;
             contentHost.Controls.Add(content);
@@ -343,7 +354,7 @@ namespace TrafficView
             layout.Controls.Add(contentHost, 0, 1);
             page.Controls.Add(layout);
         }
-        private static Label CreatePeriodLabel()
+        private Label CreatePeriodLabel()
         {
             Label label = new Label();
             label.Dock = DockStyle.Fill;
@@ -404,6 +415,14 @@ namespace TrafficView
             Label daily = CreateCellLabel(string.Empty, emphasized ? this.boldFont : this.Font, ContentAlignment.MiddleRight);
             Label weekly = CreateCellLabel(string.Empty, emphasized ? this.boldFont : this.Font, ContentAlignment.MiddleRight);
             Label monthly = CreateCellLabel(string.Empty, emphasized ? this.boldFont : this.Font, ContentAlignment.MiddleRight);
+            if (emphasized)
+            {
+                caption.BackColor = Color.FromArgb(247, 249, 252);
+                daily.BackColor = Color.FromArgb(247, 249, 252);
+                weekly.BackColor = Color.FromArgb(247, 249, 252);
+                monthly.BackColor = Color.FromArgb(247, 249, 252);
+            }
+
             grid.Controls.Add(daily, 1, row);
             grid.Controls.Add(weekly, 2, row);
             grid.Controls.Add(monthly, 3, row);
@@ -479,13 +498,12 @@ namespace TrafficView
 
         private Button CreateButton(string key, string fallback, int width)
         {
-            Button button = new Button();
+            Button button = new UsageActionButton();
             button.Text = UiLanguage.Get(key, fallback);
             button.AutoSize = true;
             button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            button.MinimumSize = new Size(width, Math.Max(30, this.Font.Height + 14));
+            button.MinimumSize = new Size(S(width), Math.Max(S(30), this.Font.Height + S(14)));
             button.Margin = new Padding(6, 0, 0, 0);
-            button.FlatStyle = FlatStyle.System;
             return button;
         }
 
@@ -682,26 +700,39 @@ namespace TrafficView
             return null;
         }
 
+        private int S(int value)
+        {
+            return (int)Math.Round(value * this.uiScale);
+        }
+        private int GetLineHeight()
+        {
+            float scale = this.DeviceDpi > 0 ? this.DeviceDpi / 96F : 1F;
+            int measured = TextRenderer.MeasureText("Ag", this.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Height;
+            int cap = Math.Max(14, (int)Math.Round(22F * scale * this.uiScale));
+            return Math.Max(12, Math.Min(measured, cap));
+        }
         private void LayoutTable(UsageWindowData data)
         {
             float scale = this.DeviceDpi > 0 ? this.DeviceDpi / 96F : 1F;
-            int headerHeight = (int)(30F * scale);
-            int groupHeight = (int)(28F * scale);
-            int dataHeight = (int)(24F * scale);
+            int lineHeight = GetLineHeight();
+            int headerHeight = lineHeight + 10;
+            int groupHeight = lineHeight + 7;
+            int dataHeight = lineHeight + 5;
             this.usageGrid.RowStyles[0].Height = headerHeight;
             for (int row = 1; row < 13; row++)
             {
                 while (this.usageGrid.RowStyles.Count <= row)
                 {
-                    this.usageGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, dataHeight));
+                    this.usageGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / 9F));
                 }
 
-                this.usageGrid.RowStyles[row].Height = (row == 1 || row == 5 || row == 9) ? groupHeight : dataHeight;
+                bool groupRow = row == 1 || row == 5 || row == 9;
+                this.usageGrid.RowStyles[row].SizeType = groupRow ? SizeType.Absolute : SizeType.Percent;
+                this.usageGrid.RowStyles[row].Height = groupRow ? groupHeight : (100F / 9F);
             }
 
-            int targetHeight = headerHeight + (groupHeight * 3) + (dataHeight * 9) + 14;
-            this.usageGrid.MinimumSize = new Size(0, targetHeight);
-            this.usageGrid.Height = targetHeight;
+            int minimumHeight = headerHeight + (groupHeight * 3) + (dataHeight * 9) + 14;
+            this.usageGrid.MinimumSize = new Size(0, minimumHeight);
             this.ApplyTableRegion();
         }
 
@@ -811,6 +842,20 @@ namespace TrafficView
         }
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

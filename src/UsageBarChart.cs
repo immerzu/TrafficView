@@ -230,13 +230,40 @@ namespace TrafficView
                         int bottom = plot.Bottom;
                         if (intranetHeight > 0)
                         {
-                            graphics.FillRectangle(intranetBrush, barLeft, bottom - intranetHeight, barWidth, intranetHeight);
+                            Rectangle intranetRect = new Rectangle((int)barLeft, bottom - intranetHeight, (int)barWidth, intranetHeight);
+                            using (LinearGradientBrush intranetGradient = new LinearGradientBrush(
+                                intranetRect,
+                                Lighten(IntranetColor, 55),
+                                IntranetColor,
+                                LinearGradientMode.Vertical))
+                            {
+                                graphics.FillRectangle(intranetGradient, intranetRect);
+                            }
+
+                            using (Pen highlight = new Pen(Color.FromArgb(120, Color.White), 1F))
+                            {
+                                graphics.DrawLine(highlight, intranetRect.Left, intranetRect.Top, intranetRect.Right, intranetRect.Top);
+                            }
+
                             bottom -= intranetHeight;
                         }
 
                         if (internetHeight > 0)
                         {
-                            graphics.FillRectangle(internetBrush, barLeft, bottom - internetHeight, barWidth, internetHeight);
+                            Rectangle internetRect = new Rectangle((int)barLeft, bottom - internetHeight, (int)barWidth, internetHeight);
+                            using (LinearGradientBrush internetGradient = new LinearGradientBrush(
+                                internetRect,
+                                Lighten(InternetColor, 55),
+                                InternetColor,
+                                LinearGradientMode.Vertical))
+                            {
+                                graphics.FillRectangle(internetGradient, internetRect);
+                            }
+
+                            using (Pen highlight = new Pen(Color.FromArgb(120, Color.White), 1F))
+                            {
+                                graphics.DrawLine(highlight, internetRect.Left, internetRect.Top, internetRect.Right, internetRect.Top);
+                            }
                         }
                     }
                     else if (!group.IsFuture && group.HasClassifiedData && total == 0L)
@@ -463,6 +490,13 @@ namespace TrafficView
                 this.TotalLabel + ": " + FormatBytes(group.IntranetDownloadBytes + group.IntranetUploadBytes + group.InternetDownloadBytes + group.InternetUploadBytes);
         }
 
+        private static Color Lighten(Color color, int amount)
+        {
+            return Color.FromArgb(
+                Math.Min(255, color.R + amount),
+                Math.Min(255, color.G + amount),
+                Math.Min(255, color.B + amount));
+        }
         internal static string FormatBytes(long bytes)
         {
             if (bytes <= 0L)
@@ -564,6 +598,7 @@ namespace TrafficView
         }
     }
 }
+
 
 
 

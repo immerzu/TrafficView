@@ -45,10 +45,12 @@ $sourceFiles = @(
     (Join-Path $sourceDir "DialogForms.cs"),
     (Join-Path $sourceDir "DialogLayoutHelper.cs"),
     (Join-Path $sourceDir "ClassifiedUsageLog.cs"),
+    (Join-Path $sourceDir "UsageActionButton.cs"),
     (Join-Path $sourceDir "UsageBarChart.cs"),
     (Join-Path $sourceDir "UsageDaySample.cs"),
     (Join-Path $sourceDir "UsagePeriodMath.cs"),
     (Join-Path $sourceDir "UsageSummaryCard.cs"),
+    (Join-Path $sourceDir "UsageTabControl.cs"),
     (Join-Path $sourceDir "UsageSummaryForm.cs"),
     (Join-Path $sourceDir "CalibrationForm.cs"),
     $testSourcePath
@@ -76,5 +78,6 @@ if ($LASTEXITCODE -ne 0) {
 if ($LASTEXITCODE -ne 0) {
     throw "Smoke-Tests fehlgeschlagen."
 }
+
 
 
