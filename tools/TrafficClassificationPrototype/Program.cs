@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -25,6 +26,17 @@ namespace TrafficClassificationPrototype
                     return 0;
                 }
 
+                if (HasArgument(args, "--dump-layout"))
+                {
+                    DumpLayout();
+                    return 0;
+                }
+
+                if (HasArgument(args, "--realtime"))
+                {
+                    return RunRealtime(args);
+                }
+
                 if (HasArgument(args, "--collect"))
                 {
                     return RunCollect(args);
@@ -45,12 +57,234 @@ namespace TrafficClassificationPrototype
             Console.WriteLine("TrafficClassificationPrototype — Machbarkeitsprototyp");
             Console.WriteLine();
             Console.WriteLine("  --selftest                 Klassifizierung und XML-Auswertung ohne ETW pruefen");
-            Console.WriteLine("  --collect --seconds N      ETW-Sitzung starten, N Sekunden sammeln, auswerten");
+            Console.WriteLine("  --realtime --seconds N     Echtzeit-ETW, N Sekunden, nur Intranet/Internet");
+            Console.WriteLine("  --collect --seconds N      ETW ueber logman/tracerpt, N Sekunden, auswerten");
             Console.WriteLine("  --csv <pfad>               Ergebnis als CSV schreiben");
             Console.WriteLine("  --help                     diese Hilfe");
             Console.WriteLine();
             Console.WriteLine("ETW (Microsoft-Windows-Kernel-Network) erfordert Administratorrechte.");
             Console.WriteLine("Ohne Administratorrechte ist nur --selftest moeglich.");
+        }
+
+        /// <summary>
+        /// Echtzeitmessung (TV-NET-003): zwei Kategorien, Loopback ausgeschlossen,
+        /// VPN-Huelle verworfen, Messverluste aus der Sitzung.
+        /// </summary>
+        private static void DumpLayout()
+        {
+            Console.WriteLine("EVENT_TRACE_PROPERTIES = " + Marshal.SizeOf(typeof(RealtimeEtwSession.EVENT_TRACE_PROPERTIES)));
+            Console.WriteLine("EVENT_TRACE_LOGFILE    = " + Marshal.SizeOf(typeof(RealtimeEtwSession.EVENT_TRACE_LOGFILE)));
+            Console.WriteLine("TRACE_LOGFILE_HEADER   = " + Marshal.SizeOf(typeof(RealtimeEtwSession.TRACE_LOGFILE_HEADER)));
+            Console.WriteLine("TIME_ZONE_INFORMATION  = " + Marshal.SizeOf(typeof(RealtimeEtwSession.TIME_ZONE_INFORMATION)));
+            Console.WriteLine("EVENT_TRACE            = " + Marshal.SizeOf(typeof(RealtimeEtwSession.EVENT_TRACE)));
+            Console.WriteLine("EVENT_RECORD           = " + Marshal.SizeOf(typeof(RealtimeEtwSession.EVENT_RECORD)));
+        }
+
+        private static int RunRealtime(string[] args)
+        {
+            int seconds = ReadIntArgument(args, "--seconds", 15);
+            string csvPath = ReadStringArgument(args, "--csv");
+            string jsonPath = ReadStringArgument(args, "--json");
+
+            Console.WriteLine("TrafficClassificationPrototype (Echtzeit)");
+            Console.WriteLine("Administratorrechte: " + (EtwCollector.IsAdministrator() ? "ja" : "nein"));
+            if (!EtwCollector.IsAdministrator())
+            {
+                Console.Error.WriteLine();
+                Console.Error.WriteLine("ETW-Kernelprovider koennen ohne Administratorrechte nicht gestartet werden.");
+                return 2;
+            }
+
+            NetworkClassifier classifier = new NetworkClassifier();
+            bool fullTunnel = classifier.IsFullTunnelActive();
+            Console.WriteLine("Volltunnel aktiv: " + (fullTunnel ? "ja" : "nein"));
+            Console.WriteLine("Lokale Netze:");
+            Console.Write(classifier.DescribeLocalNetworks());
+
+            TrafficCounters counters = new TrafficCounters();
+            ReferenceCounters reference = new ReferenceCounters();
+            reference.Sample(DateTime.UtcNow);
+
+            long loopbackDropped = 0L;
+            long tunnelDropped = 0L;
+            long unknownDropped = 0L;
+            long counted = 0L;
+
+            RealtimeEtwSession session = new RealtimeEtwSession();
+            string error;
+            Console.WriteLine();
+            Console.WriteLine("Starte Echtzeit-ETW fuer " + seconds.ToString(CultureInfo.InvariantCulture) + " Sekunden ...");
+
+            System.Diagnostics.Process currentProcess = System.Diagnostics.Process.GetCurrentProcess();
+            TimeSpan cpuBefore = currentProcess.TotalProcessorTime;
+            DateTime startUtc = DateTime.UtcNow;
+
+            try
+            {
+                if (!session.Start(out error))
+                {
+                    Console.Error.WriteLine("Echtzeit-ETW konnte nicht gestartet werden: " + error);
+                    return 4;
+                }
+
+                System.Threading.Thread.Sleep(Math.Max(1, seconds) * 1000);
+            }
+            finally
+            {
+                session.Stop();
+            }
+
+            DateTime endUtc = DateTime.UtcNow;
+            TimeSpan cpuAfter = currentProcess.TotalProcessorTime;
+            currentProcess.Refresh();
+
+            List<RealtimeEtwSession.NetworkRecord> records = session.Records;
+            for (int i = 0; i < records.Count; i++)
+            {
+                RealtimeEtwSession.NetworkRecord record = records[i];
+                bool isUpload = record.EventId == 10 || record.EventId == 26 || record.EventId == 42 || record.EventId == 58;
+                IPAddress source = new IPAddress(record.SourceAddress);
+                IPAddress destination = new IPAddress(record.DestinationAddress);
+                IPAddress local = isUpload ? source : destination;
+                IPAddress remote = isUpload ? destination : source;
+
+                if (!classifier.IsLocalAddress(local) && classifier.IsLocalAddress(remote))
+                {
+                    IPAddress swap = local;
+                    local = remote;
+                    remote = swap;
+                }
+
+                if (IPAddress.IsLoopback(local) || IPAddress.IsLoopback(remote) || classifier.IsTunnelAddress(local) == false && classifier.IsLocalAddress(local) == false)
+                {
+                    // Loopback und fremde lokale Adressen (z. B. Server-Seite) werden nicht
+                    // als eigene Messung gezaehlt.
+                    loopbackDropped++;
+                    continue;
+                }
+
+                string detail;
+                TrafficScope scope = classifier.Classify(remote, out detail);
+                if (scope == TrafficScope.Loopback)
+                {
+                    loopbackDropped++;
+                    continue;
+                }
+
+                // Bei aktivem Volltunnel ist die physische Ebene die verschluesselte Huelle.
+                if (fullTunnel && classifier.IsPhysicalAddress(local) && scope == TrafficScope.Internet)
+                {
+                    tunnelDropped++;
+                    continue;
+                }
+
+                if (scope == TrafficScope.Unknown)
+                {
+                    unknownDropped++;
+                    continue;
+                }
+
+                counters.Add(scope, isUpload, record.Size);
+                counted++;
+            }
+
+            double duration = Math.Max(0.001D, (endUtc - startUtc).TotalSeconds);
+            long intranetDownload = counters.DownloadFor(TrafficScope.Intranet);
+            long intranetUpload = counters.UploadFor(TrafficScope.Intranet);
+            long internetDownload = counters.DownloadFor(TrafficScope.Internet);
+            long internetUpload = counters.UploadFor(TrafficScope.Internet);
+            long vpnDownload = counters.VpnDownloadTotal;
+
+            Console.WriteLine();
+            Console.WriteLine("Kategorie      Download/s        Upload/s      Download ges.      Upload ges.");
+            Console.WriteLine("-------------------------------------------------------------------------------");
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "Intranet       {0,12}     {1,12}     {2,14}     {3,12}",
+                TrafficCounters.FormatRate(intranetDownload / duration),
+                TrafficCounters.FormatRate(intranetUpload / duration),
+                TrafficCounters.FormatBytes(intranetDownload),
+                TrafficCounters.FormatBytes(intranetUpload)));
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "Internet       {0,12}     {1,12}     {2,14}     {3,12}",
+                TrafficCounters.FormatRate(internetDownload / duration),
+                TrafficCounters.FormatRate(internetUpload / duration),
+                TrafficCounters.FormatBytes(internetDownload),
+                TrafficCounters.FormatBytes(internetUpload)));
+            Console.WriteLine("-------------------------------------------------------------------------------");
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "Gesamt         {0,12}     {1,12}     {2,14}     {3,12}",
+                TrafficCounters.FormatRate((intranetDownload + internetDownload) / duration),
+                TrafficCounters.FormatRate((intranetUpload + internetUpload) / duration),
+                TrafficCounters.FormatBytes(intranetDownload + internetDownload),
+                TrafficCounters.FormatBytes(intranetUpload + internetUpload)));
+            Console.WriteLine();
+            Console.WriteLine("  davon Internet ueber VPN: " + TrafficCounters.FormatBytes(vpnDownload));
+            Console.WriteLine("  Ereignisse gesamt: " + records.Count.ToString(CultureInfo.InvariantCulture) +
+                ", gezaehlt: " + counted.ToString(CultureInfo.InvariantCulture) +
+                ", Loopback verworfen: " + loopbackDropped.ToString(CultureInfo.InvariantCulture) +
+                ", Tunnel-Huelle verworfen: " + tunnelDropped.ToString(CultureInfo.InvariantCulture) +
+                ", unsicher: " + unknownDropped.ToString(CultureInfo.InvariantCulture));
+            Console.WriteLine("  Ereignisverluste (EventsLost): " + session.EventsLost.ToString(CultureInfo.InvariantCulture));
+            if (!string.IsNullOrWhiteSpace(session.LastError))
+            {
+                Console.WriteLine("  ETW-Fehler: " + session.LastError);
+            }
+            Console.WriteLine("  Messdauer: " + duration.ToString("0.0", CultureInfo.InvariantCulture) + " s");
+            Console.WriteLine("  CPU: " + Math.Round((cpuAfter - cpuBefore).TotalMilliseconds, 0).ToString(CultureInfo.InvariantCulture) +
+                " ms, RAM Peak: " + Math.Round(currentProcess.PeakWorkingSet64 / (1024D * 1024D), 1).ToString(CultureInfo.InvariantCulture) + " MB");
+
+            if (!string.IsNullOrWhiteSpace(jsonPath))
+            {
+                WriteRealtimeJson(jsonPath, duration, intranetDownload, intranetUpload, internetDownload, internetUpload,
+                    vpnDownload, records.Count, counted, loopbackDropped, tunnelDropped, unknownDropped, session.EventsLost,
+                    cpuAfter - cpuBefore, currentProcess.PeakWorkingSet64, fullTunnel);
+                Console.WriteLine("JSON geschrieben: " + jsonPath);
+            }
+
+            if (!string.IsNullOrWhiteSpace(csvPath))
+            {
+                WriteRealtimeCsv(csvPath, intranetDownload, intranetUpload, internetDownload, internetUpload);
+                Console.WriteLine("CSV geschrieben: " + csvPath);
+            }
+
+            session.Dispose();
+            return 0;
+        }
+
+        private static void WriteRealtimeJson(
+            string path, double duration,
+            long intranetDownload, long intranetUpload, long internetDownload, long internetUpload,
+            long vpnDownload, int events, long counted, long loopbackDropped, long tunnelDropped, long unknownDropped,
+            long eventsLost, TimeSpan cpu, long peakWorkingSet, bool fullTunnel)
+        {
+            StringBuilder builder = new StringBuilder();
+            builder.AppendLine("{");
+            builder.AppendLine("  \"durationSeconds\": " + duration.ToString("0.0", CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"fullTunnel\": " + (fullTunnel ? "true" : "false") + ",");
+            builder.AppendLine("  \"intranet\": { \"downloadBytes\": " + intranetDownload.ToString(CultureInfo.InvariantCulture) +
+                ", \"uploadBytes\": " + intranetUpload.ToString(CultureInfo.InvariantCulture) + " },");
+            builder.AppendLine("  \"internet\": { \"downloadBytes\": " + internetDownload.ToString(CultureInfo.InvariantCulture) +
+                ", \"uploadBytes\": " + internetUpload.ToString(CultureInfo.InvariantCulture) + " },");
+            builder.AppendLine("  \"vpnInternetDownloadBytes\": " + vpnDownload.ToString(CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"events\": " + events.ToString(CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"counted\": " + counted.ToString(CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"loopbackDropped\": " + loopbackDropped.ToString(CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"tunnelDropped\": " + tunnelDropped.ToString(CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"unknownDropped\": " + unknownDropped.ToString(CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"eventsLost\": " + eventsLost.ToString(CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"cpuMilliseconds\": " + Math.Round(cpu.TotalMilliseconds, 0).ToString(CultureInfo.InvariantCulture) + ",");
+            builder.AppendLine("  \"peakWorkingSetBytes\": " + peakWorkingSet.ToString(CultureInfo.InvariantCulture));
+            builder.AppendLine("}");
+            File.WriteAllText(path, builder.ToString(), new UTF8Encoding(false));
+        }
+
+        private static void WriteRealtimeCsv(string path, long intranetDownload, long intranetUpload, long internetDownload, long internetUpload)
+        {
+            StringBuilder builder = new StringBuilder();
+            builder.AppendLine("Kategorie;DownloadBytes;UploadBytes");
+            builder.AppendLine("Intranet;" + intranetDownload.ToString(CultureInfo.InvariantCulture) + ";" + intranetUpload.ToString(CultureInfo.InvariantCulture));
+            builder.AppendLine("Internet;" + internetDownload.ToString(CultureInfo.InvariantCulture) + ";" + internetUpload.ToString(CultureInfo.InvariantCulture));
+            File.WriteAllText(path, builder.ToString(), new UTF8Encoding(false));
         }
 
         private static int RunCollect(string[] args)
@@ -93,16 +327,45 @@ namespace TrafficClassificationPrototype
             List<EtwCollector.CollectedEvent> events = EtwCollector.ParseTraceXml(collection.XmlPath);
             TrafficCounters counters = new TrafficCounters();
             int unknownRoutes = 0;
+            int loopbackDropped = 0;
+            int tunnelDropped = 0;
+            bool fullTunnel = classifier.IsFullTunnelActive();
 
             for (int i = 0; i < events.Count; i++)
             {
                 EtwCollector.CollectedEvent item = events[i];
-                IPAddress remoteAddress = ResolveRemoteAddress(classifier, item.LocalAddress, item.RemoteAddress);
+                IPAddress firstAddress = item.LocalAddress;
+                IPAddress secondAddress = item.RemoteAddress;
+                bool firstIsLocal = classifier.IsLocalAddress(firstAddress);
+                bool secondIsLocal = classifier.IsLocalAddress(secondAddress);
+                IPAddress localAddress = firstIsLocal || !secondIsLocal ? firstAddress : secondAddress;
+                IPAddress remoteAddress = localAddress.Equals(firstAddress) ? secondAddress : firstAddress;
+
+                if (IPAddress.IsLoopback(localAddress) || IPAddress.IsLoopback(remoteAddress))
+                {
+                    loopbackDropped++;
+                    continue;
+                }
+
                 string detail;
                 TrafficScope scope = classifier.Classify(remoteAddress, out detail);
+                if (scope == TrafficScope.Loopback)
+                {
+                    loopbackDropped++;
+                    continue;
+                }
+
+                // Bei Volltunnel ist die physische Ebene die verschluesselte Huelle.
+                if (fullTunnel && classifier.IsPhysicalAddress(localAddress) && scope == TrafficScope.Internet)
+                {
+                    tunnelDropped++;
+                    continue;
+                }
+
                 if (scope == TrafficScope.Unknown)
                 {
                     unknownRoutes++;
+                    continue;
                 }
 
                 counters.Add(scope, item.IsUpload, item.Size, classifier.IsVpnRoute(remoteAddress));
@@ -117,6 +380,8 @@ namespace TrafficClassificationPrototype
             Console.WriteLine();
             Console.WriteLine("ETW-Ereignisse (TCP/UDP Nutzlast): " + events.Count.ToString(CultureInfo.InvariantCulture));
             Console.WriteLine("  davon ohne eindeutige Zuordnung: " + unknownRoutes.ToString(CultureInfo.InvariantCulture));
+            Console.WriteLine("  Loopback verworfen: " + loopbackDropped.ToString(CultureInfo.InvariantCulture) +
+                ", Tunnel-Huelle verworfen: " + tunnelDropped.ToString(CultureInfo.InvariantCulture));
             Console.WriteLine("  Auswertungsdatei: " + collection.XmlPath);
             Console.WriteLine("  Ereignisverluste: " + (collection.EventsLostKnown
                 ? collection.EventsLost.ToString(CultureInfo.InvariantCulture) + " (" + collection.LossDetail + ")"
@@ -414,3 +679,9 @@ namespace TrafficClassificationPrototype
         }
     }
 }
+
+
+
+
+
+

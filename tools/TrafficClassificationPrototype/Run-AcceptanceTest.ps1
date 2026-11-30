@@ -31,7 +31,7 @@ if (-not (Test-IsAdministrator)) {
         "-File", $PSCommandPath,
         "-Elevated"
     )
-    $process = Start-Process -FilePath "powershell.exe" -ArgumentList $arguments -Verb RunAs -Wait -PassThru
+    $process = Start-Process -FilePath "powershell.exe" -ArgumentList $arguments -Verb RunAs -WindowStyle Minimized -Wait -PassThru
     exit $process.ExitCode
 }
 
@@ -39,7 +39,17 @@ if (-not (Test-Path -LiteralPath $exePath)) {
     throw "Prototyp nicht gefunden: $exePath (zuerst build.ps1 ausfuehren)."
 }
 
-New-Item -ItemType Directory -Force -Path $workRoot | Out-Null
+# Erhoehtes Fenster sofort minimieren, damit die Arbeit nicht verdeckt wird.
+try {
+    Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class MinimizeWindowHelper { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow); }'
+    $windowHandle = (Get-Process -Id $PID).MainWindowHandle
+    if ($windowHandle -ne [IntPtr]::Zero) {
+        [MinimizeWindowHelper]::ShowWindow($windowHandle, 6) | Out-Null
+    }
+}
+catch {
+}
+New-Item -ItemType Directory -Force -Path  | Out-Null
 Remove-Item -LiteralPath $summaryPath, $jsonPath, $csvPath, $logPath -Force -ErrorAction SilentlyContinue
 Start-Transcript -Path $logPath -Force | Out-Null
 
@@ -103,7 +113,7 @@ while (`$true) {
 
     [System.IO.File]::WriteAllBytes($uploadFile, (New-Object byte[] (2 * 1024 * 1024)))
 
-    Write-Host "Prototyp startet (12 Sekunden Sammlung) ..."
+    Write-Host "Prototyp startet (12 Sekunden ETL-Auswertung) ..."
     $collector = Start-Process -FilePath $exePath `
         -ArgumentList @("--collect", "--seconds", "12", "--json", $jsonPath, "--csv", $csvPath) `
         -NoNewWindow -PassThru `
@@ -197,14 +207,11 @@ finally {
 
     try { logman stop "TrafficClassificationPrototype" -ets | Out-Null } catch { }
     Remove-Item -LiteralPath $uploadFile -Force -ErrorAction SilentlyContinue
-    $etl = Join-Path $env:TEMP "TrafficClassificationPrototype\traffic.etl"
-    $xml = Join-Path $env:TEMP "TrafficClassificationPrototype\traffic.xml"
-    if (Test-Path -LiteralPath $xml) {
-        Copy-Item -LiteralPath $xml -Destination (Join-Path $workRoot "traffic.xml") -Force
-    }
-    Remove-Item -LiteralPath $etl -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $xml -Force -ErrorAction SilentlyContinue
+
     Stop-Transcript | Out-Null
 }
 
 exit $exitCode
+
+
+

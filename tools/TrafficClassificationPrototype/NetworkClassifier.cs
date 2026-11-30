@@ -228,6 +228,58 @@ namespace TrafficClassificationPrototype
         /// laesst sich die Remote-Seite eines Ereignisses unabhaengig von der
         /// Event-Richtung bestimmen.
         /// </summary>
+        /// <summary>
+        /// Adresse eines VPN-Tunneladapters (TUN). Innere Pakete tragen diese Adresse.
+        /// </summary>
+        internal bool IsTunnelAddress(IPAddress address)
+        {
+            if (address == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < this.localNetworks.Count; i++)
+            {
+                LocalNetwork network = this.localNetworks[i];
+                if (network.IsVpn && network.Address.AddressFamily == address.AddressFamily && network.Address.Equals(address))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Adresse eines physischen Adapters (nicht VPN, nicht Loopback).
+        /// </summary>
+        internal bool IsPhysicalAddress(IPAddress address)
+        {
+            if (address == null || IPAddress.IsLoopback(address))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < this.localNetworks.Count; i++)
+            {
+                LocalNetwork network = this.localNetworks[i];
+                if (!network.IsVpn && network.Address.AddressFamily == address.AddressFamily && network.Address.Equals(address))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// True, wenn der Internetverkehr ueber den VPN-Tunnel laeuft (Full-Tunnel).
+        /// </summary>
+        internal bool IsFullTunnelActive()
+        {
+            return this.IsVpnRoute(IPAddress.Parse("8.8.8.8"));
+        }
+
         internal bool IsLocalAddress(IPAddress address)
         {
             if (address == null)
@@ -427,3 +479,4 @@ namespace TrafficClassificationPrototype
         }
     }
 }
+

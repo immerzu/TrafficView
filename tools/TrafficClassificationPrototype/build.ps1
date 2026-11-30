@@ -18,6 +18,7 @@ $sourceFiles = @(
     "NetworkClassifier.cs",
     "NativeRouting.cs",
     "EtwCollector.cs",
+    "RealtimeEtwSession.cs",
     "TrafficCounters.cs"
 ) | ForEach-Object { Join-Path $root $_ }
 
@@ -39,3 +40,4 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "Fertig: $outputPath"
+
