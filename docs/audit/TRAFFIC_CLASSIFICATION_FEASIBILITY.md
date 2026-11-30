@@ -209,3 +209,85 @@ Die Gesamtmessung bleibt unverändert. Vor der Integration den Realtime-Consumer
 | `docs/audit/TRAFFIC_CLASSIFICATION_FEASIBILITY.md` | neu |
 
 Kein Produktcode, keine Oberfläche, kein Verbrauchsformat, keine Version geändert.
+
+---
+
+## 13. Nachtrag TV-NET-005 (2026-11-30): pktmon und bewaehrte Verfahren
+
+### 13.1 Referenzen
+
+- **NetWorx (SoftPerfect):** Bei Adapterueberwachung zaehlen VPN- und WLAN-Adapter
+  denselben Verkehr doppelt; empfohlen wird, **nur den Adapter mit der Internetverbindung**
+  zu ueberwachen. Lokaler Verkehr wird bei Adapterueberwachung mitgezaehlt.
+- **ntopng:** „Local hosts" werden ueber konfigurierte **lokale Netze** (CIDR) bestimmt,
+  alles andere ist „remote". Private Adressen allein sind kein Kriterium.
+
+Daraus folgt die Architektur: **nur der physische Adapter mit der Default-Route**, Intranet
+= Ziel im lokalen Subnetz dieses Adapters, alles andere Internet; die virtuelle TUN-Schnittstelle
+wird **nicht** zusaetzlich erfasst, die VPN-Huelle zaehlt als Internet.
+
+### 13.2 Umsetzung
+
+`tools/TrafficClassificationPrototype/Run-PktmonTest.ps1` (Neufassung):
+- Admin-Pflicht mit klarer Meldung; **kein automatischer UAC-Selbststart** mehr.
+- Adapterwahl dynamisch ueber `Get-NetRoute 0.0.0.0/0` und Abgleich der MAC mit
+  `pktmon list` (keine feste Komponenten-ID).
+- `pktmon start --capture --comp <id> --pkt-size 128` (nur Header).
+- Auswertung: `OriginalSize`, Richtung, Ziel im lokalen Subnetz; IPv4 **und** IPv6.
+- Intranet-Upload ueber rohen TCP-Stream (echte gesendete Bytes, keine Annahme).
+- Fehlerprotokoll `error.txt`, Transcript `run.log`, Aufraeumen von ETL/TXT.
+
+### 13.3 Ergebnis der pktmon-Laeufe
+
+| Lauf | Aufbau | Ergebnis |
+|---|---|---|
+| 1 | WLAN + TAP, 4 MB/4 MB/1 MB | 477 Pakete, aber Testmengen nicht enthalten (TAP hatte 0 Pakete) |
+| 2 | WLAN (Komponente 13), IPv4-Auswertung | 148 Pakete, Internet-DL 0 (IPv6 nicht geparst) |
+| 3 | WLAN, IPv4+IPv6, TCP-Upload | **3 Pakete**; alle Testverbindungen fehlgeschlagen |
+
+**Fehlermeldungen aus Lauf 3 (`run.log`):**
+- Intranet-Download: `Das Zeitlimit für diesen Vorgang wurde überschritten.`
+- Internet-Download: `Die Verbindung mit dem Remoteserver kann nicht hergestellt werden.`
+- Internet-Upload: `Die Verbindung mit dem Remoteserver kann nicht hergestellt werden.`
+- `pktmon start`: OK, `pktmon stop`: Exit 0, `pktmon etl2txt`: Exit 0.
+
+**Gegenprobe ohne pktmon (sofort danach):**
+- `http://192.168.1.31/` → HTTP 200, 277 Byte.
+- `https://speed.cloudflare.com/__down?bytes=1000` → HTTP 200, 1.000 Byte.
+
+Damit ist belegt: **Waehrend der pktmon-Erfassung auf der WLAN-Komponente (MediaTek MT7922)
+kommen die Testverbindungen nicht durch** (sofortiger Verbindungsfehler/Timeout, nicht
+langsam). Ohne pktmon funktionieren dieselben Ziele. Das ist ein Blocker fuer die praktische
+Messung mit pktmon in dieser Umgebung, nicht ein Fehler der Klassifizierungslogik.
+
+### 13.4 Bewertung
+
+- **pktmon** ist als Diagnosewerkzeug nachgewiesen (Start/Stop/etl2txt, keine verlorenen
+  Ereignisse), aber fuer die **Messung** hier ungeeignet, weil der Verkehr waehrend der
+  Erfassung ausbleibt. Ursache liegt ausserhalb des Prototyps (Treiber/NDIS-Filter).
+- **Keine belastbaren Zahlen** fuer Intranet/Internet aus pktmon. Die Tabelle bleibt offen:
+
+| Verkehrsart | Download | Upload |
+|---|---|---|
+| Intranet | nicht belastbar erhoben | nicht belastbar erhoben |
+| Internet | nicht belastbar erhoben | nicht belastbar erhoben |
+
+- Der **ETL-Pfad** (TV-NET-002/003) liefert Kategorienwerte, ist aber nicht echtzeitfaehig
+  und hatte Adress-/Hullenzuordnungsfehler; der korrigierte Lauf wurde abgebrochen.
+- Der **Echtzeit-Consumer** startet die Sitzung, scheitert aber an `ProcessTrace` 4201.
+
+### 13.5 Empfehlung
+
+1. **Keine pktmon-basierte Produktmessung.** pktmon bleibt Diagnosewerkzeug.
+2. Fuer TrafficView: **ETW** (`Microsoft-Windows-Kernel-Network`) mit **ETL-Auswertung in
+   kurzen Intervallen** oder ein getesteter Realtime-Consumer; Klassifizierung nur ueber
+   physische Adapter + lokale Subnetze (NetWorx/ntopng-Prinzip), VPN = Internet.
+3. Vor einer Integration den Realtime-Consumer (`ProcessTrace` 4201) oder den ETL-Pfad
+   mit korrigierter Adress-/Hullenzuordnung in einem ruhigen Lauf abnehmen.
+4. Die bestehende Gesamtmessung (`GetIfEntry2`) bleibt fuehrend und unabhaengig.
+
+### 13.6 Nicht durchgefuehrte Pruefungen
+
+- Belastbare Intranet-/Internet-Messung mit pktmon: durch Verkehrsblockade verhindert.
+- Messung mit deaktiviertem VPN: VPN bleibt dauerhaft aktiv.
+- Realtime-Consumer: 4201 nicht geloest.
