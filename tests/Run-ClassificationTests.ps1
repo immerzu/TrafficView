@@ -35,7 +35,12 @@ foreach ($key in @(
     "UsageWindow.RowInternetTotal",
     "UsageWindow.RowTotalUpload",
     "UsageWindow.RowTotalDownload",
-    "UsageWindow.RowTotalSum")) {
+    "UsageWindow.RowTotalSum",
+    "UsageWindow.TabOverview",
+    "UsageWindow.TabDaily",
+    "UsageWindow.TabWeekly",
+    "UsageWindow.PeriodFormat",
+    "UsageWindow.ColumnToday")) {
     $count = ([regex]::Matches($languageText, "(?m)^" + [regex]::Escape($key) + "=")).Count
     Assert-True ($count -eq 4) "Sprachschluessel '$key' muss in genau 4 Abschnitten stehen (gefunden: $count)."
 }
@@ -85,6 +90,7 @@ Assert-True (-not $remaining) "ETW-Sitzung wurde nicht entfernt: $sessionPattern
 
 Write-Host "Classification: OK"
 exit 0
+
 
 
 

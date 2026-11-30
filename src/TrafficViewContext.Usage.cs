@@ -15,13 +15,54 @@ namespace TrafficView
             TrafficUsageSummaries summaries = this.trafficUsageLog.GetSummaries(this.settings);
             ClassifiedUsageSummaries classified = this.GetClassifiedUsageSummaries();
 
+            DateTime now = DateTime.Now;
+            DateTime monthStart = new DateTime(now.Year, now.Month, 1);
+            DateTime monthEnd = monthStart.AddMonths(1).AddDays(-1);
+            string adapterKey = TrafficUsageLog.GetAdapterKey(this.settings);
+            Dictionary<DateTime, long[]> totalDays = this.trafficUsageLog.GetDailyTotals(adapterKey, monthStart);
+            Dictionary<DateTime, long[]> classifiedDays = this.classifiedUsageLog != null
+                ? this.classifiedUsageLog.GetDailyTotals(adapterKey, monthStart)
+                : new Dictionary<DateTime, long[]>();
+
+            List<UsageDaySample> days = new List<UsageDaySample>();
+            for (int day = 1; day <= monthEnd.Day; day++)
+            {
+                DateTime date = new DateTime(monthStart.Year, monthStart.Month, day);
+                UsageDaySample sample = new UsageDaySample();
+                sample.Date = date;
+                sample.IsFuture = date > now.Date;
+
+                long[] totalValues;
+                if (totalDays.TryGetValue(date, out totalValues))
+                {
+                    sample.TotalDownloadBytes = totalValues[0];
+                    sample.TotalUploadBytes = totalValues[1];
+                    sample.HasTotalData = true;
+                }
+
+                long[] classifiedValues;
+                if (classifiedDays.TryGetValue(date, out classifiedValues))
+                {
+                    sample.IntranetDownloadBytes = classifiedValues[0];
+                    sample.IntranetUploadBytes = classifiedValues[1];
+                    sample.InternetDownloadBytes = classifiedValues[2];
+                    sample.InternetUploadBytes = classifiedValues[3];
+                    sample.HasClassifiedData = true;
+                }
+
+                days.Add(sample);
+            }
+
             return new UsageWindowData(
                 this.settings.GetAdapterDisplayName(),
                 summaries.Daily,
                 summaries.Monthly,
                 summaries.Weekly,
                 summaries.IsIncomplete,
-                classified);
+                classified,
+                days,
+                monthStart,
+                monthEnd);
         }
 
         private bool ClearUsageData()
@@ -52,6 +93,9 @@ namespace TrafficView
                 csvLines.Add(string.Join(";",
                     TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.AdapterCaption", "Internetverbindung:").TrimEnd(':')),
                     TrafficUsageFormatter.EscapeCsvValue(adapterDisplayName)));
+                csvLines.Add(string.Join(";",
+                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.PeriodCaption", "Zeitraum")),
+                    TrafficUsageFormatter.EscapeCsvValue(usageWindowData.PeriodStartLocal.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.CurrentCulture) + " - " + usageWindowData.PeriodEndLocal.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.CurrentCulture))));
                 csvLines.Add(string.Empty);
                 csvLines.Add(string.Join(";",
                     string.Empty,
@@ -89,6 +133,42 @@ namespace TrafficView
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.DailySummary.TotalBytes, System.Globalization.CultureInfo.InvariantCulture)),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.WeeklySummary.TotalBytes, System.Globalization.CultureInfo.InvariantCulture)),
                     TrafficUsageFormatter.EscapeCsvValue(TrafficUsageFormatter.FormatAmount(usageWindowData.MonthlySummary.TotalBytes, System.Globalization.CultureInfo.InvariantCulture))));
+                csvLines.Add(string.Empty);
+                csvLines.Add(TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.DailySection", "Tageswerte (aktueller Monat)")));
+                csvLines.Add(string.Join(";",
+                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.ColumnDate", "Datum")),
+                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowIntranetDownload", "Intranet-Download")),
+                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowIntranetUpload", "Intranet-Upload")),
+                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowInternetDownload", "Internet-Download")),
+                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowInternetUpload", "Internet-Upload")),
+                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowTotalDownload", "Gesamt-Download")),
+                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.RowTotalUpload", "Gesamt-Upload")),
+                    TrafficUsageFormatter.EscapeCsvValue(UiLanguage.Get("UsageWindow.SummaryTotal", "Gesamt"))));
+                if (usageWindowData.Days != null)
+                {
+                    string missingCell = "\u2013";
+                    foreach (UsageDaySample daySample in usageWindowData.Days)
+                    {
+                        string dateText = daySample.Date.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.CurrentCulture);
+                        if (daySample.IsFuture)
+                        {
+                            csvLines.Add(string.Join(";", TrafficUsageFormatter.EscapeCsvValue(dateText), missingCell, missingCell, missingCell, missingCell, missingCell, missingCell, missingCell));
+                            continue;
+                        }
+
+                        bool hasClassified = daySample.HasClassifiedData;
+                        bool hasTotal = daySample.HasTotalData;
+                        csvLines.Add(string.Join(";",
+                            TrafficUsageFormatter.EscapeCsvValue(dateText),
+                            TrafficUsageFormatter.EscapeCsvValue(hasClassified ? TrafficUsageFormatter.FormatAmount(daySample.IntranetDownloadBytes, System.Globalization.CultureInfo.InvariantCulture) : missingCell),
+                            TrafficUsageFormatter.EscapeCsvValue(hasClassified ? TrafficUsageFormatter.FormatAmount(daySample.IntranetUploadBytes, System.Globalization.CultureInfo.InvariantCulture) : missingCell),
+                            TrafficUsageFormatter.EscapeCsvValue(hasClassified ? TrafficUsageFormatter.FormatAmount(daySample.InternetDownloadBytes, System.Globalization.CultureInfo.InvariantCulture) : missingCell),
+                            TrafficUsageFormatter.EscapeCsvValue(hasClassified ? TrafficUsageFormatter.FormatAmount(daySample.InternetUploadBytes, System.Globalization.CultureInfo.InvariantCulture) : missingCell),
+                            TrafficUsageFormatter.EscapeCsvValue(hasTotal ? TrafficUsageFormatter.FormatAmount(daySample.TotalDownloadBytes, System.Globalization.CultureInfo.InvariantCulture) : missingCell),
+                            TrafficUsageFormatter.EscapeCsvValue(hasTotal ? TrafficUsageFormatter.FormatAmount(daySample.TotalUploadBytes, System.Globalization.CultureInfo.InvariantCulture) : missingCell),
+                            TrafficUsageFormatter.EscapeCsvValue(hasTotal ? TrafficUsageFormatter.FormatAmount(daySample.TotalDownloadBytes + daySample.TotalUploadBytes, System.Globalization.CultureInfo.InvariantCulture) : missingCell)));
+                    }
+                }
                 if (TrafficUsageLog.IsInternalUsagePath(targetPath))
                 {
                     AppLog.WarnOnce(
@@ -204,6 +284,8 @@ namespace TrafficView
         }
     }
 }
+
+
 
 
 

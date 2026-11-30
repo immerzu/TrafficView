@@ -1267,6 +1267,83 @@ namespace TrafficView
             }
         }
 
+        /// <summary>
+        /// Tageswerte des aktuellen Monats (Download/Upload) fuer die Diagramme.
+        /// Liest aktive Datei, Klartextarchiv und den noch nicht geschriebenen Puffer.
+        /// </summary>
+        internal Dictionary<DateTime, long[]> GetDailyTotals(string adapterKey, DateTime monthStartLocal)
+        {
+            Dictionary<DateTime, long[]> result = new Dictionary<DateTime, long[]>();
+            lock (this.operationGate)
+            {
+                this.RunMaintenanceIfNeeded();
+                ReadDailyTotalsFromFile(GetUsageArchiveFilePath(), adapterKey, monthStartLocal, result);
+                ReadDailyTotalsFromFile(GetUsageFilePath(), adapterKey, monthStartLocal, result);
+
+                lock (this.syncRoot)
+                {
+                    ForEachMatchingRecord(
+                        this.pendingLines,
+                        adapterKey,
+                        delegate(TrafficUsageRecord record)
+                        {
+                            AccumulateDailyTotals(record, monthStartLocal, result);
+                        });
+                }
+            }
+
+            return result;
+        }
+
+        private static void ReadDailyTotalsFromFile(
+            string path,
+            string adapterKey,
+            DateTime monthStartLocal,
+            Dictionary<DateTime, long[]> result)
+        {
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            try
+            {
+                ForEachMatchingRecord(
+                    File.ReadLines(path),
+                    adapterKey,
+                    delegate(TrafficUsageRecord record)
+                    {
+                        AccumulateDailyTotals(record, monthStartLocal, result);
+                    });
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce("traffic-usage-daily-read", "Tageswerte konnten nicht vollstaendig gelesen werden: " + ex.Message);
+            }
+        }
+
+        private static void AccumulateDailyTotals(
+            TrafficUsageRecord record,
+            DateTime monthStartLocal,
+            Dictionary<DateTime, long[]> result)
+        {
+            DateTime localTimestamp = record.TimestampUtc.ToLocalTime();
+            if (localTimestamp.Year != monthStartLocal.Year || localTimestamp.Month != monthStartLocal.Month)
+            {
+                return;
+            }
+
+            DateTime date = localTimestamp.Date;
+            long[] values;
+            if (!result.TryGetValue(date, out values))
+            {
+                values = new long[2];
+                result[date] = values;
+            }
+
+            values[0] = SafeAdd(values[0], record.DownloadBytes);
+            values[1] = SafeAdd(values[1], record.UploadBytes);
+        }
         private TrafficUsageSummaries GetSummariesLocked(MonitorSettings settings)
         {
             this.RunMaintenanceIfNeeded();
@@ -2817,3 +2894,4 @@ namespace TrafficView
         public bool RescueStorageWarning { get; private set; }
     }
 }
+

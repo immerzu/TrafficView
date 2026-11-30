@@ -143,6 +143,10 @@
     <Compile Include="src\TrafficUsageLog.cs" />
     <Compile Include="src\TrafficUsageFormatter.cs" />
     <Compile Include="src\TrafficViewEventModels.cs" />
+    <Compile Include="src\UsageBarChart.cs" />
+    <Compile Include="src\UsageDaySample.cs" />
+    <Compile Include="src\UsagePeriodMath.cs" />
+    <Compile Include="src\UsageSummaryCard.cs" />
     <Compile Include="src\UsageSummaryForm.cs" />
     <Compile Include="src\ClassifiedUsageLog.cs" />
     <Compile Include="src\TrafficClassificationClient.cs" />
@@ -169,4 +173,6 @@
 
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>
+
+
 

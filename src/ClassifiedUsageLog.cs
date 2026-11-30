@@ -220,6 +220,73 @@ namespace TrafficView
             }
         }
 
+        internal Dictionary<DateTime, long[]> GetDailyTotals(string adapterKey, DateTime monthStartLocal)
+        {
+            this.Flush();
+            Dictionary<DateTime, long[]> result = new Dictionary<DateTime, long[]>();
+            ReadDailyTotalsFromFile(GetArchiveFilePath(), adapterKey, monthStartLocal, result);
+            ReadDailyTotalsFromFile(GetFilePath(), adapterKey, monthStartLocal, result);
+            return result;
+        }
+
+        private static void ReadDailyTotalsFromFile(
+            string path,
+            string adapterKey,
+            DateTime monthStartLocal,
+            Dictionary<DateTime, long[]> result)
+        {
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            try
+            {
+                foreach (string line in File.ReadAllLines(path))
+                {
+                    string[] parts = line.Split('|');
+                    if (parts.Length != 6)
+                    {
+                        continue;
+                    }
+
+                    if (!string.IsNullOrEmpty(adapterKey) &&
+                        !string.Equals(parts[1], adapterKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    DateTime timestamp;
+                    if (!DateTime.TryParse(parts[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out timestamp))
+                    {
+                        continue;
+                    }
+
+                    DateTime local = timestamp.ToLocalTime();
+                    if (local.Year != monthStartLocal.Year || local.Month != monthStartLocal.Month)
+                    {
+                        continue;
+                    }
+
+                    DateTime date = local.Date;
+                    long[] values;
+                    if (!result.TryGetValue(date, out values))
+                    {
+                        values = new long[4];
+                        result[date] = values;
+                    }
+
+                    values[0] = MathHelpers.SafeAdd(values[0], ParseLong(parts[2]));
+                    values[1] = MathHelpers.SafeAdd(values[1], ParseLong(parts[3]));
+                    values[2] = MathHelpers.SafeAdd(values[2], ParseLong(parts[4]));
+                    values[3] = MathHelpers.SafeAdd(values[3], ParseLong(parts[5]));
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce("classified-usage-daily-read", "Klassifizierte Tageswerte konnten nicht gelesen werden: " + ex.Message);
+            }
+        }
         internal ClassifiedUsageSummaries GetSummaries(string adapterKey)
         {
             this.Flush();
@@ -339,5 +406,6 @@ namespace TrafficView
         }
     }
 }
+
 
 

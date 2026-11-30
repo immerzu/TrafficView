@@ -95,6 +95,8 @@ namespace TrafficView
                 TestStorageDiagnosticsReportsWritableSettingsPath();
                 TestRuntimeDiagnosticsReportsMemoryAndStartup();
                 TestUsageWindowClassifiedRows();
+                TestUsagePeriodMath();
+                TestDailyTotalsForCharts();
                 Console.WriteLine("Smoke tests passed.");
                 return 0;
             }
@@ -160,9 +162,9 @@ namespace TrafficView
 
                 FieldInfo gridField = typeof(UsageSummaryForm).GetField("usageGrid", BindingFlags.Instance | BindingFlags.NonPublic);
                 TableLayoutPanel grid = gridField == null ? null : gridField.GetValue(form) as TableLayoutPanel;
-                if (grid == null || grid.RowCount != 10)
+                if (grid == null || grid.RowCount != 13)
                 {
-                    throw new InvalidOperationException("Verbrauchstabelle hat nicht 10 Zeilen.");
+                    throw new InvalidOperationException("Verbrauchstabelle hat nicht 13 Zeilen.");
                 }
 
                 int rowSum = 0;
@@ -171,9 +173,10 @@ namespace TrafficView
                     rowSum += (int)grid.RowStyles[i].Height;
                 }
 
-                if (grid.Height + 1 < rowSum)
+                int gridHeight = Math.Max(grid.Height, grid.MinimumSize.Height);
+                if (gridHeight + 1 < rowSum)
                 {
-                    throw new InvalidOperationException("Verbrauchstabelle ist zu niedrig fuer alle Zeilen.");
+                    throw new InvalidOperationException("Verbrauchstabelle ist zu niedrig fuer alle Zeilen (Height " + grid.Height + ", Rows " + rowSum + ", Styles " + grid.RowStyles.Count + ").");
                 }
 
                 UsageWindowData withoutClassified = new UsageWindowData("Test", daily, monthly, weekly, false, null);
@@ -184,6 +187,79 @@ namespace TrafficView
             }
         }
 
+        private static void TestUsagePeriodMath()
+        {
+            AssertEqual(29, UsagePeriodMath.GetMonthEnd(new DateTime(2024, 2, 10)).Day, "Februar 2024 muss 29 Tage haben.");
+            AssertEqual(28, UsagePeriodMath.GetMonthEnd(new DateTime(2025, 2, 10)).Day, "Februar 2025 muss 28 Tage haben.");
+            AssertEqual(31, UsagePeriodMath.GetMonthEnd(new DateTime(2026, 12, 10)).Day, "Dezember muss 31 Tage haben.");
+            AssertEqual(new DateTime(2027, 1, 1), UsagePeriodMath.GetMonthStart(new DateTime(2027, 1, 15)), "Monatsstart Januar 2027.");
+
+            List<UsageDateRange> february = UsagePeriodMath.GetWeekRanges(
+                new DateTime(2024, 2, 1),
+                new DateTime(2024, 2, 29));
+            AssertTrue(february.Count >= 5, "Februar 2024 muss mindestens fuenf Wochenbereiche haben.");
+            AssertEqual(new DateTime(2024, 2, 1), february[0].Start, "Erste Woche muss am Monatsersten beginnen.");
+            AssertEqual(new DateTime(2024, 2, 4), february[0].End, "Erste Woche muss am Sonntag enden.");
+            AssertEqual(new DateTime(2024, 2, 29), february[february.Count - 1].End, "Letzte Woche muss am Monatsende enden.");
+            for (int i = 1; i < february.Count; i++)
+            {
+                AssertEqual(february[i - 1].End.AddDays(1), february[i].Start, "Wochenbereiche muessen lueckenlos sein.");
+                AssertTrue(february[i].Start.DayOfWeek == DayOfWeek.Monday || february[i].Start.Day == 1, "Wochenstart muss Montag oder Monatserster sein.");
+                AssertTrue(february[i].End.DayOfWeek == DayOfWeek.Sunday || february[i].End.Day == 29, "Wochenende muss Sonntag oder Monatsletzter sein.");
+            }
+
+            List<UsageDateRange> december = UsagePeriodMath.GetWeekRanges(
+                new DateTime(2026, 12, 1),
+                new DateTime(2026, 12, 31));
+            AssertEqual(new DateTime(2026, 12, 31), december[december.Count - 1].End, "Dezember 2026 muss am 31. enden.");
+            AssertTrue(december[0].Start == new DateTime(2026, 12, 1) || december[0].Start.DayOfWeek == DayOfWeek.Monday, "Dezemberstart korrekt beschneiden.");
+        }
+        private static void TestDailyTotalsForCharts()
+        {
+            DateTime now = DateTime.Now;
+            DateTime monthStart = new DateTime(now.Year, now.Month, 1);
+            DateTime dayOne = monthStart.AddHours(12);
+            DateTime dayTwo = monthStart.AddDays(1).AddHours(12);
+            DateTime previousMonth = monthStart.AddDays(-3).AddHours(12);
+            string adapterKey = "charts-test-adapter";
+
+            string trafficPath = TrafficUsageLog.GetUsageFilePath();
+            File.AppendAllText(
+                trafficPath,
+                previousMonth.ToUniversalTime().ToString("o") + "|" + adapterKey + "|999|999" + Environment.NewLine +
+                dayOne.ToUniversalTime().ToString("o") + "|" + adapterKey + "|100|10" + Environment.NewLine +
+                dayTwo.ToUniversalTime().ToString("o") + "|" + adapterKey + "|200|20" + Environment.NewLine);
+
+            string classifiedPath = ClassifiedUsageLog.GetFilePath();
+            File.AppendAllText(
+                classifiedPath,
+                previousMonth.ToUniversalTime().ToString("o") + "|" + adapterKey + "|9|9|9|9" + Environment.NewLine +
+                dayOne.ToUniversalTime().ToString("o") + "|" + adapterKey + "|1|2|3|4" + Environment.NewLine +
+                dayTwo.ToUniversalTime().ToString("o") + "|" + adapterKey + "|5|6|7|8" + Environment.NewLine);
+
+            TrafficUsageLog log = new TrafficUsageLog();
+            ClassifiedUsageLog classified = new ClassifiedUsageLog();
+            try
+            {
+                Dictionary<DateTime, long[]> totals = log.GetDailyTotals(adapterKey, monthStart);
+                AssertTrue(totals.ContainsKey(dayOne.Date), "Tageswert Tag 1 fehlt.");
+                AssertEqual(2, totals.Count, "Nur Tage des aktuellen Monats duerfen enthalten sein.");
+                AssertEqual(100L, totals[dayOne.Date][0], "Download Tag 1.");
+                AssertEqual(10L, totals[dayOne.Date][1], "Upload Tag 1.");
+                AssertEqual(200L, totals[dayTwo.Date][0], "Download Tag 2.");
+
+                Dictionary<DateTime, long[]> classifiedTotals = classified.GetDailyTotals(adapterKey, monthStart);
+                AssertEqual(2, classifiedTotals.Count, "Nur klassifizierte Tage des aktuellen Monats.");
+                AssertEqual(1L, classifiedTotals[dayOne.Date][0], "Intranet-Download Tag 1.");
+                AssertEqual(4L, classifiedTotals[dayOne.Date][3], "Internet-Upload Tag 1.");
+                AssertEqual(5L, classifiedTotals[dayTwo.Date][0], "Intranet-Download Tag 2.");
+            }
+            finally
+            {
+                classified.Dispose();
+                log.Shutdown(TimeSpan.FromSeconds(2));
+            }
+        }
         private static void AssertLabel(UsageSummaryForm form, string fieldName, string expected)
         {
             FieldInfo field = typeof(UsageSummaryForm).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
@@ -3023,4 +3099,9 @@ namespace TrafficView
         }
     }
 }
+
+
+
+
+
 
