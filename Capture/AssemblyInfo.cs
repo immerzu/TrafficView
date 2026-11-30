@@ -4,5 +4,5 @@ using System.Reflection;
 [assembly: AssemblyDescription("TrafficView capture helper for classified intranet/internet traffic")]
 [assembly: AssemblyCompany("LOLO-SOFT")]
 [assembly: AssemblyProduct("TrafficView")]
-[assembly: AssemblyVersion("1.4.51.0")]
-[assembly: AssemblyFileVersion("1.4.51.0")]
+[assembly: AssemblyVersion("1.4.52.0")]
+[assembly: AssemblyFileVersion("1.4.52.0")]
