@@ -318,51 +318,74 @@ namespace TrafficView
 
         private void DrawEmptyState(Graphics graphics, Rectangle plot, float scale)
         {
-            int cardWidth = Math.Min((int)(440F * scale), Math.Max(120, plot.Width - (int)(40F * scale)));
-            int cardHeight = (int)(116F * scale);
-            Rectangle card = new Rectangle(
-                plot.Left + ((plot.Width - cardWidth) / 2),
-                plot.Top + ((plot.Height - cardHeight) / 2),
-                cardWidth,
-                cardHeight);
-
-            using (GraphicsPath path = RoundedPathFactory.Create(card, Math.Max(5, (int)(9F * scale))))
-            using (Brush fill = new SolidBrush(Color.FromArgb(246, 250, 254)))
-            using (Pen border = new Pen(Color.FromArgb(219, 233, 246), 1F))
-            {
-                graphics.FillPath(fill, path);
-                graphics.DrawPath(border, path);
-            }
-
+            Rectangle frame = new Rectangle(1, 1, Math.Max(4, this.ClientSize.Width - 3), Math.Max(4, this.ClientSize.Height - 3));
+            int cardWidth = Math.Min((int)(440F * scale), Math.Max(140, frame.Width - (int)(40F * scale)));
+            int padding = (int)(16F * scale);
             int iconSize = (int)(10F * scale);
-            int iconX = card.Left + (int)(18F * scale);
-            int iconY = card.Top + (int)(22F * scale);
-            using (Brush intranetBrush = new SolidBrush(IntranetColor))
-            using (Brush internetBrush = new SolidBrush(InternetColor))
-            {
-                graphics.FillRectangle(intranetBrush, iconX, iconY + iconSize, iconSize, iconSize);
-                graphics.FillRectangle(internetBrush, iconX + iconSize + 2, iconY, iconSize, (iconSize * 2) + 2);
-            }
+            int iconBlock = (iconSize * 2) + (int)(8F * scale);
+            int textLeft = padding + iconBlock + (int)(12F * scale);
+            int textWidth = Math.Max(80, cardWidth - textLeft - padding);
 
-            int textLeft = iconX + (iconSize * 2) + (int)(14F * scale);
-            int textWidth = Math.Max(40, card.Right - textLeft - (int)(16F * scale));
             using (Font titleFont = new Font(this.Font.FontFamily, Math.Max(8.5F, this.Font.Size + 0.5F), FontStyle.Bold, GraphicsUnit.Point))
-            using (Brush titleBrush = new SolidBrush(Color.FromArgb(30, 90, 150)))
             {
-                graphics.DrawString(
+                Size titleSize = TextRenderer.MeasureText(
                     this.NoClassifiedHint,
                     titleFont,
-                    titleBrush,
-                    new RectangleF(textLeft, iconY - (2F * scale), textWidth, (this.Font.Height + 6F) * scale));
-            }
-
-            using (Brush detailBrush = new SolidBrush(Color.FromArgb(110, 125, 140)))
-            {
-                graphics.DrawString(
+                    new Size(textWidth, int.MaxValue),
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                Size detailSize = TextRenderer.MeasureText(
                     this.NoClassifiedDetail,
                     this.Font,
-                    detailBrush,
-                    new RectangleF(textLeft, iconY + ((this.Font.Height + 4F) * scale), textWidth, (this.Font.Height * 2.5F) * scale));
+                    new Size(textWidth, int.MaxValue),
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                int contentHeight = titleSize.Height + (int)(6F * scale) + detailSize.Height;
+                int cardHeight = Math.Max((int)(96F * scale), contentHeight + (padding * 2));
+                cardHeight = Math.Min(cardHeight, Math.Max((int)(70F * scale), frame.Height - (int)(30F * scale)));
+
+                Rectangle card = new Rectangle(
+                    frame.Left + ((frame.Width - cardWidth) / 2),
+                    frame.Top + ((frame.Height - cardHeight) / 2),
+                    cardWidth,
+                    cardHeight);
+
+                using (GraphicsPath path = RoundedPathFactory.Create(card, Math.Max(5, (int)(9F * scale))))
+                using (Brush fill = new SolidBrush(Color.FromArgb(246, 250, 254)))
+                using (Pen border = new Pen(Color.FromArgb(219, 233, 246), 1F))
+                {
+                    graphics.FillPath(fill, path);
+                    graphics.DrawPath(border, path);
+                }
+
+                int blockTop = card.Top + ((cardHeight - contentHeight) / 2);
+                int iconX = card.Left + padding;
+                using (Brush intranetBrush = new SolidBrush(IntranetColor))
+                using (Brush internetBrush = new SolidBrush(InternetColor))
+                {
+                    graphics.FillRectangle(intranetBrush, iconX, blockTop + iconSize, iconSize, iconSize);
+                    graphics.FillRectangle(internetBrush, iconX + iconSize + 2, blockTop, iconSize, (iconSize * 2) + 2);
+                }
+
+                int textX = card.Left + textLeft;
+                Rectangle titleRect = new Rectangle(textX, blockTop, textWidth, titleSize.Height);
+                using (Brush titleBrush = new SolidBrush(Color.FromArgb(30, 90, 150)))
+                {
+                    TextRenderer.DrawText(
+                        graphics,
+                        this.NoClassifiedHint,
+                        titleFont,
+                        titleRect,
+                        Color.FromArgb(30, 90, 150),
+                        TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                }
+
+                Rectangle detailRect = new Rectangle(textX, titleRect.Bottom + (int)(6F * scale), textWidth, detailSize.Height);
+                TextRenderer.DrawText(
+                    graphics,
+                    this.NoClassifiedDetail,
+                    this.Font,
+                    detailRect,
+                    Color.FromArgb(110, 125, 140),
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
             }
         }
         private void DrawLegend(Graphics graphics, Rectangle plot, float scale)
@@ -557,7 +580,7 @@ namespace TrafficView
 
             public static AxisScale Create(long maxValue)
             {
-                double safeMax = Math.Max(1D, maxValue);
+                double safeMax = Math.Max(1D, maxValue * 1.08D);
                 double roughStep = safeMax / 4D;
                 double unit = 1D;
                 while (roughStep >= 1024D)
@@ -598,6 +621,8 @@ namespace TrafficView
         }
     }
 }
+
+
 
 
 

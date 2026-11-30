@@ -28,7 +28,8 @@ namespace TrafficView
 
         internal void RecalculateItemSize()
         {
-            int width = Math.Max(140, (int)Math.Round(180F * this.UiScale));
+            float dpiScale = this.DeviceDpi > 0 ? this.DeviceDpi / 96F : 1F;
+            int width = Math.Max(140, (int)Math.Round(180F * this.UiScale * dpiScale));
             for (int i = 0; i < this.TabPages.Count; i++)
             {
                 Size size = TextRenderer.MeasureText(
@@ -39,7 +40,8 @@ namespace TrafficView
                 width = Math.Max(width, size.Width + Math.Max(24, this.Font.Height * 2));
             }
 
-            this.ItemSize = new Size(width, Math.Max(30, this.Font.Height + (int)Math.Round(14F * this.UiScale)));
+            int height = Math.Max(this.Font.Height + 8, (int)Math.Round(38F * this.UiScale * dpiScale));
+            this.ItemSize = new Size(width, height);
         }
 
         protected override void OnDrawItem(DrawItemEventArgs e)
@@ -82,6 +84,7 @@ namespace TrafficView
         }
     }
 }
+
 
 
 

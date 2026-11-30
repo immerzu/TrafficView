@@ -169,14 +169,6 @@ namespace TrafficView
             panel.Controls.Add(logoPanel, 0, 0);
             panel.Controls.Add(textPanel, 1, 0);
             container.Controls.Add(panel);
-            container.Paint += delegate(object sender, PaintEventArgs e)
-            {
-                using (Pen pen = new Pen(Color.FromArgb(236, 236, 236), 1F))
-                {
-                    e.Graphics.DrawLine(pen, 6, container.Height - 1, container.Width - 6, container.Height - 1);
-                }
-            };
-
             ToolStripControlHost host = new ToolStripControlHost(container);
             host.AutoSize = false;
             host.Size = container.Size;
@@ -407,6 +399,7 @@ namespace TrafficView
         }
     }
 }
+
 
 
 

@@ -502,7 +502,13 @@ namespace TrafficView
             button.Text = UiLanguage.Get(key, fallback);
             button.AutoSize = true;
             button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            button.MinimumSize = new Size(S(width), Math.Max(S(30), this.Font.Height + S(14)));
+            int textWidth = TextRenderer.MeasureText(
+                button.Text,
+                this.Font,
+                Size.Empty,
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
+            int minWidth = Math.Max(S(width), textWidth + S(34));
+            button.MinimumSize = new Size(minWidth, Math.Max(S(30), this.Font.Height + S(14)));
             button.Margin = new Padding(6, 0, 0, 0);
             return button;
         }
@@ -842,6 +848,7 @@ namespace TrafficView
         }
     }
 }
+
 
 
 
