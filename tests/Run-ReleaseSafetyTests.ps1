@@ -51,6 +51,11 @@ function New-ReleaseSandbox {
     foreach ($relativePath in @(
         "TrafficView.exe",
         "TrafficView.exe.config",
+        "TrafficView.Capture.exe",
+        "Microsoft.Diagnostics.Tracing.TraceEvent.dll",
+        "Microsoft.Diagnostics.FastSerialization.dll",
+        "OSExtensions.dll",
+        "LICENSE-perfview.txt",
         "TrafficView.languages.ini",
         "TrafficView.portable",
         "Manual.txt",
@@ -380,3 +385,4 @@ finally {
 
 Write-Host ""
 Write-Host "Release-Sicherheits-Tests bestanden."
+
