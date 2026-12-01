@@ -29,9 +29,18 @@ namespace TrafficView.Capture
             public string Name;
         }
 
+        private sealed class NetworkRoute
+        {
+            public IPAddress Destination;
+            public int PrefixLength;
+            public IPAddress NextHop;
+            public int InterfaceIndex;
+        }
+
         private readonly object sync = new object();
         private HashSet<int> physicalIndexes = new HashSet<int>();
         private List<LocalNetwork> localNetworks = new List<LocalNetwork>();
+        private List<NetworkRoute> routes = new List<NetworkRoute>();
 
         internal void Refresh()
         {
@@ -66,7 +75,7 @@ namespace TrafficView.Capture
                 }
 
                 int interfaceIndex = ResolveInterfaceIndex(adapter, indexByMac, indexByName);
-                if (indexes.Count > 0 && !indexes.Contains(interfaceIndex))
+                if (!indexes.Contains(interfaceIndex))
                 {
                     continue;
                 }
@@ -89,17 +98,6 @@ namespace TrafficView.Capture
                         continue;
                     }
 
-                    if (unicast.Address.AddressFamily == AddressFamily.InterNetwork &&
-                        unicast.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    if (unicast.Address.IsIPv6LinkLocal)
-                    {
-                        continue;
-                    }
-
                     networks.Add(new LocalNetwork
                     {
                         Address = unicast.Address,
@@ -110,10 +108,12 @@ namespace TrafficView.Capture
                 }
             }
 
+            List<NetworkRoute> currentRoutes = QueryRoutes();
             lock (this.sync)
             {
                 this.physicalIndexes = indexes;
                 this.localNetworks = networks;
+                this.routes = currentRoutes;
             }
         }
 
@@ -121,8 +121,47 @@ namespace TrafficView.Capture
         {
             lock (this.sync)
             {
-                return this.physicalIndexes.Count == 0 || this.physicalIndexes.Contains(interfaceIndex);
+                // Never fall back to virtual interfaces: that would count VPN payload
+                // in addition to the physical encrypted envelope.
+                return this.physicalIndexes.Contains(interfaceIndex);
             }
+        }
+
+        internal bool HasPhysicalAdapter
+        {
+            get { lock (this.sync) { return this.localNetworks.Count > 0; } }
+        }
+
+        internal bool IsLocalDestination(IPAddress remote, LocalNetwork local)
+        {
+            if (IsLocalScope(remote) || IsInSameSubnet(local.Address, remote, local.PrefixLength))
+            {
+                return true;
+            }
+
+            lock (this.sync)
+            {
+                // Scope is evaluated on the *captured physical interface*, not on
+                // the current VPN default route. Public on-link LANs are local too.
+                foreach (NetworkRoute route in this.routes)
+                {
+                    if (route.InterfaceIndex != local.InterfaceIndex ||
+                        route.Destination.AddressFamily != remote.AddressFamily)
+                    {
+                        continue;
+                    }
+
+                    if (remote.Equals(route.NextHop)) { return true; }
+                    if (route.PrefixLength > 0 &&
+                        (route.NextHop.Equals(IPAddress.Any) || route.NextHop.Equals(IPAddress.IPv6Any)) &&
+                        IsInSameSubnet(route.Destination, remote, route.PrefixLength))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         internal LocalNetwork FindLocal(IPAddress address)
@@ -224,6 +263,15 @@ namespace TrafficView.Capture
             Dictionary<string, int> indexByMac,
             Dictionary<string, int> indexByName)
         {
+            try
+            {
+                IPInterfaceProperties properties = adapter.GetIPProperties();
+                IPv4InterfaceProperties ipv4 = properties.GetIPv4Properties();
+                if (ipv4 != null) { return ipv4.Index; }
+                IPv6InterfaceProperties ipv6 = properties.GetIPv6Properties();
+                if (ipv6 != null) { return ipv6.Index; }
+            }
+            catch (NetworkInformationException) { }
             string mac = FormatMacAddress(adapter.GetPhysicalAddress());
             int index;
             if (!string.IsNullOrEmpty(mac) && indexByMac.TryGetValue(mac, out index))
@@ -252,7 +300,7 @@ namespace TrafficView.Capture
                 return null;
             }
 
-            return BitConverter.ToString(bytes);
+            return BitConverter.ToString(bytes).Replace('-', ':');
         }
 
         private static List<PhysicalAdapter> QueryPhysicalAdapters()
@@ -261,7 +309,8 @@ namespace TrafficView.Capture
             try
             {
                 using (ManagementObjectSearcher searcher = new ManagementObjectSearcher(
-                    "SELECT InterfaceIndex, MACAddress, NetConnectionID FROM Win32_NetworkAdapter WHERE PhysicalAdapter = TRUE AND NetEnabled = TRUE"))
+                    "root\\StandardCimv2",
+                    "SELECT InterfaceIndex, Name FROM MSFT_NetAdapter WHERE HardwareInterface = TRUE AND InterfaceOperationalStatus = 1"))
                 {
                     foreach (ManagementObject adapter in searcher.Get())
                     {
@@ -273,18 +322,40 @@ namespace TrafficView.Capture
 
                         PhysicalAdapter entry = new PhysicalAdapter();
                         entry.Index = Convert.ToInt32(indexValue);
-                        entry.MacAddress = adapter["MACAddress"] as string;
-                        entry.Name = adapter["NetConnectionID"] as string;
+                        entry.Name = adapter["Name"] as string;
                         adapters.Add(entry);
                     }
                 }
             }
             catch (Exception)
             {
-                // Ohne WMI bleibt die Liste leer; dann gelten alle nicht-loopback Adapter.
+                // No unsafe fallback to VPN/virtual adapters on discovery failure.
             }
 
             return adapters;
+        }
+
+        private static List<NetworkRoute> QueryRoutes()
+        {
+            List<NetworkRoute> result = new List<NetworkRoute>();
+            using (ManagementObjectSearcher searcher = new ManagementObjectSearcher(
+                "root\\StandardCimv2", "SELECT DestinationPrefix, NextHop, InterfaceIndex FROM MSFT_NetRoute"))
+            {
+                foreach (ManagementObject row in searcher.Get())
+                {
+                    string[] prefix = Convert.ToString(row["DestinationPrefix"]).Split('/');
+                    IPAddress destination, nextHop;
+                    int length;
+                    if (prefix.Length == 2 && IPAddress.TryParse(prefix[0], out destination) &&
+                        int.TryParse(prefix[1], out length) &&
+                        IPAddress.TryParse(Convert.ToString(row["NextHop"]), out nextHop))
+                    {
+                        result.Add(new NetworkRoute { Destination = destination, PrefixLength = length,
+                            NextHop = nextHop, InterfaceIndex = Convert.ToInt32(row["InterfaceIndex"]) });
+                    }
+                }
+            }
+            return result;
         }
     }
 }

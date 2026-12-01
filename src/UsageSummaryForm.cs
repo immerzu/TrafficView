@@ -19,7 +19,9 @@ namespace TrafficView
             ClassifiedUsageSummaries classifiedSummaries = null,
             IList<UsageDaySample> days = null,
             DateTime? periodStartLocal = null,
-            DateTime? periodEndLocal = null)
+            DateTime? periodEndLocal = null,
+            string captureStatus = null,
+            DateTime? evaluatedAtLocal = null)
         {
             this.AdapterDisplayName = adapterDisplayName ?? string.Empty;
             this.DailySummary = dailySummary ?? new TrafficUsageSummary();
@@ -28,7 +30,9 @@ namespace TrafficView
             this.IsIncomplete = isIncomplete;
             this.Classified = classifiedSummaries;
             this.Days = days;
-            this.PeriodStartLocal = periodStartLocal ?? new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
+            this.CaptureStatus = captureStatus ?? string.Empty;
+            this.EvaluatedAtLocal = evaluatedAtLocal ?? DateTime.Now;
+            this.PeriodStartLocal = periodStartLocal ?? new DateTime(this.EvaluatedAtLocal.Year, this.EvaluatedAtLocal.Month, 1);
             this.PeriodEndLocal = periodEndLocal ?? this.PeriodStartLocal.AddMonths(1).AddDays(-1);
         }
 
@@ -39,6 +43,8 @@ namespace TrafficView
         public bool IsIncomplete { get; private set; }
         public ClassifiedUsageSummaries Classified { get; private set; }
         public IList<UsageDaySample> Days { get; private set; }
+        public string CaptureStatus { get; private set; }
+        public DateTime EvaluatedAtLocal { get; private set; }
         public DateTime PeriodStartLocal { get; private set; }
         public DateTime PeriodEndLocal { get; private set; }
     }
@@ -49,12 +55,9 @@ namespace TrafficView
     /// </summary>
     internal sealed class UsageSummaryForm : Form
     {
-        private static readonly Color IntranetAccent = Color.FromArgb(67, 160, 71);
-        private static readonly Color InternetAccent = Color.FromArgb(30, 136, 229);
+        private static readonly Color UploadAccent = Color.FromArgb(67, 160, 71);
+        private static readonly Color DownloadAccent = Color.FromArgb(30, 136, 229);
         private static readonly Color TotalAccent = Color.FromArgb(97, 97, 97);
-        private static readonly Color IntranetRowTint = Color.FromArgb(235, 247, 236);
-        private static readonly Color InternetRowTint = Color.FromArgb(233, 243, 253);
-        private static readonly Color TotalRowTint = Color.FromArgb(242, 242, 242);
         private readonly Func<UsageWindowData> loadUsageWindowData;
         private readonly Func<bool> clearUsageData;
         private readonly Func<long, string> formatUsageAmount;
@@ -69,22 +72,13 @@ namespace TrafficView
         private readonly TabPage overviewPage;
         private readonly TabPage dailyPage;
         private readonly TabPage weeklyPage;
-        private readonly UsageSummaryCard intranetCard;
-        private readonly UsageSummaryCard internetCard;
+        private readonly UsageSummaryCard uploadCard;
+        private readonly UsageSummaryCard downloadCard;
         private readonly UsageSummaryCard totalCard;
         private readonly TableLayoutPanel usageGrid;
         private readonly Label dailyHeaderLabel;
         private readonly Label weeklyHeaderLabel;
         private readonly Label monthlyHeaderLabel;
-        private readonly Label dailyIntranetUploadValueLabel;
-        private readonly Label weeklyIntranetUploadValueLabel;
-        private readonly Label monthlyIntranetUploadValueLabel;
-        private readonly Label dailyIntranetDownloadValueLabel;
-        private readonly Label weeklyIntranetDownloadValueLabel;
-        private readonly Label monthlyIntranetDownloadValueLabel;
-        private readonly Label dailyIntranetTotalValueLabel;
-        private readonly Label weeklyIntranetTotalValueLabel;
-        private readonly Label monthlyIntranetTotalValueLabel;
         private readonly Label dailyInternetUploadValueLabel;
         private readonly Label weeklyInternetUploadValueLabel;
         private readonly Label monthlyInternetUploadValueLabel;
@@ -94,15 +88,6 @@ namespace TrafficView
         private readonly Label dailyInternetTotalValueLabel;
         private readonly Label weeklyInternetTotalValueLabel;
         private readonly Label monthlyInternetTotalValueLabel;
-        private readonly Label dailyTotalUploadValueLabel;
-        private readonly Label weeklyTotalUploadValueLabel;
-        private readonly Label monthlyTotalUploadValueLabel;
-        private readonly Label dailyTotalDownloadValueLabel;
-        private readonly Label weeklyTotalDownloadValueLabel;
-        private readonly Label monthlyTotalDownloadValueLabel;
-        private readonly Label dailyTotalValueLabel;
-        private readonly Label weeklyTotalValueLabel;
-        private readonly Label monthlyTotalValueLabel;
         private readonly UsageBarChart dailyChart;
         private readonly UsageBarChart weeklyChart;
         private readonly ComboBox dailyModeCombo;
@@ -152,13 +137,16 @@ namespace TrafficView
             this.Padding = new Padding(S(12), S(10), S(12), S(10));
 
             this.adapterValueLabel = new Label();
-            this.adapterValueLabel.AutoSize = true;
+            this.adapterValueLabel.AutoSize = false;
+            this.adapterValueLabel.Dock = DockStyle.Fill;
             this.adapterValueLabel.Font = this.boldFont;
             this.adapterValueLabel.Margin = new Padding(0, 0, S(8), S(4));
+            this.adapterValueLabel.TextChanged += delegate { this.LayoutHeader(); };
+            this.adapterValueLabel.SizeChanged += delegate { this.LayoutHeader(); };
 
             Panel header = new Panel();
             header.Dock = DockStyle.Top;
-            header.Height = this.Font.Height + S(10);
+            header.Height = (this.Font.Height * 3) + S(10);
             header.Margin = new Padding(0);
             this.tabControl = new UsageTabControl();
             ((UsageTabControl)this.tabControl).UiScale = this.uiScale;
@@ -178,14 +166,14 @@ namespace TrafficView
             this.weeklyPeriodLabel = CreatePeriodLabel();
 
 
-            this.intranetCard = new UsageSummaryCard();
-            this.intranetCard.Title = UiLanguage.Get("UsageWindow.SummaryIntranet", "Intranet");
-            this.intranetCard.AccentColor = IntranetAccent;
-            this.internetCard = new UsageSummaryCard();
-            this.internetCard.Title = UiLanguage.Get("UsageWindow.SummaryInternet", "Internet");
-            this.internetCard.AccentColor = InternetAccent;
+            this.uploadCard = new UsageSummaryCard();
+            this.uploadCard.Title = UiLanguage.Get("UsageWindow.RowUpload", "Upload");
+            this.uploadCard.AccentColor = UploadAccent;
+            this.downloadCard = new UsageSummaryCard();
+            this.downloadCard.Title = UiLanguage.Get("UsageWindow.RowDownload", "Download");
+            this.downloadCard.AccentColor = DownloadAccent;
             this.totalCard = new UsageSummaryCard();
-            this.totalCard.Title = UiLanguage.Get("UsageWindow.SummaryTotal", "Gesamt");
+            this.totalCard.Title = UiLanguage.Get("UsageWindow.TotalConsumption", "Gesamtverbrauch");
             this.totalCard.AccentColor = TotalAccent;
 
             TableLayoutPanel cards = new TableLayoutPanel();
@@ -197,21 +185,21 @@ namespace TrafficView
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
-            cards.Controls.Add(this.intranetCard, 0, 0);
-            cards.Controls.Add(this.internetCard, 1, 0);
+            cards.Controls.Add(this.uploadCard, 0, 0);
+            cards.Controls.Add(this.downloadCard, 1, 0);
             cards.Controls.Add(this.totalCard, 2, 0);
-            this.intranetCard.Dock = DockStyle.Fill;
-            this.internetCard.Dock = DockStyle.Fill;
+            this.uploadCard.Dock = DockStyle.Fill;
+            this.downloadCard.Dock = DockStyle.Fill;
             this.totalCard.Dock = DockStyle.Fill;
-            this.intranetCard.Margin = new Padding(0, 0, S(6), 0);
-            this.internetCard.Margin = new Padding(S(6), 0, S(6), 0);
+            this.uploadCard.Margin = new Padding(0, 0, S(6), 0);
+            this.downloadCard.Margin = new Padding(S(6), 0, S(6), 0);
             this.totalCard.Margin = new Padding(S(6), 0, 0, 0);
 
             this.usageGrid = new TableLayoutPanel();
             this.usageGrid.Dock = DockStyle.Fill;
             this.usageGrid.AutoSize = false;
             this.usageGrid.ColumnCount = 4;
-            this.usageGrid.RowCount = 13;
+            this.usageGrid.RowCount = 4;
             this.usageGrid.Margin = new Padding(0);
             this.usageGrid.Padding = new Padding(0);
             this.usageGrid.BackColor = Color.White;
@@ -227,43 +215,20 @@ namespace TrafficView
             this.dailyHeaderLabel = CreateCellLabel(UiLanguage.Get("UsageWindow.ColumnToday", "Heute"), headerFont, ContentAlignment.MiddleRight);
             this.weeklyHeaderLabel = CreateCellLabel(UiLanguage.Get("UsageWindow.ColumnWeek", "Woche"), headerFont, ContentAlignment.MiddleRight);
             this.monthlyHeaderLabel = CreateCellLabel(UiLanguage.Get("UsageWindow.ColumnMonth", "Monat"), headerFont, ContentAlignment.MiddleRight);
-            this.usageGrid.Controls.Add(CreateCellLabel(UiLanguage.Get("UsageWindow.ColumnTrafficType", "Verkehrsart"), headerFont, ContentAlignment.MiddleLeft), 0, 0);
+            this.usageGrid.Controls.Add(CreateCellLabel(UiLanguage.Get("UsageWindow.InternetConsumption", "Internetverbrauch"), headerFont, ContentAlignment.MiddleLeft), 0, 0);
             this.usageGrid.Controls.Add(this.dailyHeaderLabel, 1, 0);
             this.usageGrid.Controls.Add(this.weeklyHeaderLabel, 2, 0);
             this.usageGrid.Controls.Add(this.monthlyHeaderLabel, 3, 0);
 
-            AddGroupRow(this.usageGrid, 1, UiLanguage.Get("UsageWindow.SummaryIntranet", "Intranet"), IntranetRowTint, IntranetAccent);
-            this.dailyIntranetUploadValueLabel = AddDataRow(this.usageGrid, 2, UiLanguage.Get("UsageWindow.RowUpload", "Upload"), false);
-            this.weeklyIntranetUploadValueLabel = (Label)this.usageGrid.GetControlFromPosition(2, 2);
-            this.monthlyIntranetUploadValueLabel = (Label)this.usageGrid.GetControlFromPosition(3, 2);
-            this.dailyIntranetDownloadValueLabel = AddDataRow(this.usageGrid, 3, UiLanguage.Get("UsageWindow.RowDownload", "Download"), false);
-            this.weeklyIntranetDownloadValueLabel = (Label)this.usageGrid.GetControlFromPosition(2, 3);
-            this.monthlyIntranetDownloadValueLabel = (Label)this.usageGrid.GetControlFromPosition(3, 3);
-            this.dailyIntranetTotalValueLabel = AddDataRow(this.usageGrid, 4, UiLanguage.Get("UsageWindow.RowSum", "Summe"), true);
-            this.weeklyIntranetTotalValueLabel = (Label)this.usageGrid.GetControlFromPosition(2, 4);
-            this.monthlyIntranetTotalValueLabel = (Label)this.usageGrid.GetControlFromPosition(3, 4);
-
-            AddGroupRow(this.usageGrid, 5, UiLanguage.Get("UsageWindow.SummaryInternet", "Internet"), InternetRowTint, InternetAccent);
-            this.dailyInternetUploadValueLabel = AddDataRow(this.usageGrid, 6, UiLanguage.Get("UsageWindow.RowUpload", "Upload"), false);
-            this.weeklyInternetUploadValueLabel = (Label)this.usageGrid.GetControlFromPosition(2, 6);
-            this.monthlyInternetUploadValueLabel = (Label)this.usageGrid.GetControlFromPosition(3, 6);
-            this.dailyInternetDownloadValueLabel = AddDataRow(this.usageGrid, 7, UiLanguage.Get("UsageWindow.RowDownload", "Download"), false);
-            this.weeklyInternetDownloadValueLabel = (Label)this.usageGrid.GetControlFromPosition(2, 7);
-            this.monthlyInternetDownloadValueLabel = (Label)this.usageGrid.GetControlFromPosition(3, 7);
-            this.dailyInternetTotalValueLabel = AddDataRow(this.usageGrid, 8, UiLanguage.Get("UsageWindow.RowSum", "Summe"), true);
-            this.weeklyInternetTotalValueLabel = (Label)this.usageGrid.GetControlFromPosition(2, 8);
-            this.monthlyInternetTotalValueLabel = (Label)this.usageGrid.GetControlFromPosition(3, 8);
-
-            AddGroupRow(this.usageGrid, 9, UiLanguage.Get("UsageWindow.SummaryTotal", "Gesamt"), TotalRowTint, TotalAccent);
-            this.dailyTotalUploadValueLabel = AddDataRow(this.usageGrid, 10, UiLanguage.Get("UsageWindow.RowUpload", "Upload"), false);
-            this.weeklyTotalUploadValueLabel = (Label)this.usageGrid.GetControlFromPosition(2, 10);
-            this.monthlyTotalUploadValueLabel = (Label)this.usageGrid.GetControlFromPosition(3, 10);
-            this.dailyTotalDownloadValueLabel = AddDataRow(this.usageGrid, 11, UiLanguage.Get("UsageWindow.RowDownload", "Download"), false);
-            this.weeklyTotalDownloadValueLabel = (Label)this.usageGrid.GetControlFromPosition(2, 11);
-            this.monthlyTotalDownloadValueLabel = (Label)this.usageGrid.GetControlFromPosition(3, 11);
-            this.dailyTotalValueLabel = AddDataRow(this.usageGrid, 12, UiLanguage.Get("UsageWindow.RowSum", "Summe"), true);
-            this.weeklyTotalValueLabel = (Label)this.usageGrid.GetControlFromPosition(2, 12);
-            this.monthlyTotalValueLabel = (Label)this.usageGrid.GetControlFromPosition(3, 12);
+            this.dailyInternetUploadValueLabel = AddDataRow(this.usageGrid, 1, UiLanguage.Get("UsageWindow.RowUpload", "Upload"), false);
+            this.weeklyInternetUploadValueLabel = (Label)this.usageGrid.GetControlFromPosition(2, 1);
+            this.monthlyInternetUploadValueLabel = (Label)this.usageGrid.GetControlFromPosition(3, 1);
+            this.dailyInternetDownloadValueLabel = AddDataRow(this.usageGrid, 2, UiLanguage.Get("UsageWindow.RowDownload", "Download"), false);
+            this.weeklyInternetDownloadValueLabel = (Label)this.usageGrid.GetControlFromPosition(2, 2);
+            this.monthlyInternetDownloadValueLabel = (Label)this.usageGrid.GetControlFromPosition(3, 2);
+            this.dailyInternetTotalValueLabel = AddDataRow(this.usageGrid, 3, UiLanguage.Get("UsageWindow.RowTotal", "Gesamt"), true);
+            this.weeklyInternetTotalValueLabel = (Label)this.usageGrid.GetControlFromPosition(2, 3);
+            this.monthlyInternetTotalValueLabel = (Label)this.usageGrid.GetControlFromPosition(3, 3);
 
             TableLayoutPanel overviewLayout = new TableLayoutPanel();
             overviewLayout.Dock = DockStyle.Fill;
@@ -302,7 +267,7 @@ namespace TrafficView
             this.tabControl.SelectedIndexChanged += delegate { this.tabControl.Focus(); };
 
             this.refreshTimer = new Timer();
-            this.refreshTimer.Interval = 30000;
+            this.refreshTimer.Interval = 2000;
             this.refreshTimer.Tick += this.RefreshTimer_Tick;
             this.refreshTimer.Start();
         }
@@ -366,23 +331,6 @@ namespace TrafficView
             return label;
         }
 
-        private void AddGroupRow(TableLayoutPanel grid, int row, string text, Color background, Color foreground)
-        {
-            Label label = new Label();
-            label.Text = text;
-            label.Dock = DockStyle.Fill;
-            label.Margin = new Padding(0);
-            label.AutoSize = false;
-            label.TextAlign = ContentAlignment.MiddleLeft;
-            label.Font = this.boldFont;
-            label.BackColor = background;
-            label.ForeColor = foreground;
-            label.Padding = new Padding(6, 0, 6, 0);
-            grid.Controls.Add(label, 0, row);
-            grid.SetColumnSpan(label, 4);
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
-        }
-
         private Label AddDataRow(TableLayoutPanel grid, int row, string text, bool emphasized)
         {
             Label caption = CreateCellLabel(text, this.Font, ContentAlignment.MiddleLeft);
@@ -415,14 +363,14 @@ namespace TrafficView
             UsageBarChart chart = new UsageBarChart();
             chart.Dock = DockStyle.Fill;
             chart.Margin = new Padding(0, 4, 0, 0);
-            chart.LegendIntranet = UiLanguage.Get("UsageWindow.SummaryIntranet", "Intranet");
-            chart.LegendInternet = UiLanguage.Get("UsageWindow.SummaryInternet", "Internet");
+            chart.LegendUpload = UiLanguage.Get("UsageWindow.RowUpload", "Upload");
+            chart.LegendDownload = UiLanguage.Get("UsageWindow.RowDownload", "Download");
             chart.NoDataText = UiLanguage.Get("UsageWindow.NoData", "keine Daten");
             chart.FutureText = UiLanguage.Get("UsageWindow.Future", "zukuenftig");
-            chart.NoClassifiedHint = UiLanguage.Get("UsageWindow.NoClassifiedData", "Keine klassifizierten Daten");
-            chart.NoClassifiedDetail = UiLanguage.Get("UsageWindow.NoClassifiedDetail", "Aktivieren Sie die klassifizierte Messung im Menue.");
-            chart.IntranetLabel = UiLanguage.Get("UsageWindow.SummaryIntranet", "Intranet");
-            chart.InternetLabel = UiLanguage.Get("UsageWindow.SummaryInternet", "Internet");
+            chart.NoClassifiedHint = UiLanguage.Get("UsageWindow.NoInternetMeasurement", "Keine Internetmessung vorhanden");
+            chart.NoClassifiedDetail = UiLanguage.Get("UsageWindow.NoInternetMeasurementDetail", "Es liegen keine erfassten Internetverbrauchsdaten fuer diesen Zeitraum vor.");
+            chart.UploadLabel = UiLanguage.Get("UsageWindow.RowUpload", "Upload");
+            chart.DownloadLabel = UiLanguage.Get("UsageWindow.RowDownload", "Download");
             chart.TotalLabel = UiLanguage.Get("UsageWindow.SummaryTotal", "Gesamt");
             return chart;
         }
@@ -470,6 +418,8 @@ namespace TrafficView
             caption.Margin = new Padding(0, 6, 6, 0);
             toolbar.Controls.Add(caption);
             toolbar.Controls.Add(modeCombo);
+            modeCombo.SizeChanged += delegate { toolbar.MinimumSize = new Size(0, modeCombo.Height + modeCombo.Margin.Vertical); };
+            toolbar.MinimumSize = new Size(0, modeCombo.Height + modeCombo.Margin.Vertical);
 
             page.Controls.Add(chart);
             page.Controls.Add(toolbar);
@@ -560,7 +510,7 @@ namespace TrafficView
                 adapterText = adapterText + " (" + UiLanguage.Get("UsageWindow.IncompleteSums", "Summen unvollstaendig") + ")";
             }
 
-            this.adapterValueLabel.Text = adapterText;
+            this.adapterValueLabel.Text = adapterText + (string.IsNullOrEmpty(usageWindowData.CaptureStatus) ? string.Empty : Environment.NewLine + usageWindowData.CaptureStatus);
             string periodText = UiLanguage.Format(
                 "UsageWindow.PeriodFormat",
                 "Abrechnungszeitraum: {0} - {1}",
@@ -570,59 +520,42 @@ namespace TrafficView
             this.dailyPeriodLabel.Text = periodText;
             this.weeklyPeriodLabel.Text = periodText;
 
-            this.SetTotalRows(usageWindowData);
             this.SetClassifiedRows(usageWindowData);
 
             ClassifiedUsageSummaries classified = usageWindowData.Classified;
-            bool hasClassified = classified != null && classified.HasData;
-            this.intranetCard.Value = hasClassified
-                ? this.formatUsageAmount(classified.Monthly.IntranetDownloadBytes + classified.Monthly.IntranetUploadBytes)
-                : MissingValue;
-            this.internetCard.Value = hasClassified
+            bool hasMonth = classified != null && classified.Monthly.HasData;
+            this.uploadCard.Value = hasMonth ? this.formatUsageAmount(classified.Monthly.InternetUploadBytes) : MissingValue;
+            this.downloadCard.Value = hasMonth ? this.formatUsageAmount(classified.Monthly.InternetDownloadBytes) : MissingValue;
+            this.totalCard.Value = hasMonth
                 ? this.formatUsageAmount(classified.Monthly.InternetDownloadBytes + classified.Monthly.InternetUploadBytes)
                 : MissingValue;
-            this.totalCard.Value = this.formatUsageAmount(usageWindowData.MonthlySummary.TotalBytes);
+            if (!string.IsNullOrEmpty(usageWindowData.CaptureStatus))
+            {
+                this.dailyChart.NoClassifiedDetail = usageWindowData.CaptureStatus;
+                this.weeklyChart.NoClassifiedDetail = usageWindowData.CaptureStatus;
+            }
 
             this.UpdateCharts(usageWindowData);
             this.LayoutTable(usageWindowData);
         }
 
-        private void SetTotalRows(UsageWindowData data)
-        {
-            this.dailyTotalUploadValueLabel.Text = this.formatUsageAmount(data.DailySummary.UploadBytes);
-            this.weeklyTotalUploadValueLabel.Text = this.formatUsageAmount(data.WeeklySummary.UploadBytes);
-            this.monthlyTotalUploadValueLabel.Text = this.formatUsageAmount(data.MonthlySummary.UploadBytes);
-            this.dailyTotalDownloadValueLabel.Text = this.formatUsageAmount(data.DailySummary.DownloadBytes);
-            this.weeklyTotalDownloadValueLabel.Text = this.formatUsageAmount(data.WeeklySummary.DownloadBytes);
-            this.monthlyTotalDownloadValueLabel.Text = this.formatUsageAmount(data.MonthlySummary.DownloadBytes);
-            this.dailyTotalValueLabel.Text = this.formatUsageAmount(data.DailySummary.TotalBytes);
-            this.weeklyTotalValueLabel.Text = this.formatUsageAmount(data.WeeklySummary.TotalBytes);
-            this.monthlyTotalValueLabel.Text = this.formatUsageAmount(data.MonthlySummary.TotalBytes);
-        }
-
         private void SetClassifiedRows(UsageWindowData data)
         {
             ClassifiedUsageSummaries classified = data.Classified;
-            bool hasClassified = classified != null && classified.HasData;
-            string missing = MissingValue;
-            this.dailyIntranetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.IntranetUploadBytes) : missing;
-            this.weeklyIntranetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.IntranetUploadBytes) : missing;
-            this.monthlyIntranetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.IntranetUploadBytes) : missing;
-            this.dailyIntranetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.IntranetDownloadBytes) : missing;
-            this.weeklyIntranetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.IntranetDownloadBytes) : missing;
-            this.monthlyIntranetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.IntranetDownloadBytes) : missing;
-            this.dailyIntranetTotalValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.IntranetDownloadBytes + classified.Daily.IntranetUploadBytes) : missing;
-            this.weeklyIntranetTotalValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.IntranetDownloadBytes + classified.Weekly.IntranetUploadBytes) : missing;
-            this.monthlyIntranetTotalValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.IntranetDownloadBytes + classified.Monthly.IntranetUploadBytes) : missing;
-            this.dailyInternetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.InternetUploadBytes) : missing;
-            this.weeklyInternetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.InternetUploadBytes) : missing;
-            this.monthlyInternetUploadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.InternetUploadBytes) : missing;
-            this.dailyInternetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.InternetDownloadBytes) : missing;
-            this.weeklyInternetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.InternetDownloadBytes) : missing;
-            this.monthlyInternetDownloadValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.InternetDownloadBytes) : missing;
-            this.dailyInternetTotalValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Daily.InternetDownloadBytes + classified.Daily.InternetUploadBytes) : missing;
-            this.weeklyInternetTotalValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Weekly.InternetDownloadBytes + classified.Weekly.InternetUploadBytes) : missing;
-            this.monthlyInternetTotalValueLabel.Text = hasClassified ? this.formatUsageAmount(classified.Monthly.InternetDownloadBytes + classified.Monthly.InternetUploadBytes) : missing;
+            this.SetInternetPeriod(classified == null ? null : classified.Daily,
+                this.dailyInternetUploadValueLabel, this.dailyInternetDownloadValueLabel, this.dailyInternetTotalValueLabel);
+            this.SetInternetPeriod(classified == null ? null : classified.Weekly,
+                this.weeklyInternetUploadValueLabel, this.weeklyInternetDownloadValueLabel, this.weeklyInternetTotalValueLabel);
+            this.SetInternetPeriod(classified == null ? null : classified.Monthly,
+                this.monthlyInternetUploadValueLabel, this.monthlyInternetDownloadValueLabel, this.monthlyInternetTotalValueLabel);
+        }
+
+        private void SetInternetPeriod(ClassifiedUsageSummary summary, Label upload, Label download, Label total)
+        {
+            bool hasMeasurement = summary != null && summary.HasData;
+            upload.Text = hasMeasurement ? this.formatUsageAmount(summary.InternetUploadBytes) : MissingValue;
+            download.Text = hasMeasurement ? this.formatUsageAmount(summary.InternetDownloadBytes) : MissingValue;
+            total.Text = hasMeasurement ? this.formatUsageAmount(summary.InternetUploadBytes + summary.InternetDownloadBytes) : MissingValue;
         }
 
         private void UpdateCharts(UsageWindowData data)
@@ -632,7 +565,7 @@ namespace TrafficView
 
             DateTime monthStart = data.PeriodStartLocal;
             DateTime monthEnd = data.PeriodEndLocal;
-            DateTime today = DateTime.Now.Date;
+            DateTime today = data.EvaluatedAtLocal.Date;
 
             for (int day = 1; day <= monthEnd.Day; day++)
             {
@@ -646,8 +579,6 @@ namespace TrafficView
                 group.HasClassifiedData = sample != null && sample.HasClassifiedData;
                 if (sample != null)
                 {
-                    group.IntranetDownloadBytes = sample.IntranetDownloadBytes;
-                    group.IntranetUploadBytes = sample.IntranetUploadBytes;
                     group.InternetDownloadBytes = sample.InternetDownloadBytes;
                     group.InternetUploadBytes = sample.InternetUploadBytes;
                 }
@@ -674,8 +605,6 @@ namespace TrafficView
                     if (sample != null && sample.HasClassifiedData)
                     {
                         weekGroup.HasClassifiedData = true;
-                        weekGroup.IntranetDownloadBytes += sample.IntranetDownloadBytes;
-                        weekGroup.IntranetUploadBytes += sample.IntranetUploadBytes;
                         weekGroup.InternetDownloadBytes += sample.InternetDownloadBytes;
                         weekGroup.InternetUploadBytes += sample.InternetUploadBytes;
                     }
@@ -685,8 +614,8 @@ namespace TrafficView
 
                 weekGroups.Add(weekGroup);
             }
-            this.dailyChart.LegendIntranet = this.intranetCard.Title;
-            this.dailyChart.LegendInternet = this.internetCard.Title;
+            this.dailyChart.LegendUpload = this.uploadCard.Title;
+            this.dailyChart.LegendDownload = this.downloadCard.Title;
             this.dailyChart.SetGroups(dayGroups);
             this.dailyChart.Mode = GetMode(this.dailyModeCombo);
             this.weeklyChart.SetGroups(weekGroups);
@@ -722,28 +651,30 @@ namespace TrafficView
             int cap = Math.Max(14, (int)Math.Round(22F * scale * this.uiScale));
             return Math.Max(12, Math.Min(measured, cap));
         }
+        private void LayoutHeader()
+        {
+            Control header = this.adapterValueLabel.Parent;
+            if (header == null || header.ClientSize.Width <= 0) return;
+            Size textSize = TextRenderer.MeasureText(this.adapterValueLabel.Text, this.adapterValueLabel.Font,
+                new Size(Math.Max(S(100), header.ClientSize.Width - S(8)), int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            int height = Math.Max(this.Font.Height + S(10), textSize.Height + S(10));
+            if (header.Height != height) header.Height = height;
+        }
+
         private void LayoutTable(UsageWindowData data)
         {
-            float scale = this.DeviceDpi > 0 ? this.DeviceDpi / 96F : 1F;
             int lineHeight = GetLineHeight();
-            int headerHeight = lineHeight + 7;
-            int groupHeight = lineHeight + 5;
-            int dataHeight = lineHeight + 3;
+            int headerHeight = lineHeight + S(10);
+            int dataHeight = Math.Max(S(34), lineHeight + S(14));
             this.usageGrid.RowStyles[0].Height = headerHeight;
-            for (int row = 1; row < 13; row++)
+            for (int row = 1; row < 4; row++)
             {
-                while (this.usageGrid.RowStyles.Count <= row)
-                {
-                    this.usageGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / 9F));
-                }
-
-                bool groupRow = row == 1 || row == 5 || row == 9;
-                this.usageGrid.RowStyles[row].SizeType = groupRow ? SizeType.Absolute : SizeType.Percent;
-                this.usageGrid.RowStyles[row].Height = groupRow ? groupHeight : (100F / 9F);
+                this.usageGrid.RowStyles[row].SizeType = SizeType.Percent;
+                this.usageGrid.RowStyles[row].Height = 100F / 3F;
             }
 
-            int minimumHeight = headerHeight + (groupHeight * 3) + (dataHeight * 9) + 14;
-            this.usageGrid.MinimumSize = new Size(0, minimumHeight);
+            this.usageGrid.MinimumSize = new Size(0, headerHeight + (dataHeight * 3) + S(6));
             this.ApplyTableRegion();
         }
 

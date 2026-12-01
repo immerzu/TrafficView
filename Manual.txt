@@ -1,4 +1,4 @@
-﻿TrafficView 1.4.54
+﻿TrafficView 1.4.55
 
 ====================
 Русский
@@ -21,9 +21,13 @@ TrafficView — это компактная portable-программа для W
 - при первом запуске выберите язык
 - затем при необходимости выполните калибровку
 
+Интернет-трафик:
+Учёт запускается автоматически отдельным TrafficView.Capture.exe с обычным запросом прав Windows. Окно расхода показывает только отправку/загрузку из Интернета и их сумму; общий трафик адаптера и локальные передачи не входят в статистику. Дневные/недельные графики и CSV используют тот же текущий календарный месяц по местному времени; неделя начинается в понедельник и ограничена месяцем. Нет измерений: –; измеренный ноль: 0 B. При сбое сохранённые значения остаются видимыми со статусом. Внешняя VPN-оболочка учитывается на физическом адаптере один раз. Объём включает наблюдаемые заголовки и VPN-расходы; универсальная точность не гарантируется. Локальные сети за маршрутизатором без распознаваемого локального маршрута и Bridge/ICS могут быть неоднозначными.
+
 Portable -> Portable: перенос данных расхода
 Если распаковывается новая portable-версия и нужно сохранить историю расхода трафика, скопируйте эти файлы из старой portable-папки в новую portable-папку рядом с TrafficView.exe:
 
+- Verbrauch_Klassifiziert.txt / Verbrauch_Klassifiziert.archiv.txt / Verbrauch_Klassifiziert.archiv.*.txt
 - Verbrauch.txt
 - Verbrauch.archiv.txt, если файл существует
 - все файлы Verbrauch.archiv.*.txt.gz, если они существуют
@@ -61,9 +65,13 @@ Start:
 - beim ersten Start die Sprache waehlen
 - danach bei Bedarf kalibrieren
 
+Internetverbrauch:
+Die Erfassung startet automatisch durch TrafficView.Capture.exe mit der bestehenden Windows-Rechtefreigabe. Datenverbrauch zeigt nur Internet-Upload, Internet-Download und deren Summe. Adaptergesamtwerte und direkt lokale Transfers gehoeren nicht dazu. Uebersicht, Tages-/Wochenbalken und CSV verwenden denselben aktuellen Kalendermonat nach lokaler Zeit; die Montagswoche wird auf den Monat begrenzt. Ohne Messung: –; gemessener Nullverbrauch: 0 B. Bei Ausfaellen bleiben gespeicherte Werte mit Status sichtbar. Externe VPN-Huellen werden einmal am physischen Adapter erfasst. Gemessene Rahmenbytes enthalten Header und VPN-Aufwand; eine universelle Genauigkeit ist nicht nachgewiesen. Lokale geroutete Netze ohne erkennbare lokale On-Link-Route sowie Bridge/ICS koennen mehrdeutig bleiben.
+
 Portable -> Portable: Datenverbrauch uebernehmen
 Wenn eine neue Portable-Version entpackt wird und die bisherigen Verbrauchsdaten erhalten bleiben sollen, muessen diese Dateien aus dem alten Portable-Ordner in den neuen Portable-Ordner neben TrafficView.exe kopiert werden:
 
+- Verbrauch_Klassifiziert.txt / Verbrauch_Klassifiziert.archiv.txt / Verbrauch_Klassifiziert.archiv.*.txt
 - Verbrauch.txt
 - Verbrauch.archiv.txt falls vorhanden
 - alle Verbrauch.archiv.*.txt.gz falls vorhanden
@@ -101,9 +109,13 @@ Startup:
 - choose the language on first start
 - run calibration if needed
 
+Internet usage:
+TrafficView.Capture.exe starts recording automatically using the existing Windows elevation approval. Usage shows only Internet upload/download and their sum. Adapter totals and directly local transfers are excluded. Overview, daily/weekly bars and CSV use the same local calendar month; Monday-based weeks are clipped to that month. Missing measurement: –; measured zero: 0 B. Saved values remain visible with a status during outages. External VPN envelopes count once on the physical adapter. Observed frame bytes include headers and VPN overhead; universal accuracy is not established. Routed local networks without a recognizable local on-link route and Bridge/ICS configurations can remain ambiguous.
+
 Portable -> Portable: keep data-usage history
 When unpacking a new portable version and keeping the existing data-usage history, copy these files from the old portable folder into the new portable folder next to TrafficView.exe:
 
+- Verbrauch_Klassifiziert.txt / Verbrauch_Klassifiziert.archiv.txt / Verbrauch_Klassifiziert.archiv.*.txt
 - Verbrauch.txt
 - Verbrauch.archiv.txt if present
 - all Verbrauch.archiv.*.txt.gz files if present

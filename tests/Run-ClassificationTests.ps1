@@ -46,6 +46,16 @@ foreach ($key in @(
 }
 
 Write-Host "Classification: Erfassungsprozess"
+$testOutput = Join-Path $root "_build_staging\capture-tests"
+New-Item -ItemType Directory -Force -Path $testOutput | Out-Null
+$compiler = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+$testExe = Join-Path $testOutput "TrafficView.CaptureTests.exe"
+& $compiler /nologo /target:exe /optimize+ /out:$testExe /reference:System.dll /reference:System.Core.dll /reference:System.Management.dll `
+    (Join-Path $root 'Capture\NetworkState.cs') (Join-Path $root 'Capture\NdisPacketParser.cs') `
+    (Join-Path $root 'Capture\NdisTrafficCounter.cs') (Join-Path $PSScriptRoot 'TrafficView.CaptureTests.cs')
+Assert-True ($LASTEXITCODE -eq 0) "Capture-Tests konnten nicht kompiliert werden."
+& $testExe
+Assert-True ($LASTEXITCODE -eq 0) "Capture-Tests fehlgeschlagen."
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -57,22 +67,46 @@ if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Adm
 $pipeName = "TrafficViewTest_" + [guid]::NewGuid().ToString("N")
 $server = New-Object System.IO.Pipes.NamedPipeServerStream(
     $pipeName,
-    [System.IO.Pipes.PipeDirection]::In,
+    [System.IO.Pipes.PipeDirection]::InOut,
     1,
     [System.IO.Pipes.PipeTransmissionMode]::Byte,
     [System.IO.Pipes.PipeOptions]::Asynchronous)
-$process = Start-Process -FilePath $captureExe -ArgumentList @("--pipe", $pipeName, "--parent", $PID) -PassThru -NoNewWindow
-$server.WaitForConnection()
+$process = Start-Process -FilePath $captureExe -ArgumentList @("--pipe", $pipeName, "--parent", $PID) -PassThru -WindowStyle Hidden
+Assert-True ($server.WaitForConnectionAsync().Wait(15000)) "Timeout beim Verbinden des Erfassungsprozesses."
 $reader = New-Object System.IO.StreamReader($server)
 
-$ready = $reader.ReadLine()
+function Read-CaptureLine {
+    $read = $reader.ReadLineAsync()
+    Assert-True ($read.Wait(10000)) "Timeout beim Lesen des Erfassungsprozesses."
+    return $read.Result
+}
+
+$ready = Read-CaptureLine
 Assert-True ($ready -eq "READY") "Erfassungsprozess meldet nicht READY (erste Zeile: $ready)."
 
-$snapshot = $reader.ReadLine()
+$snapshot = Read-CaptureLine
+while ($snapshot -like "H;*" -or $snapshot -like "D;*") {
+    if ($snapshot -like "H;*") {
+        Assert-True ($snapshot.Split(';').Length -eq 6) "Ungueltige Erfassungsdiagnose: $snapshot"
+    } else {
+        Assert-True ($snapshot.Split(';').Length -eq 4) "Ungueltige Verbrauchsdiagnose: $snapshot"
+    }
+    $snapshot = Read-CaptureLine
+}
 Assert-True ($snapshot -like "S;*") "Erfassungsprozess liefert keinen Zaehlerstand (Zeile: $snapshot)."
 $parts = $snapshot.Split(";")
 Assert-True ($parts.Length -eq 8) "Zaehlerstand hat nicht 8 Felder: $snapshot"
 
+$command = New-Object System.IO.StreamWriter($server)
+$command.AutoFlush = $true
+$command.WriteLine('STOP')
+$finalSnapshot = $false
+do {
+    $line = Read-CaptureLine
+    Assert-True ($null -ne $line -and $line -notlike 'ERROR;*') "Finaler Erfassungsabschluss fehlgeschlagen: $line"
+    if ($line -like 'S;*') { $finalSnapshot = $true }
+} while ($line -ne 'STOP')
+Assert-True $finalSnapshot "Kein abschliessender Zaehlerstand nach STOP."
 $server.Dispose()
 if (-not $process.WaitForExit(8000)) {
     $process.Kill()

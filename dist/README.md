@@ -1,4 +1,4 @@
-# TrafficView 1.4.54
+﻿# TrafficView 1.4.55
 ## Deutsch
 
 TrafficView erlaubt im Normalbetrieb nur eine aktive Instanz. Ein zweiter Start zeigt nur einen Hinweis und laesst die bereits laufende Instanz weiterarbeiten.
@@ -14,23 +14,28 @@ Wenn eine neue Portable-Version entpackt wird und die bisherigen Verbrauchsdaten
 - die zugehoerigen `Verbrauch.notgespeichert*.txt.meta` falls vorhanden (Transaktionsdaten)
 - `Verbrauch_Klassifiziert.txt` falls vorhanden
 - `Verbrauch_Klassifiziert.archiv.txt` falls vorhanden
+- alle `Verbrauch_Klassifiziert.archiv.*.txt` falls vorhanden
 - `TrafficView.settings.ini`
 - `TrafficView.settings.ini_` falls vorhanden
 - `TrafficView.capture.ini` falls vorhanden
 
 Damit bleiben aktuelle Verbrauchsdaten, ausgelagerte Archivdaten, komprimierte Monatsarchive, offene Rettungstransaktionen samt Metadaten sowie Adapter-, Kalibrations- und Anzeigeeinstellungen erhalten. Die Datei `TrafficView.settings.ini_` dient zusaetzlich als Sicherungskopie der gespeicherten Einstellungen.
 
-### Klassifizierte Messung (Intranet/Internet)
+### Internetverbrauch
 
-TrafficView kann zusaetzlich zum Gesamtverbrauch den Verkehr getrennt nach Intranet und Internet erfassen, jeweils Download und Upload. VPN-Verkehr zaehlt zum Internet; der VPN-Tunnel wird nicht doppelt gezaehlt. Die Messung ist routerunabhaengig und braucht keine Router-Zugangsdaten.
+Die Verbrauchsstatistik zaehlt ausschliesslich gemessenen Internet-Upload und Internet-Download. Gesamt ist deren Summe. Die Erfassung startet automatisch, unabhaengig vom Datenverbrauchsfenster und vom fuer die Live-Geschwindigkeit ausgewaehlten Adapter. Vorhandene Kalibration und Anzeigeeinstellungen werden uebernommen.
 
-Die Erfassung laeuft in einem separaten Prozess `TrafficView.Capture.exe`, der Administratorrechte benoetigt. Die Hauptanwendung bleibt ohne erhoehte Rechte. Beim Aktivieren im Menue fragt Windows einmalig nach der Freigabe; wird sie abgelehnt, bleibt die normale Gesamtmessung unveraendert aktiv.
+Der vorhandene separate Prozess `TrafficView.Capture.exe` benoetigt weiterhin die Windows-Administratorfreigabe. Die Hauptanwendung bleibt ohne erhoehte Rechte; es gibt keinen Aktivierungsmenuepunkt und keine zusaetzliche Konfiguration. Abgelehnte Freigaben werden nicht in einer Abfrageschleife wiederholt. Voruebergehende Erfassungsfehler werden automatisch erneut behandelt.
 
-- Aktivierung: Rechtsklick auf die Anzeige oder das Tray-Symbol -> `Klassifizierte Messung (Intranet/Internet)`.
-- Anzeige: Im Overlay erscheinen zwei kompakte Zeilen `I Download/Upload` (Intranet) und `N Download/Upload` (Internet). Solange die Zusatzmessung aktiv ist, wird der kleine Verlaufsgraph in diesem Bereich ausgeblendet.
-- Hauptmenue: Das Kontextmenue hat einen zweizeiligen Kopf mit Logo, Produktname und Version, dezente Trennlinien, einheitliche Abstaende und eine blaue Hervorhebung fuer Auswahl und aktive Eintraege.\n- Statistik: Das Fenster `Datenverbrauch` hat die Reiter `Uebersicht`, `Tagesverlauf` und `Wochenverlauf`. Die Uebersicht zeigt Monatskarten fuer Intranet, Internet und Gesamt sowie eine Tabelle mit Upload, Download und Summe je Bereich (Heute, Woche, Monat). Tages- und Wochenverlauf zeigen gestapelte Balken (Intranet gruen, Internet blau) mit Umschaltung Gesamt/Download/Upload und Tooltips. Fehlende Werte erscheinen als `–`; der CSV-Export enthaelt dieselbe Gliederung und Tageswerte des aktuellen Monats.
-- Speicherung: getrennt in `Verbrauch_Klassifiziert.txt` (Format `Zeitstempel|Adapter|IntranetDown|IntranetUp|InternetDown|InternetUp`). Die bestehende `Verbrauch.txt` bleibt unveraendert.
-- Grenzen: Bei aktivem Full-Tunnel ist auf der physischen Schnittstelle nur die VPN-Huelle sichtbar; sie zaehlt als Internet. Innere Ziele und IPv6-Datenverkehr erscheinen daher nicht getrennt. Es werden keine Paketinhalte, IP-Adressen oder Mitschnitte gespeichert.
+- `Uebersicht`: drei Monatskarten fuer Upload, Download und Gesamtverbrauch; dieselben Internetwerte fuer Heute, Woche und Monat in der Tabelle.
+- `Tagesverlauf` und `Wochenverlauf`: Internet-Upload gruen und Internet-Download blau, gestapelt; Auswahl Gesamt/Download/Upload und Tooltips mit genauen Bytes. Wochen reichen Montag bis Sonntag und werden auf den aktuellen Kalendermonat begrenzt. Zukuenftige Tage bleiben leer.
+- Alle Ansichten und CSV werden aus demselben Monatssnapshot berechnet. CSV enthaelt exakte Bytes. Fehlende Messungen erscheinen als `–`, nachgewiesene Nullmessungen als `0 B`. Gespeicherte Messwerte bleiben bei Ausfaellen sichtbar; der Status benennt die Unterbrechung.
+- Physische LAN-/WLAN-Pakete werden anhand Schnittstelle, lokalen Netzen und Routing klassifiziert. Eigene Subnetze, On-Link-Netze, lokale Gateways, Broadcasts, Multicasts und Loopback werden ausgeschlossen. Externe verschluesselte VPN-Huellen werden einmal am physischen Adapter erfasst; virtuelle VPN-Nutzdaten werden nicht hinzugezaehlt.
+- Speicherung: `Verbrauch_Klassifiziert.txt`, vorhandenes `Verbrauch_Klassifiziert.archiv.txt` und atomar rotierte `Verbrauch_Klassifiziert.archiv.*.txt`. Alle Archive beim Umzug mitnehmen. Neue Eintraege enthalten nur Internetwerte; alte Intranet- und Netzwerkkarten-Gesamtwerte werden nicht in Internetwerte umgerechnet. `Verbrauch.txt` und historische Daten bleiben erhalten.
+- Abrechnung folgt der lokalen Windows-Zeit und dem Pakettag, auch ueber Monats-, Jahres- und Schaltjahresgrenzen. Beim normalen Beenden wird ein letzter Zaehlerstand abgeholt und gespeichert.
+
+**Messgrenzen:** Erfasst werden beobachtete Rahmenbytes einschliesslich Protokoll- und VPN-Aufwand, nicht nur Dateinutzdaten. Hintergrundverkehr und Wiederholungen koennen den Vergleich vergroessern; eine universelle prozentuale Genauigkeit ist nicht nachgewiesen. Geroutete lokale Netze hinter einem Gateway sind ohne erkennbare lokale On-Link-Route oder weitere Topologieinformation nicht universell von externen Netzen unterscheidbar. Besondere Bridge-/Hyper-V-/ICS-Konfigurationen koennen unzuordenbar bleiben. Ein Absturz, Hardkill oder Stromausfall kann das letzte noch nicht uebermittelte/gespeicherte Intervall verlieren; eine voellig unbeschreibbare Ablage kann auch Rettungsdateien verhindern. Es werden keine Paketinhalte, Ziel-IP-Adressen oder Mitschnitte dauerhaft gespeichert. Die optionale Peerdiagnose ist nur fuer gezielte Tests und bleibt im Normalbetrieb aus.
+
 ### Taskleistenintegration: Bereich umschalten
 
 Befindet sich TrafficView auf der Taskleiste, wird dort standardmaessig zuerst nur die rechte Seite der Anzeige gezeigt. Wird die Anzeige auf der Taskleiste nach links gezogen und ist dort genug Platz vorhanden, kann wieder die Ansicht `beide Teile` erscheinen. Ein weiteres leichtes Ziehen nach links auf der Taskleiste erlaubt nun wieder den Wechsel zwischen `beide Teile` und `nur rechts`.
@@ -68,10 +73,10 @@ Die Ausgabe landet standardmaessig im Ordner `01_Ausgabe` neben dem Repository (
 Jedes Portable-ZIP wird von einer `.sha256`-Datei begleitet. Nach dem Download kann die ZIP-Integritaet wie folgt geprueft werden:
 
 ```powershell
-Get-FileHash .\TrafficView_Portable_1.4.54.zip -Algorithm SHA256
+Get-FileHash .\TrafficView_Portable_1.4.55.zip -Algorithm SHA256
 ```
 
-Der ausgegebene Hash muss mit dem Inhalt von `TrafficView_Portable_1.4.54.zip.sha256` uebereinstimmen.
+Der ausgegebene Hash muss mit dem Inhalt von `TrafficView_Portable_1.4.55.zip.sha256` uebereinstimmen.
 
 ### Alles pruefen
 
@@ -98,7 +103,7 @@ Eine Sicherung kann bei Bedarf mit `-Mode Restore -BackupPath <BackupOrdner>` wi
 Versionsnummern werden mit einem Skript konsistent in README und AssemblyInfo aktualisiert:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.54
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.55
 ```
 
 Vor einem Release sollte zusaetzlich die manuelle UI-Checkliste unter `docs\ui-release-checklist.md` abgearbeitet und das Ergebnis in `docs\manual-test-log.md` notiert werden.
@@ -154,7 +159,7 @@ Restore a backup with `-Mode Restore -BackupPath <BackupFolder>` when needed.
 Version numbers are updated consistently in README files and AssemblyInfo with:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.54
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.55
 ```
 
 Before publishing a release, also walk through `docs\ui-release-checklist.md` and note the result in `docs\manual-test-log.md`.

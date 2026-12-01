@@ -28,7 +28,7 @@ namespace TrafficView.Capture
                 return 4;
             }
 
-            NamedPipeClientStream pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.Out);
+            NamedPipeClientStream pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             try
             {
                 pipe.Connect(10000);
@@ -42,13 +42,15 @@ namespace TrafficView.Capture
             writer.AutoFlush = true;
 
             NetworkState networkState = new NetworkState();
-            networkState.Refresh();
-            NdisTrafficCounter counter = new NdisTrafficCounter(networkState);
+            System.Net.IPAddress verificationPeer;
+            System.Net.IPAddress.TryParse(ReadArgument(args, "--verify-peer"), out verificationPeer);
+            NdisTrafficCounter counter = new NdisTrafficCounter(networkState, verificationPeer);
 
             string sessionName = "TrafficViewCapture-" + Process.GetCurrentProcess().Id;
             NdisCaptureSession session;
             try
             {
+                networkState.Refresh();
                 session = new NdisCaptureSession(counter, sessionName);
             }
             catch (Exception ex)
@@ -58,6 +60,14 @@ namespace TrafficView.Capture
             }
 
             TryWrite(writer, "READY");
+            ManualResetEvent stopSignal = new ManualResetEvent(false);
+            Thread commandThread = new Thread(delegate()
+            {
+                try { new StreamReader(pipe).ReadLine(); } catch (Exception) { }
+                stopSignal.Set();
+            });
+            commandThread.IsBackground = true;
+            commandThread.Start();
 
             bool parentAlive = parentPid > 0;
             DateTime lastRefresh = DateTime.UtcNow;
@@ -65,14 +75,29 @@ namespace TrafficView.Capture
 
             while (true)
             {
-                Thread.Sleep(1000);
+                bool stopping = stopSignal.WaitOne(1000);
+                if (stopping) { session.Stop(); }
 
                 counter.ResetDedupeWindow();
 
-                if ((DateTime.UtcNow - lastRefresh).TotalSeconds >= 5)
+                if (session.ProcessingError != null)
                 {
-                    networkState.Refresh();
-                    lastRefresh = DateTime.UtcNow;
+                    TryWrite(writer, "ERROR;Paketverarbeitung ausgefallen: " + session.ProcessingError.Replace('\r', ' ').Replace('\n', ' '));
+                    break;
+                }
+
+                if (!stopping && (DateTime.UtcNow - lastRefresh).TotalSeconds >= 5)
+                {
+                    try
+                    {
+                        networkState.Refresh();
+                        lastRefresh = DateTime.UtcNow;
+                    }
+                    catch (Exception ex)
+                    {
+                        TryWrite(writer, "ERROR;Netzwerkerkennung ausgefallen: " + ex.Message.Replace('\r', ' ').Replace('\n', ' '));
+                        break;
+                    }
                 }
 
                 if (parentAlive && !IsProcessAlive(parentPid))
@@ -83,6 +108,22 @@ namespace TrafficView.Capture
 
                 try
                 {
+                    foreach (System.Collections.Generic.KeyValuePair<DateTime, long[]> day in counter.GetInternetDays())
+                    {
+                        writer.WriteLine(string.Format(CultureInfo.InvariantCulture, "D;{0:yyyy-MM-dd};{1};{2}",
+                            day.Key, day.Value[0], day.Value[1]));
+                    }
+                    if (verificationPeer != null)
+                    {
+                        writer.WriteLine(string.Format(CultureInfo.InvariantCulture, "R;{0};{1};{2}",
+                            counter.DuplicatePackets, counter.DuplicateBytes, counter.DistinctRetryPackets));
+                        writer.WriteLine(string.Format(CultureInfo.InvariantCulture, "P;{0};{1};{2};{3}",
+                            counter.PeerLocalDownload, counter.PeerLocalUpload,
+                            counter.PeerInternetDownload, counter.PeerInternetUpload));
+                    }
+                    writer.WriteLine(string.Format(CultureInfo.InvariantCulture, "H;{0};{1};{2};{3};{4}",
+                        counter.TotalPackets, counter.UnknownPackets, counter.OversizedFragments,
+                        session.PayloadErrors, networkState.HasPhysicalAdapter ? 1 : 0));
                     string line = string.Format(
                         CultureInfo.InvariantCulture,
                         "S;{0};{1};{2};{3};{4};{5};{6}",
@@ -94,6 +135,7 @@ namespace TrafficView.Capture
                         session.EventCount,
                         (long)stopwatch.ElapsedMilliseconds);
                     writer.WriteLine(line);
+                    if (stopping) { break; }
                 }
                 catch (IOException)
                 {

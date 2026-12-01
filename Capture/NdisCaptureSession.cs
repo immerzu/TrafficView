@@ -21,7 +21,10 @@ namespace TrafficView.Capture
         private readonly Thread processingThread;
         private readonly NdisTrafficCounter counter;
         private long eventCount;
-        private bool disposed;
+        private long payloadErrors;
+        private int finalEventsLost;
+        private volatile string processingError;
+        private volatile bool disposed;
 
         internal NdisCaptureSession(NdisTrafficCounter counter, string sessionName)
         {
@@ -42,8 +45,13 @@ namespace TrafficView.Capture
             {
                 this.session.Source.Process();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                if (!this.disposed) { this.processingError = ex.Message; }
+            }
+            if (!this.disposed && this.processingError == null)
+            {
+                this.processingError = "Die Paketverarbeitung wurde unerwartet beendet.";
             }
         }
 
@@ -71,20 +79,24 @@ namespace TrafficView.Capture
             }
             catch (Exception)
             {
+                Interlocked.Increment(ref this.payloadErrors);
                 return;
             }
 
             byte[] frame = fragmentValue as byte[];
             if (frame == null || indexValue == null)
             {
+                Interlocked.Increment(ref this.payloadErrors);
                 return;
             }
 
-            this.counter.HandlePacketEvent(Convert.ToInt32(indexValue), (ulong)data.Keywords, frame);
+            this.counter.HandlePacketEvent(Convert.ToInt32(indexValue), (ulong)data.Keywords, frame, data.TimeStamp, data.ProcessorNumber);
         }
 
         internal long EventCount { get { return Interlocked.Read(ref this.eventCount); } }
-        internal int EventsLost { get { return this.session.EventsLost; } }
+        internal int EventsLost { get { return this.disposed ? this.finalEventsLost : this.session.EventsLost; } }
+        internal long PayloadErrors { get { return Interlocked.Read(ref this.payloadErrors); } }
+        internal string ProcessingError { get { return this.processingError; } }
 
         internal void Stop()
         {
@@ -93,10 +105,12 @@ namespace TrafficView.Capture
                 return;
             }
 
+            this.finalEventsLost = this.session.EventsLost;
             this.disposed = true;
             try
             {
                 this.session.Stop(true);
+                this.finalEventsLost = this.session.EventsLost;
                 this.session.Dispose();
             }
             catch (Exception)

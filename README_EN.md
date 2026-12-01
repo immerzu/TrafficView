@@ -1,4 +1,4 @@
-# TrafficView 1.4.54
+﻿# TrafficView 1.4.55
 TrafficView allows only one active instance during normal operation. A second launch shows an informational message and keeps the already running instance active.
 
 ## Portable -> Portable: keep data-usage history
@@ -10,10 +10,21 @@ When unpacking a new portable version and keeping the existing data-usage histor
 - all `Verbrauch.archiv.*.txt.gz` files if present
 - all `Verbrauch.notgespeichert*.txt` files if present (rescued records that were not imported yet)
 - the matching `Verbrauch.notgespeichert*.txt.meta` files if present (transaction data)
+- `Verbrauch_Klassifiziert.txt`, `Verbrauch_Klassifiziert.archiv.txt` and all `Verbrauch_Klassifiziert.archiv.*.txt` files if present
 - `TrafficView.settings.ini`
 - `TrafficView.settings.ini_` if present
 
 This preserves current usage data, archived usage data, compressed monthly archives, open rescue transactions including their metadata, and the saved adapter, calibration, and display settings. The `TrafficView.settings.ini_` file acts as a backup copy of the saved settings.
+
+## Internet usage
+
+Usage recording starts automatically with the existing Windows administrator approval for `TrafficView.Capture.exe`. No activation menu or extra configuration is required. The main app remains unelevated. Recording runs independently of the usage window and the adapter selected for live speed.
+
+Overview, daily/weekly charts and CSV use one monthly Internet snapshot. Total means Internet upload plus Internet download. Weeks run Monday to Sunday, clipped to the current local calendar month; future days stay empty. Charts stack upload/download and show exact byte tooltips. Missing measurements show `–`; measured zero shows `0 B`. Stored data remain visible during capture interruptions.
+
+Only physical LAN/Wi-Fi interfaces are counted. Local subnets, on-link routes, gateways, broadcast, multicast and loopback are excluded. External encrypted VPN envelopes count once; virtual VPN payload interfaces are excluded. Existing classified history and archives remain intact; adapter totals and old intranet values are never reinterpreted as Internet usage. Copy every classified archive when upgrading. A normal shutdown drains and saves the last counters.
+
+Limits: observed frame bytes include protocol/VPN overhead, background traffic and repeated transmissions; universal percentage accuracy is not established. Routed local networks behind a shared gateway cannot always be distinguished from external networks without additional topology information. Bridging/Hyper-V/ICS may leave packets unassignable. Crashes or power loss can lose the final unsent/unsaved interval; completely unwritable storage also prevents rescue files. Packet payloads and endpoint addresses are not persisted by normal recording.
 
 ## Taskbar Integration: Toggle Visible Area
 
@@ -72,17 +83,17 @@ Restore a backup with `-Mode Restore -BackupPath <BackupFolder>` when needed.
 Each portable ZIP is accompanied by a `.sha256` file. After downloading, verify the ZIP integrity with:
 
 ```powershell
-Get-FileHash .\TrafficView_Portable_1.4.54.zip -Algorithm SHA256
+Get-FileHash .\TrafficView_Portable_1.4.55.zip -Algorithm SHA256
 ```
 
-The output hash must match the content of `TrafficView_Portable_1.4.54.zip.sha256`.
+The output hash must match the content of `TrafficView_Portable_1.4.55.zip.sha256`.
 
 ## Prepare a Release
 
 Version numbers are updated consistently in README files and AssemblyInfo with:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.54
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.55
 ```
 
 Before publishing a release, also walk through `docs\ui-release-checklist.md` and note the result in `docs\manual-test-log.md`.

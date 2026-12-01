@@ -10,6 +10,14 @@ namespace TrafficView.Capture
     /// </summary>
     internal static class NdisPacketParser
     {
+        internal static int Get80211TrafficId(byte[] data)
+        {
+            if (data == null || data.Length < 24) { return -1; }
+            if ((data[0] & 0x80) == 0) { return 16; } // Non-QoS sequence space.
+            int qosOffset = (data[1] & 3) == 3 ? 30 : 24;
+            return data.Length > qosOffset ? data[qosOffset] & 15 : -1;
+        }
+
         internal static byte[] Convert80211(byte[] data, out bool retry, out ulong sequenceKey)
         {
             retry = false;

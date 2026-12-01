@@ -28,6 +28,8 @@ dist/Verbrauch.notgespeichert*
 /TrafficView.capture.ini
 dist/Verbrauch_Klassifiziert.txt
 dist/Verbrauch_Klassifiziert.archiv.txt
+dist/Verbrauch_Klassifiziert.archiv.*.txt
+/Verbrauch_Klassifiziert.archiv.*.txt
 dist/TrafficView.capture.ini
 dist/TrafficView.capture.ini_
 dist/TrafficView.Capture.new.exe

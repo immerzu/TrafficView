@@ -49,12 +49,12 @@ namespace TrafficView
 
     /// <summary>
     /// Gestapeltes Balkendiagramm fuer Tages- und Wochenverlauf.
-    /// Intranet gruen unten, Internet blau oben, ohne externe Bibliothek.
+    /// Internet-Upload gruen unten, Internet-Download blau oben, ohne externe Bibliothek.
     /// </summary>
     internal sealed class UsageBarChart : Control
     {
-        private static readonly Color IntranetColor = Color.FromArgb(67, 160, 71);
-        private static readonly Color InternetColor = Color.FromArgb(30, 136, 229);
+        private static readonly Color UploadColor = Color.FromArgb(67, 160, 71);
+        private static readonly Color DownloadColor = Color.FromArgb(30, 136, 229);
         private static readonly Color AxisColor = Color.FromArgb(120, 120, 120);
         private static readonly Color GridColor = Color.FromArgb(230, 230, 230);
 
@@ -73,14 +73,14 @@ namespace TrafficView
             this.SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
         }
 
-        internal string LegendIntranet = "Intranet";
-        internal string LegendInternet = "Internet";
+        internal string LegendUpload = "Upload";
+        internal string LegendDownload = "Download";
         internal string NoDataText = "keine Daten";
         internal string FutureText = "zukuenftig";
-        internal string NoClassifiedHint = "Keine klassifizierten Daten";
-        internal string NoClassifiedDetail = "Aktivieren Sie die klassifizierte Messung im Menue.";
-        internal string IntranetLabel = "Intranet";
-        internal string InternetLabel = "Internet";
+        internal string NoClassifiedHint = "Keine Internetmessung vorhanden";
+        internal string NoClassifiedDetail = "Es liegen keine erfassten Internetverbrauchsdaten fuer diesen Zeitraum vor.";
+        internal string UploadLabel = "Upload";
+        internal string DownloadLabel = "Download";
         internal string TotalLabel = "Gesamt";
 
         internal UsageSeriesMode Mode
@@ -149,7 +149,7 @@ namespace TrafficView
 
                 if (!group.IsFuture && group.HasClassifiedData)
                 {
-                    maxValue = Math.Max(maxValue, group.GetIntranetValue(this.mode) + group.GetInternetValue(this.mode));
+                    maxValue = Math.Max(maxValue, group.GetInternetValue(this.mode));
                 }
             }
 
@@ -189,8 +189,8 @@ namespace TrafficView
                 barWidth = Math.Max(2F, slotWidth * 0.62F);
             }
 
-            using (Brush intranetBrush = new SolidBrush(IntranetColor))
-            using (Brush internetBrush = new SolidBrush(InternetColor))
+            using (Brush intranetBrush = new SolidBrush(UploadColor))
+            using (Brush internetBrush = new SolidBrush(DownloadColor))
             using (Brush futureBrush = new SolidBrush(Color.FromArgb(150, 150, 150)))
             using (Brush noDataBrush = new SolidBrush(Color.FromArgb(175, 175, 175)))
             using (Pen noDataPen = new Pen(Color.FromArgb(160, 160, 160), 1.5F))
@@ -207,62 +207,62 @@ namespace TrafficView
                     float slotLeft = plot.Left + (slotWidth * i);
                     float barLeft = slotLeft + ((slotWidth - barWidth) / 2F);
 
-                    long intranet = group.GetIntranetValue(this.mode);
-                    long internet = group.GetInternetValue(this.mode);
-                    long total = intranet + internet;
+                    long upload = this.mode == UsageSeriesMode.Download ? 0L : group.InternetUploadBytes;
+                    long download = this.mode == UsageSeriesMode.Upload ? 0L : group.InternetDownloadBytes;
+                    long total = upload + download;
 
                     if (!group.IsFuture && group.HasClassifiedData && total > 0L)
                     {
-                        int intranetHeight = (int)Math.Round(plot.Height * ((double)intranet / axis.TopBytes));
-                        int internetHeight = (int)Math.Round(plot.Height * ((double)internet / axis.TopBytes));
-                        intranetHeight = Math.Max(0, intranetHeight);
-                        internetHeight = Math.Max(0, internetHeight);
-                        if (intranet > 0L && intranetHeight < 1)
+                        int uploadHeight = (int)Math.Round(plot.Height * ((double)upload / axis.TopBytes));
+                        int downloadHeight = (int)Math.Round(plot.Height * ((double)download / axis.TopBytes));
+                        uploadHeight = Math.Max(0, uploadHeight);
+                        downloadHeight = Math.Max(0, downloadHeight);
+                        if (upload > 0L && uploadHeight < 1)
                         {
-                            intranetHeight = 1;
+                            uploadHeight = 1;
                         }
 
-                        if (internet > 0L && internetHeight < 1)
+                        if (download > 0L && downloadHeight < 1)
                         {
-                            internetHeight = 1;
+                            downloadHeight = 1;
                         }
 
                         int bottom = plot.Bottom;
-                        if (intranetHeight > 0)
+                        if (uploadHeight > 0)
                         {
-                            Rectangle intranetRect = new Rectangle((int)barLeft, bottom - intranetHeight, (int)barWidth, intranetHeight);
-                            using (LinearGradientBrush intranetGradient = new LinearGradientBrush(
-                                intranetRect,
-                                Lighten(IntranetColor, 55),
-                                IntranetColor,
+                            Rectangle uploadRect = new Rectangle((int)barLeft, bottom - uploadHeight, (int)barWidth, uploadHeight);
+                            using (LinearGradientBrush uploadGradient = new LinearGradientBrush(
+                                uploadRect,
+                                Lighten(UploadColor, 55),
+                                UploadColor,
                                 LinearGradientMode.Vertical))
                             {
-                                graphics.FillRectangle(intranetGradient, intranetRect);
+                                graphics.FillRectangle(uploadGradient, uploadRect);
                             }
 
                             using (Pen highlight = new Pen(Color.FromArgb(120, Color.White), 1F))
                             {
-                                graphics.DrawLine(highlight, intranetRect.Left, intranetRect.Top, intranetRect.Right, intranetRect.Top);
+                                graphics.DrawLine(highlight, uploadRect.Left, uploadRect.Top, uploadRect.Right, uploadRect.Top);
                             }
 
-                            bottom -= intranetHeight;
+                            bottom -= uploadHeight;
                         }
 
-                        if (internetHeight > 0)
+                        if (downloadHeight > 0)
                         {
-                            Rectangle internetRect = new Rectangle((int)barLeft, bottom - internetHeight, (int)barWidth, internetHeight);
-                            using (LinearGradientBrush internetGradient = new LinearGradientBrush(
-                                internetRect,
-                                Lighten(InternetColor, 55),
-                                InternetColor,
+                            Rectangle downloadRect = new Rectangle((int)barLeft, bottom - downloadHeight, (int)barWidth, downloadHeight);
+                            using (LinearGradientBrush downloadGradient = new LinearGradientBrush(
+                                downloadRect,
+                                Lighten(DownloadColor, 55),
+                                DownloadColor,
                                 LinearGradientMode.Vertical))
                             {
-                                graphics.FillRectangle(internetGradient, internetRect);
+                                graphics.FillRectangle(downloadGradient, downloadRect);
                             }
 
                             using (Pen highlight = new Pen(Color.FromArgb(120, Color.White), 1F))
                             {
-                                graphics.DrawLine(highlight, internetRect.Left, internetRect.Top, internetRect.Right, internetRect.Top);
+                                graphics.DrawLine(highlight, downloadRect.Left, downloadRect.Top, downloadRect.Right, downloadRect.Top);
                             }
                         }
                     }
@@ -358,8 +358,8 @@ namespace TrafficView
 
                 int blockTop = card.Top + ((cardHeight - contentHeight) / 2);
                 int iconX = card.Left + padding;
-                using (Brush intranetBrush = new SolidBrush(IntranetColor))
-                using (Brush internetBrush = new SolidBrush(InternetColor))
+                using (Brush intranetBrush = new SolidBrush(UploadColor))
+                using (Brush internetBrush = new SolidBrush(DownloadColor))
                 {
                     graphics.FillRectangle(intranetBrush, iconX, blockTop + iconSize, iconSize, iconSize);
                     graphics.FillRectangle(internetBrush, iconX + iconSize + 2, blockTop, iconSize, (iconSize * 2) + 2);
@@ -397,8 +397,8 @@ namespace TrafficView
                 format.Alignment = StringAlignment.Near;
                 format.LineAlignment = StringAlignment.Center;
 
-                x = this.DrawLegendItem(graphics, x, y, IntranetColor, this.LegendIntranet, scale);
-                x = this.DrawLegendItem(graphics, x + (16F * scale), y, InternetColor, this.LegendInternet, scale);
+                x = this.DrawLegendItem(graphics, x, y, UploadColor, this.LegendUpload, scale);
+                x = this.DrawLegendItem(graphics, x + (16F * scale), y, DownloadColor, this.LegendDownload, scale);
                 using (Pen noDataPen = new Pen(Color.FromArgb(160, 160, 160), 1.5F))
             using (Pen missingPen = new Pen(Color.FromArgb(170, 170, 170), 1.2F))
             using (Pen zeroPen = new Pen(Color.FromArgb(140, 140, 140), 2F))
@@ -508,9 +508,14 @@ namespace TrafficView
             }
 
             return dateRange + Environment.NewLine +
-                this.IntranetLabel + ": " + FormatBytes(group.IntranetDownloadBytes) + " / " + FormatBytes(group.IntranetUploadBytes) + Environment.NewLine +
-                this.InternetLabel + ": " + FormatBytes(group.InternetDownloadBytes) + " / " + FormatBytes(group.InternetUploadBytes) + Environment.NewLine +
-                this.TotalLabel + ": " + FormatBytes(group.IntranetDownloadBytes + group.IntranetUploadBytes + group.InternetDownloadBytes + group.InternetUploadBytes);
+                this.UploadLabel + ": " + FormatTooltipBytes(group.InternetUploadBytes) + Environment.NewLine +
+                this.DownloadLabel + ": " + FormatTooltipBytes(group.InternetDownloadBytes) + Environment.NewLine +
+                this.TotalLabel + ": " + FormatTooltipBytes(group.InternetDownloadBytes + group.InternetUploadBytes);
+        }
+
+        private static string FormatTooltipBytes(long bytes)
+        {
+            return FormatBytes(bytes) + " (" + bytes.ToString("N0", CultureInfo.CurrentCulture) + " B)";
         }
 
         private static Color Lighten(Color color, int amount)

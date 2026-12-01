@@ -95,6 +95,14 @@ namespace TrafficView
                 TestStorageDiagnosticsReportsWritableSettingsPath();
                 TestRuntimeDiagnosticsReportsMemoryAndStartup();
                 TestUsageWindowClassifiedRows();
+                TestClassifiedUsageMonthSnapshot();
+                TestClassifiedUsageCalendarBoundaries();
+                TestClassifiedUsageZeroAndMissingMeasurements();
+                TestClassifiedUsageConcurrentFlushAndRestart();
+                TestClassifiedUsageLockedWriteRecovery();
+                TestClassifiedUsageLockedShutdownRescue();
+                TestClassifiedUsageRotationAndArchives();
+                TestClassifiedUsageInvalidRecordsAndPathProtection();
                 TestUsagePeriodMath();
                 TestDailyTotalsForCharts();
                 Console.WriteLine("Smoke tests passed.");
@@ -152,19 +160,27 @@ namespace TrafficView
 
                 apply.Invoke(form, new object[] { data });
 
-                AssertLabel(form, "dailyIntranetDownloadValueLabel", TrafficUsageFormatter.FormatAmount(1000));
-                AssertLabel(form, "dailyIntranetUploadValueLabel", TrafficUsageFormatter.FormatAmount(2000));
-                AssertLabel(form, "dailyIntranetTotalValueLabel", TrafficUsageFormatter.FormatAmount(3000));
                 AssertLabel(form, "dailyInternetDownloadValueLabel", TrafficUsageFormatter.FormatAmount(3000));
                 AssertLabel(form, "dailyInternetUploadValueLabel", TrafficUsageFormatter.FormatAmount(4000));
                 AssertLabel(form, "dailyInternetTotalValueLabel", TrafficUsageFormatter.FormatAmount(7000));
-                AssertLabel(form, "dailyTotalValueLabel", TrafficUsageFormatter.FormatAmount(daily.TotalBytes));
+                AssertTrue(typeof(UsageSummaryForm).GetField("dailyTotalValueLabel", BindingFlags.Instance | BindingFlags.NonPublic) == null,
+                    "Adapter-Gesamtverbrauch darf nicht mehr angezeigt werden.");
+                AssertTrue(typeof(UsageSummaryForm).GetField("dailyIntranetDownloadValueLabel", BindingFlags.Instance | BindingFlags.NonPublic) == null,
+                    "Intranet darf nicht mehr als Verbrauchsstatistik angezeigt werden.");
+                foreach (string fieldName in new[] { "uploadCard", "downloadCard", "totalCard" })
+                {
+                    FieldInfo cardField = typeof(UsageSummaryForm).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+                    UsageSummaryCard card = cardField == null ? null : cardField.GetValue(form) as UsageSummaryCard;
+                    long expected = fieldName == "uploadCard" ? 400000L : (fieldName == "downloadCard" ? 300000L : 700000L);
+                    AssertTrue(card != null, "Monats-Summenfeld fehlt: " + fieldName);
+                    AssertEqual(TrafficUsageFormatter.FormatAmount(expected), card.Value, "Monatsfelder muessen ausschliesslich Internetwerte enthalten.");
+                }
 
                 FieldInfo gridField = typeof(UsageSummaryForm).GetField("usageGrid", BindingFlags.Instance | BindingFlags.NonPublic);
                 TableLayoutPanel grid = gridField == null ? null : gridField.GetValue(form) as TableLayoutPanel;
-                if (grid == null || grid.RowCount != 13)
+                if (grid == null || grid.RowCount != 4)
                 {
-                    throw new InvalidOperationException("Verbrauchstabelle hat nicht 13 Zeilen.");
+                    throw new InvalidOperationException("Verbrauchstabelle hat nicht vier Zeilen.");
                 }
 
                 int rowSum = 0;
@@ -181,10 +197,295 @@ namespace TrafficView
 
                 UsageWindowData withoutClassified = new UsageWindowData("Test", daily, monthly, weekly, false, null);
                 apply.Invoke(form, new object[] { withoutClassified });
-                AssertLabel(form, "dailyIntranetDownloadValueLabel", "\u2013");
                 AssertLabel(form, "dailyInternetUploadValueLabel", "\u2013");
-                AssertLabel(form, "dailyTotalValueLabel", TrafficUsageFormatter.FormatAmount(daily.TotalBytes));
+                AssertLabel(form, "dailyInternetTotalValueLabel", "\u2013");
+                AssertLabel(form, "monthlyInternetTotalValueLabel", "\u2013");
+
+                string longStatus = "Internetmessung unterbrochen; automatische Wiederaufnahme ausstehend. " +
+                    "Gespeicherte Messwerte bleiben sichtbar. Die Verbrauchsdatei konnte voruebergehend nicht gespeichert werden; " +
+                    "die neu erfassten Werte befinden sich weiterhin im Arbeitsspeicher und werden erneut geschrieben.";
+                apply.Invoke(form, new object[] { new UsageWindowData("Alle physischen Internetverbindungen", daily, monthly, weekly,
+                    false, null, null, null, null, longStatus) });
+                form.PerformLayout();
+                FieldInfo headerLabelField = typeof(UsageSummaryForm).GetField("adapterValueLabel", BindingFlags.Instance | BindingFlags.NonPublic);
+                Label headerLabel = (Label)headerLabelField.GetValue(form);
+                Size requiredHeader = TextRenderer.MeasureText(headerLabel.Text, headerLabel.Font,
+                    new Size(Math.Max(100, headerLabel.Width - 8), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                AssertTrue(headerLabel.Height >= requiredHeader.Height,
+                    "Langer Erfassungsstatus muss vollstaendig in den dynamischen Fensterkopf passen.");
+
+                ClassifiedUsageSummaries zero = new ClassifiedUsageSummaries();
+                zero.Daily.HasMeasurement = true;
+                zero.Weekly.HasMeasurement = true;
+                zero.Monthly.HasMeasurement = true;
+                apply.Invoke(form, new object[] { new UsageWindowData("Test", daily, monthly, weekly, false, zero) });
+                AssertLabel(form, "dailyInternetTotalValueLabel", "0 B");
+                AssertLabel(form, "monthlyInternetTotalValueLabel", "0 B");
+
+                UsageBarGroup tooltipGroup = new UsageBarGroup();
+                tooltipGroup.StartDate = new DateTime(2026, 12, 1);
+                tooltipGroup.EndDate = tooltipGroup.StartDate;
+                tooltipGroup.HasClassifiedData = true;
+                tooltipGroup.IntranetDownloadBytes = 99999999;
+                tooltipGroup.InternetDownloadBytes = 1234;
+                tooltipGroup.InternetUploadBytes = 4321;
+                using (UsageBarChart chart = new UsageBarChart())
+                {
+                    MethodInfo tooltip = typeof(UsageBarChart).GetMethod("BuildTooltip", BindingFlags.Instance | BindingFlags.NonPublic);
+                    string text = (string)tooltip.Invoke(chart, new object[] { tooltipGroup });
+                    AssertTrue(text.Contains(1234L.ToString("N0") + " B") && text.Contains(4321L.ToString("N0") + " B") &&
+                        text.Contains(5555L.ToString("N0") + " B"), "Tooltip muss exakte Internet-Bytes und deren Summe enthalten.");
+                    AssertTrue(!text.Contains("Intranet"), "Tooltip darf keine Intranetstatistik enthalten.");
+                }
             }
+        }
+
+        private static DateTime ClassifiedLocal(int year, int month, int day, int hour, int minute)
+        {
+            return new DateTime(year, month, day, hour, minute, 0, DateTimeKind.Local);
+        }
+
+        private static string ClassifiedLine(DateTime local, string adapter, long intranetDown, long intranetUp, long down, long up)
+        {
+            return local.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture) + "|" + adapter + "|" +
+                intranetDown + "|" + intranetUp + "|" + down + "|" + up;
+        }
+
+        private static void CleanupClassifiedTestData()
+        {
+            string directory = BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            AssertEqual("smoke-tests", Path.GetFileName(directory), "Klassifizierte Testdaten duerfen nur im isolierten Smoke-Testordner liegen.");
+            AssertTrue(AppStorage.IsPortableMode && string.Equals(Path.GetFullPath(AppStorage.GetSettingsDirectoryPath()),
+                Path.GetFullPath(BaseDirectory), StringComparison.OrdinalIgnoreCase), "Tests duerfen keine produktiven Datenordner verwenden.");
+            foreach (string path in Directory.GetFiles(BaseDirectory, "Verbrauch_Klassifiziert*", SearchOption.TopDirectoryOnly))
+            {
+                File.Delete(path);
+            }
+        }
+
+        private static void AssertInternetSummary(ClassifiedUsageSummary summary, long down, long up, string message)
+        {
+            AssertEqual(down, summary.InternetDownloadBytes, message + " Download");
+            AssertEqual(up, summary.InternetUploadBytes, message + " Upload");
+        }
+
+        private static void TestClassifiedUsageMonthSnapshot()
+        {
+            CleanupClassifiedTestData();
+            DateTime now = ClassifiedLocal(2026, 12, 1, 12, 0);
+            using (ClassifiedUsageLog log = new ClassifiedUsageLog())
+            {
+                log.QueueUsageAt(ClassifiedLocal(2026, 11, 30, 23, 59).ToUniversalTime(), "LAN", 1, 2, 9000000, 8000000);
+                log.QueueUsageAt(ClassifiedLocal(2026, 12, 1, 0, 0).ToUniversalTime(), "LAN", 70000, 80000, 10, 20);
+                log.QueueUsageAt(now.AddMinutes(-1).ToUniversalTime(), "WLAN", 90000, 100000, 30, 40);
+                log.QueueUsageAt(now.AddMinutes(1).ToUniversalTime(), "LAN", 0, 0, 5000000, 6000000);
+                ClassifiedUsageSnapshot snapshot = log.GetMonthSnapshot(null, now);
+                AssertInternetSummary(snapshot.Summaries.Daily, 40, 60, "Erster Monatstag heute");
+                AssertInternetSummary(snapshot.Summaries.Weekly, 40, 60, "Erster Monatstag Woche darf Vormonat nicht enthalten");
+                AssertInternetSummary(snapshot.Summaries.Monthly, 40, 60, "Erster Monatstag Monat");
+                AssertEqual(now, snapshot.EvaluatedAtLocal, "Ein Auswertungszeitpunkt fuer alle Ansichten.");
+                AssertEqual(1, snapshot.Days.Count, "Nur der bereits gemessene Tag darf in der Datenbasis stehen.");
+                AssertEqual(40L, snapshot.Days[now.Date][2], "Diagramm-Download muss Tabellenwert entsprechen.");
+                AssertEqual(60L, snapshot.Days[now.Date][3], "Diagramm-Upload muss Tabellenwert entsprechen.");
+                AssertInternetSummary(log.GetMonthSnapshot("lan", now).Summaries.Monthly, 10, 20, "Adapterfilter ohne Beachtung Grossschreibung");
+                AssertTrue(!snapshot.Summaries.IsIncomplete, "Gueltige Daten duerfen nicht als defekt gelten.");
+            }
+            using (ClassifiedUsageLog restarted = new ClassifiedUsageLog())
+            {
+                AssertInternetSummary(restarted.GetMonthSnapshot(null, now).Summaries.Monthly, 40, 60, "Neustart ohne Doppelbuchung");
+            }
+            CleanupClassifiedTestData();
+        }
+
+        private static void TestClassifiedUsageCalendarBoundaries()
+        {
+            CleanupClassifiedTestData();
+            using (ClassifiedUsageLog log = new ClassifiedUsageLog())
+            {
+                DateTime jan = ClassifiedLocal(2027, 1, 1, 0, 15);
+                log.QueueUsageAt(ClassifiedLocal(2026, 12, 31, 23, 59).ToUniversalTime(), "LAN", 0, 0, 10000, 20000);
+                log.QueueUsageAt(ClassifiedLocal(2027, 1, 1, 0, 0).ToUniversalTime(), "LAN", 0, 0, 11, 22);
+                AssertInternetSummary(log.GetMonthSnapshot(null, jan).Summaries.Monthly, 11, 22, "Jahreswechsel mit lokaler Mitternacht");
+                log.QueueUsageAt(ClassifiedLocal(2024, 2, 1, 0, 0).ToUniversalTime(), "LAN", 0, 0, 1, 2);
+                log.QueueUsageAt(ClassifiedLocal(2024, 2, 28, 23, 59).ToUniversalTime(), "LAN", 0, 0, 10, 20);
+                log.QueueUsageAt(ClassifiedLocal(2024, 2, 29, 0, 0).ToUniversalTime(), "LAN", 0, 0, 100, 200);
+                log.QueueUsageAt(ClassifiedLocal(2024, 3, 1, 0, 0).ToUniversalTime(), "LAN", 0, 0, 1000, 2000);
+                ClassifiedUsageSnapshot leap = log.GetMonthSnapshot(null, ClassifiedLocal(2024, 2, 29, 12, 0));
+                AssertInternetSummary(leap.Summaries.Daily, 100, 200, "Schalttag");
+                AssertInternetSummary(leap.Summaries.Weekly, 110, 220, "Woche Montag bis Sonntag");
+                AssertInternetSummary(leap.Summaries.Monthly, 111, 222, "Schaltmonat mit UTC-Speicherung und lokaler Auswertung");
+                AssertEqual(3, leap.Days.Count, "Alle drei Februartage muessen enthalten bleiben.");
+                AssertTrue(leap.Days.ContainsKey(ClassifiedLocal(2024, 2, 29, 0, 0).Date), "UTC-Datensatz muss dem lokalen Schalttag zugeordnet werden.");
+                ClassifiedUsageSnapshot march = log.GetMonthSnapshot(null, ClassifiedLocal(2024, 3, 1, 0, 1));
+                AssertInternetSummary(march.Summaries.Daily, 1000, 2000, "Monatswechsel waehrend laufendem Log");
+                AssertInternetSummary(march.Summaries.Weekly, 1000, 2000, "Angebrochene Woche auf neuen Monat begrenzen");
+            }
+            CleanupClassifiedTestData();
+        }
+
+        private static void TestClassifiedUsageZeroAndMissingMeasurements()
+        {
+            CleanupClassifiedTestData();
+            DateTime now = ClassifiedLocal(2026, 12, 3, 12, 0);
+            using (ClassifiedUsageLog log = new ClassifiedUsageLog())
+            {
+                AssertTrue(!log.GetMonthSnapshot(null, now).Summaries.Monthly.HasData, "Fehlende Erfassung darf nicht als gemessene Null gelten.");
+                log.QueueUsageAt(now.AddMinutes(-1).ToUniversalTime(), "LAN", 0, 0, 0, 0);
+                ClassifiedUsageSnapshot zero = log.GetMonthSnapshot(null, now);
+                AssertTrue(zero.Summaries.Daily.HasData && zero.Summaries.Weekly.HasData && zero.Summaries.Monthly.HasData,
+                    "Erfasster Nullverbrauch muss als Messung erhalten bleiben.");
+                AssertInternetSummary(zero.Summaries.Monthly, 0, 0, "Gemessener Nullverbrauch");
+                AssertEqual(1, zero.Days.Count, "Nullmessung muss auch den Diagrammen zur Verfuegung stehen.");
+                ClassifiedUsageSnapshot nextDay = log.GetMonthSnapshot(null, now.AddDays(1));
+                AssertTrue(!nextDay.Summaries.Daily.HasData && nextDay.Summaries.Monthly.HasData,
+                    "Fehlender heutiger Wert darf gespeicherte Monatswerte nicht verbergen.");
+            }
+            using (ClassifiedUsageLog restarted = new ClassifiedUsageLog())
+            {
+                AssertTrue(restarted.GetMonthSnapshot(null, now).Summaries.Daily.HasData, "Nullmessung muss Neustart ueberstehen.");
+            }
+            CleanupClassifiedTestData();
+        }
+
+        private static void TestClassifiedUsageConcurrentFlushAndRestart()
+        {
+            CleanupClassifiedTestData();
+            DateTime now = ClassifiedLocal(2026, 12, 3, 12, 0);
+            using (ClassifiedUsageLog log = new ClassifiedUsageLog())
+            {
+                List<Thread> workers = new List<Thread>();
+                Exception workerFailure = null;
+                object failureLock = new object();
+                for (int worker = 0; worker < 4; worker++)
+                {
+                    Thread thread = new Thread(delegate()
+                    {
+                        try
+                        {
+                            for (int sample = 0; sample < 100; sample++)
+                            {
+                                log.QueueUsageAt(now.AddMinutes(-1).ToUniversalTime(), "LAN", 0, 0, 1, 2);
+                                if ((sample % 25) == 0) log.Flush();
+                            }
+                        }
+                        catch (Exception ex) { lock (failureLock) { workerFailure = ex; } }
+                    });
+                    workers.Add(thread);
+                }
+                foreach (Thread thread in workers) thread.Start();
+                foreach (Thread thread in workers) AssertTrue(thread.Join(10000), "Paralleler Verbrauchstest darf nicht haengen.");
+                AssertTrue(workerFailure == null, "Paralleles Queue/Flush darf keine Ausnahme ausloesen.");
+                log.Flush();
+                AssertInternetSummary(log.GetMonthSnapshot(null, now).Summaries.Monthly, 400, 800, "Jede parallele Messung genau einmal");
+                AssertEqual(400, File.ReadAllLines(ClassifiedUsageLog.GetFilePath()).Length, "Keine fehlenden oder doppelten Buchungen.");
+            }
+            using (ClassifiedUsageLog restarted = new ClassifiedUsageLog())
+            {
+                AssertInternetSummary(restarted.GetMonthSnapshot(null, now).Summaries.Monthly, 400, 800, "Persistenz paralleler Messungen nach Neustart");
+            }
+            CleanupClassifiedTestData();
+        }
+
+        private static void TestClassifiedUsageLockedWriteRecovery()
+        {
+            CleanupClassifiedTestData();
+            DateTime now = ClassifiedLocal(2026, 12, 3, 12, 0);
+            using (ClassifiedUsageLog log = new ClassifiedUsageLog())
+            {
+                log.QueueUsageAt(now.AddMinutes(-2).ToUniversalTime(), "LAN", 0, 0, 10, 20);
+                log.Flush();
+                using (FileStream held = new FileStream(ClassifiedUsageLog.GetFilePath(), FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    log.QueueUsageAt(now.AddMinutes(-1).ToUniversalTime(), "LAN", 0, 0, 30, 40);
+                    log.Flush();
+                    AssertTrue(log.HasWriteError, "Gesperrte Ersetzung muss als Schreibfehler erkannt werden.");
+                    ClassifiedUsageSnapshot pending = log.GetMonthSnapshot(null, now);
+                    AssertTrue(pending.Summaries.IsIncomplete, "Speicherstoerung muss sichtbar sein.");
+                    AssertInternetSummary(pending.Summaries.Monthly, 40, 60, "Gespeicherte und noch ausstehende Messwerte sichtbar halten");
+                }
+                log.Flush();
+                AssertTrue(!log.HasWriteError, "Nach Freigabe muss die Speicherung automatisch wieder funktionieren.");
+                AssertEqual(2, File.ReadAllLines(ClassifiedUsageLog.GetFilePath()).Length, "Erholung darf keine Zeile doppelt buchen.");
+            }
+            using (ClassifiedUsageLog restarted = new ClassifiedUsageLog())
+            {
+                AssertInternetSummary(restarted.GetMonthSnapshot(null, now).Summaries.Monthly, 40, 60, "Schreibstoerung nach Neustart korrekt aufsummieren");
+            }
+            CleanupClassifiedTestData();
+        }
+
+        private static void TestClassifiedUsageLockedShutdownRescue()
+        {
+            CleanupClassifiedTestData();
+            DateTime now = ClassifiedLocal(2026, 12, 3, 12, 0);
+            File.WriteAllText(ClassifiedUsageLog.GetFilePath(), ClassifiedLine(now.AddMinutes(-2), "LAN", 0, 0, 10, 20) + Environment.NewLine);
+            using (FileStream held = new FileStream(ClassifiedUsageLog.GetFilePath(), FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                using (ClassifiedUsageLog log = new ClassifiedUsageLog())
+                {
+                    log.QueueUsageAt(now.AddMinutes(-1).ToUniversalTime(), "LAN", 0, 0, 30, 40);
+                }
+                AssertEqual(1, Directory.GetFiles(BaseDirectory, "Verbrauch_Klassifiziert.archiv.*.txt").Length,
+                    "Nicht schreibbare aktive Datei erfordert separates unveraendertes Rettungssegment.");
+            }
+            using (ClassifiedUsageLog restarted = new ClassifiedUsageLog())
+            {
+                AssertInternetSummary(restarted.GetMonthSnapshot(null, now).Summaries.Monthly, 40, 60, "Rettungssegment nach Neustart einmal lesen");
+                AssertInternetSummary(restarted.GetMonthSnapshot(null, now).Summaries.Monthly, 40, 60, "Wiederholtes Lesen darf Rettung nicht doppelt importieren");
+            }
+            CleanupClassifiedTestData();
+        }
+
+        private static void TestClassifiedUsageRotationAndArchives()
+        {
+            CleanupClassifiedTestData();
+            DateTime now = ClassifiedLocal(2026, 12, 3, 12, 0);
+            string oldArchive = ClassifiedLine(now.AddDays(-1), "LAN", 3, 4, 100, 200);
+            File.WriteAllText(ClassifiedUsageLog.GetArchiveFilePath(), oldArchive + Environment.NewLine);
+            string line = ClassifiedLine(now.AddMinutes(-1), new string('A', 100), 0, 0, 1, 2);
+            File.WriteAllLines(ClassifiedUsageLog.GetFilePath(), Enumerable.Repeat(line, 3000));
+            AssertTrue(new FileInfo(ClassifiedUsageLog.GetFilePath()).Length > 256L * 1024L, "Rotationsfixture muss die echte Grenze ueberschreiten.");
+            using (ClassifiedUsageLog log = new ClassifiedUsageLog())
+            {
+                log.QueueUsageAt(now.ToUniversalTime(), "WLAN", 0, 0, 7, 11);
+                log.Flush();
+                AssertEqual(1, Directory.GetFiles(BaseDirectory, "Verbrauch_Klassifiziert.archiv.*.txt").Length,
+                    "Grosse aktive Datei muss in ein eigenes Segment umbenannt werden.");
+                AssertEqual(oldArchive, File.ReadAllLines(ClassifiedUsageLog.GetArchiveFilePath())[0], "Historisches Altarchiv darf nicht veraendert werden.");
+                AssertEqual(1, File.ReadAllLines(ClassifiedUsageLog.GetFilePath()).Length, "Neue aktive Datei enthaelt nur neue Messungen.");
+                AssertInternetSummary(log.GetMonthSnapshot(null, now).Summaries.Monthly, 3107, 6211, "Altarchiv, Segment und neue Datei einheitlich lesen");
+            }
+            using (ClassifiedUsageLog restarted = new ClassifiedUsageLog())
+            {
+                AssertInternetSummary(restarted.GetMonthSnapshot(null, now).Summaries.Monthly, 3107, 6211, "Rotation muss Neustart ohne Datenverlust ueberstehen");
+            }
+            CleanupClassifiedTestData();
+        }
+
+        private static void TestClassifiedUsageInvalidRecordsAndPathProtection()
+        {
+            CleanupClassifiedTestData();
+            DateTime now = ClassifiedLocal(2026, 12, 3, 12, 0);
+            File.WriteAllLines(ClassifiedUsageLog.GetFilePath(), new[]
+            {
+                ClassifiedLine(now.AddMinutes(-1), "LAN", 0, 0, 10, 20),
+                "unvollstaendig",
+                ClassifiedLine(now.AddMinutes(-1), "LAN", 0, 0, -50, 20),
+                "2026-12-03T11:00:00|LAN|0|0|999|999"
+            });
+            using (ClassifiedUsageLog log = new ClassifiedUsageLog())
+            {
+                ClassifiedUsageSnapshot snapshot = log.GetMonthSnapshot(null, now);
+                AssertTrue(snapshot.Summaries.IsIncomplete, "Defekte oder zeitzonenlose Datensaetze muessen als unvollstaendig erkennbar sein.");
+                AssertInternetSummary(snapshot.Summaries.Monthly, 10, 20, "Defekte Werte nicht schaetzen oder uebernehmen");
+            }
+            AssertTrue(ClassifiedUsageLog.IsInternalPath(ClassifiedUsageLog.GetFilePath()), "Export muss aktive Internetdaten schuetzen.");
+            AssertTrue(ClassifiedUsageLog.IsInternalPath(ClassifiedUsageLog.GetArchiveFilePath()), "Export muss historische Internetdaten schuetzen.");
+            AssertTrue(ClassifiedUsageLog.IsInternalPath(Path.Combine(BaseDirectory, "Verbrauch_Klassifiziert.archiv.test.txt")), "Export muss neue Archivsegmente schuetzen.");
+            AssertTrue(!ClassifiedUsageLog.IsInternalPath(ExportPath), "Normaler CSV-Export muss erlaubt bleiben.");
+            AssertTrue(!ClassifiedUsageLog.IsInternalPath(Path.Combine(BaseDirectory, "export", ClassifiedUsageLog.FileName)),
+                "Dateinamen in einem anderen Ordner duerfen nicht als interne Verbrauchsdatei gelten.");
+            CleanupClassifiedTestData();
         }
 
         private static void TestUsagePeriodMath()

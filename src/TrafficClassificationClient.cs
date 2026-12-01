@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -26,6 +27,12 @@ namespace TrafficView
         internal long HelperEventCount;
         internal long HelperUptimeMilliseconds;
         internal DateTime ReceivedUtc;
+        internal bool HasPhysicalAdapter;
+        internal long CapturedPacketCount;
+        internal long UnknownPacketCount;
+        internal long OversizedFragments;
+        internal long PayloadErrors;
+        internal Dictionary<DateTime, long[]> InternetDays;
     }
 
     /// <summary>
@@ -48,6 +55,11 @@ namespace TrafficView
         private TrafficClassificationState state = TrafficClassificationState.Disabled;
         private string lastError = string.Empty;
         private DateTime lastSnapshotUtc = DateTime.MinValue;
+        private DateTime startedUtc;
+        private System.Threading.Timer watchdog;
+        private bool hasPhysicalAdapter;
+        private long capturedPacketCount, unknownPacketCount, oversizedFragments, payloadErrors;
+        private readonly Dictionary<DateTime, long[]> internetDays = new Dictionary<DateTime, long[]>();
 
         internal TrafficClassificationClient()
         {
@@ -77,6 +89,7 @@ namespace TrafficView
                 this.stopRequested = false;
                 this.lastError = string.Empty;
                 this.lastSnapshotUtc = DateTime.MinValue;
+                this.startedUtc = DateTime.UtcNow;
 
                 if (!File.Exists(this.helperPath))
                 {
@@ -88,7 +101,7 @@ namespace TrafficView
                 {
                     this.server = new NamedPipeServerStream(
                         this.pipeName,
-                        PipeDirection.In,
+                        PipeDirection.InOut,
                         1,
                         PipeTransmissionMode.Byte,
                         PipeOptions.Asynchronous);
@@ -117,6 +130,7 @@ namespace TrafficView
                 startInfo.Verb = "runas";
                 startInfo.WindowStyle = ProcessWindowStyle.Hidden;
                 this.helperProcess = Process.Start(startInfo);
+                this.watchdog = new System.Threading.Timer(CheckHeartbeat, null, 10000, 10000);
             }
             catch (Win32Exception ex)
             {
@@ -137,6 +151,9 @@ namespace TrafficView
 
         internal void Stop()
         {
+            System.Threading.Timer timer = this.watchdog;
+            this.watchdog = null;
+            if (timer != null) { timer.Dispose(); }
             Thread thread;
             Process process;
             NamedPipeServerStream currentServer;
@@ -149,6 +166,24 @@ namespace TrafficView
                 this.readerThread = null;
                 this.helperProcess = null;
                 this.server = null;
+            }
+
+            // Ask the helper to stop capture and send its final counters before
+            // closing the pipe. Closing first discarded the last sample interval.
+            try
+            {
+                if (currentServer != null && currentServer.IsConnected)
+                {
+                    StreamWriter command = new StreamWriter(currentServer);
+                    command.AutoFlush = true;
+                    command.WriteLine("STOP");
+                }
+            }
+            catch (Exception) { }
+
+            if (thread != null && thread != Thread.CurrentThread)
+            {
+                thread.Join(8000);
             }
 
             try
@@ -205,13 +240,14 @@ namespace TrafficView
             {
                 currentServer.WaitForConnection();
                 this.reader = new StreamReader(currentServer);
-                while (!this.stopRequested)
+                while (true)
                 {
                     string line = this.reader.ReadLine();
                     if (line == null)
                     {
                         break;
                     }
+                    if (line == "STOP") { break; }
 
                     this.HandleLine(line);
                 }
@@ -234,6 +270,29 @@ namespace TrafficView
 
         private void HandleLine(string line)
         {
+            if (line.StartsWith("D;", StringComparison.Ordinal))
+            {
+                string[] day = line.Split(';');
+                DateTime date;
+                if (day.Length != 4 || !DateTime.TryParseExact(day[1], "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out date))
+                {
+                    this.Fail("Ungueltiger Verbrauchszeitstempel."); return;
+                }
+                this.internetDays[date] = new long[] { ParseLong(day[2]), ParseLong(day[3]) };
+                return;
+            }
+            if (line.StartsWith("H;", StringComparison.Ordinal))
+            {
+                string[] health = line.Split(';');
+                if (health.Length != 6) { this.Fail("Ungueltige Erfassungsdiagnose."); return; }
+                this.capturedPacketCount = ParseLong(health[1]);
+                this.unknownPacketCount = ParseLong(health[2]);
+                this.oversizedFragments = ParseLong(health[3]);
+                this.payloadErrors = ParseLong(health[4]);
+                this.hasPhysicalAdapter = health[5] == "1";
+                return;
+            }
             if (line == "READY")
             {
                 this.SetState(TrafficClassificationState.Running, string.Empty);
@@ -271,6 +330,16 @@ namespace TrafficView
             snapshot.HelperEventCount = ParseLong(parts[6]);
             snapshot.HelperUptimeMilliseconds = ParseLong(parts[7]);
             snapshot.ReceivedUtc = DateTime.UtcNow;
+            snapshot.HasPhysicalAdapter = this.hasPhysicalAdapter;
+            snapshot.CapturedPacketCount = this.capturedPacketCount;
+            snapshot.UnknownPacketCount = this.unknownPacketCount;
+            snapshot.OversizedFragments = this.oversizedFragments;
+            snapshot.PayloadErrors = this.payloadErrors;
+            snapshot.InternetDays = new Dictionary<DateTime, long[]>();
+            foreach (KeyValuePair<DateTime, long[]> day in this.internetDays)
+            {
+                snapshot.InternetDays.Add(day.Key, (long[])day.Value.Clone());
+            }
             this.lastSnapshotUtc = snapshot.ReceivedUtc;
 
             EventHandler<TrafficClassificationSnapshot> handler = this.SnapshotReceived;
@@ -285,10 +354,19 @@ namespace TrafficView
             long parsed;
             if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed))
             {
-                return parsed;
+                if (parsed >= 0L) { return parsed; }
             }
 
-            return 0L;
+            throw new InvalidDataException("Ungueltiger Erfassungszaehler.");
+        }
+
+        private void CheckHeartbeat(object unused)
+        {
+            if (this.stopRequested || this.state == TrafficClassificationState.Failed) { return; }
+            DateTime reference = this.lastSnapshotUtc == DateTime.MinValue ? this.startedUtc : this.lastSnapshotUtc;
+            if ((DateTime.UtcNow - reference).TotalSeconds <= 30D) { return; }
+            this.Fail("Seit mehr als 30 Sekunden fehlen Erfassungsdaten.");
+            try { if (this.server != null) { this.server.Dispose(); } } catch (Exception) { }
         }
 
         private void Fail(string message)

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -13,6 +13,7 @@ namespace TrafficView
         public long IntranetUploadBytes;
         public long InternetDownloadBytes;
         public long InternetUploadBytes;
+        public bool HasMeasurement;
 
         public long ClassifiedTotalBytes
         {
@@ -25,8 +26,15 @@ namespace TrafficView
 
         public bool HasData
         {
-            get { return this.ClassifiedTotalBytes > 0; }
+            get { return this.HasMeasurement || this.ClassifiedTotalBytes > 0; }
         }
+    }
+
+    internal sealed class ClassifiedUsageSnapshot
+    {
+        public readonly ClassifiedUsageSummaries Summaries = new ClassifiedUsageSummaries();
+        public readonly Dictionary<DateTime, long[]> Days = new Dictionary<DateTime, long[]>();
+        public DateTime EvaluatedAtLocal;
     }
 
     internal sealed class ClassifiedUsageSummaries
@@ -47,12 +55,13 @@ namespace TrafficView
     {
         internal const string FileName = "Verbrauch_Klassifiziert.txt";
         internal const string ArchiveFileName = "Verbrauch_Klassifiziert.archiv.txt";
-        private const long RotationBytes = 2L * 1024L * 1024L;
+        private const long RotationBytes = 256L * 1024L;
 
         private readonly object sync = new object();
         private readonly List<string> pending = new List<string>();
         private readonly Timer flushTimer;
         private bool disposed;
+        internal bool HasWriteError { get; private set; }
 
         internal ClassifiedUsageLog()
         {
@@ -71,17 +80,17 @@ namespace TrafficView
 
         internal void QueueUsage(string adapterKey, long intranetDownload, long intranetUpload, long internetDownload, long internetUpload)
         {
-            long total = intranetDownload + intranetUpload + internetDownload + internetUpload;
-            if (total <= 0)
-            {
-                return;
-            }
+            this.QueueUsageAt(DateTime.UtcNow, adapterKey, intranetDownload, intranetUpload, internetDownload, internetUpload);
+        }
+
+        internal void QueueUsageAt(DateTime timestampUtc, string adapterKey, long intranetDownload, long intranetUpload, long internetDownload, long internetUpload)
+        {
 
             string key = (adapterKey ?? string.Empty).Replace('|', '_');
             string line = string.Format(
                 CultureInfo.InvariantCulture,
                 "{0}|{1}|{2}|{3}|{4}|{5}",
-                DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
+                timestampUtc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture),
                 key,
                 Math.Max(0L, intranetDownload),
                 Math.Max(0L, intranetUpload),
@@ -101,7 +110,6 @@ namespace TrafficView
 
         internal void Flush()
         {
-            List<string> lines;
             lock (this.sync)
             {
                 if (this.pending.Count == 0)
@@ -109,25 +117,20 @@ namespace TrafficView
                     return;
                 }
 
-                lines = new List<string>(this.pending);
-                this.pending.Clear();
-            }
-
-            try
-            {
-                this.RotateIfNeeded();
-                AppendLines(GetFilePath(), lines);
-            }
-            catch (Exception ex)
-            {
-                AppLog.WarnOnce("classified-usage-write", "Klassifizierter Verbrauch konnte nicht gespeichert werden: " + ex.Message);
-                lock (this.sync)
+                try
                 {
-                    this.pending.InsertRange(0, lines);
-                    if (this.pending.Count > 4096)
-                    {
-                        this.pending.RemoveRange(0, this.pending.Count - 4096);
-                    }
+                    this.RotateIfNeeded();
+                    string path = GetFilePath();
+                    List<string> lines = File.Exists(path) ? new List<string>(File.ReadAllLines(path)) : new List<string>();
+                    lines.AddRange(this.pending);
+                    WriteLinesAtomic(path, lines);
+                    this.pending.Clear();
+                    this.HasWriteError = false;
+                }
+                catch (Exception ex)
+                {
+                    this.HasWriteError = true;
+                    AppLog.WarnOnce("classified-usage-write", "Internetverbrauch konnte nicht gespeichert werden: " + ex.Message);
                 }
             }
         }
@@ -135,6 +138,23 @@ namespace TrafficView
         internal void Shutdown()
         {
             this.Flush();
+            lock (this.sync)
+            {
+                // Ein fehlgeschlagener atomarer Schreibvorgang hat keine Zeile
+                // uebernommen. Unveroeffentlichte Zeilen separat erhalten.
+                if (this.pending.Count > 0)
+                {
+                    try
+                    {
+                        WriteLinesAtomic(NewArchivePath(), this.pending);
+                        this.pending.Clear();
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.WarnOnce("classified-usage-rescue", "Internetverbrauch bleibt ungespeichert: " + ex.Message);
+                    }
+                }
+            }
             try
             {
                 this.flushTimer.Dispose();
@@ -168,31 +188,51 @@ namespace TrafficView
                 return;
             }
 
-            string archivePath = GetArchiveFilePath();
-            foreach (string line in File.ReadAllLines(path))
-            {
-                if (!string.IsNullOrWhiteSpace(line))
-                {
-                    AppendLines(archivePath, new string[] { line });
-                }
-            }
-
-            File.WriteAllText(path, string.Empty, new UTF8Encoding(false));
+            // Ein einziges Umbenennen statt Copy/Truncate: auch bei Abbruch
+            // erscheint jede gespeicherte Zeile in genau einer Datei.
+            File.Move(path, NewArchivePath());
         }
 
-        private static void AppendLines(string path, IEnumerable<string> lines)
+        private static string NewArchivePath()
+        {
+            return Path.Combine(AppStorage.GetSettingsDirectoryPath(), "Verbrauch_Klassifiziert.archiv." + Guid.NewGuid().ToString("N") + ".txt");
+        }
+
+        internal static bool IsInternalPath(string path)
+        {
+            string directory = Path.GetDirectoryName(Path.GetFullPath(path));
+            return string.Equals(directory, Path.GetFullPath(AppStorage.GetSettingsDirectoryPath()).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase) &&
+                Path.GetFileName(path).StartsWith("Verbrauch_Klassifiziert", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string[] GetDataPaths()
+        {
+            List<string> paths = new List<string>();
+            paths.Add(GetFilePath());
+            paths.Add(GetArchiveFilePath());
+            string directory = AppStorage.GetSettingsDirectoryPath();
+            if (Directory.Exists(directory)) paths.AddRange(Directory.GetFiles(directory, "Verbrauch_Klassifiziert.archiv.*.txt"));
+            return paths.ToArray();
+        }
+
+        private static void WriteLinesAtomic(string path, IEnumerable<string> lines)
         {
             AtomicFile.EnsureParentDirectory(path);
-            using (FileStream stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read))
-            using (StreamWriter writer = new StreamWriter(stream, new UTF8Encoding(false)))
+            string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
             {
-                foreach (string line in lines)
+                using (FileStream stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (StreamWriter writer = new StreamWriter(stream, new UTF8Encoding(false)))
                 {
-                    writer.WriteLine(line);
+                    foreach (string line in lines) writer.WriteLine(line);
+                    writer.Flush();
+                    stream.Flush(true);
                 }
-
-                writer.Flush();
-                stream.Flush(true);
+                AtomicFile.ReplaceFile(temporary, path, false);
+            }
+            finally
+            {
+                AtomicFile.DeleteQuiet(temporary);
             }
         }
 
@@ -201,7 +241,7 @@ namespace TrafficView
             this.Flush();
             try
             {
-                string[] paths = new string[] { GetFilePath(), GetArchiveFilePath() };
+                string[] paths = GetDataPaths();
                 foreach (string path in paths)
                 {
                     if (File.Exists(path))
@@ -222,176 +262,92 @@ namespace TrafficView
 
         internal Dictionary<DateTime, long[]> GetDailyTotals(string adapterKey, DateTime monthStartLocal)
         {
-            this.Flush();
-            Dictionary<DateTime, long[]> result = new Dictionary<DateTime, long[]>();
-            ReadDailyTotalsFromFile(GetArchiveFilePath(), adapterKey, monthStartLocal, result);
-            ReadDailyTotalsFromFile(GetFilePath(), adapterKey, monthStartLocal, result);
-            return result;
+            return this.GetMonthSnapshot(adapterKey, UsagePeriodMath.GetMonthStart(monthStartLocal).AddMonths(1).AddTicks(-1)).Days;
         }
 
-        private static void ReadDailyTotalsFromFile(
-            string path,
-            string adapterKey,
-            DateTime monthStartLocal,
-            Dictionary<DateTime, long[]> result)
-        {
-            if (!File.Exists(path))
-            {
-                return;
-            }
-
-            try
-            {
-                foreach (string line in File.ReadAllLines(path))
-                {
-                    string[] parts = line.Split('|');
-                    if (parts.Length != 6)
-                    {
-                        continue;
-                    }
-
-                    if (!string.IsNullOrEmpty(adapterKey) &&
-                        !string.Equals(parts[1], adapterKey, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    DateTime timestamp;
-                    if (!DateTime.TryParse(parts[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out timestamp))
-                    {
-                        continue;
-                    }
-
-                    DateTime local = timestamp.ToLocalTime();
-                    if (local.Year != monthStartLocal.Year || local.Month != monthStartLocal.Month)
-                    {
-                        continue;
-                    }
-
-                    DateTime date = local.Date;
-                    long[] values;
-                    if (!result.TryGetValue(date, out values))
-                    {
-                        values = new long[4];
-                        result[date] = values;
-                    }
-
-                    values[0] = MathHelpers.SafeAdd(values[0], ParseLong(parts[2]));
-                    values[1] = MathHelpers.SafeAdd(values[1], ParseLong(parts[3]));
-                    values[2] = MathHelpers.SafeAdd(values[2], ParseLong(parts[4]));
-                    values[3] = MathHelpers.SafeAdd(values[3], ParseLong(parts[5]));
-                }
-            }
-            catch (Exception ex)
-            {
-                AppLog.WarnOnce("classified-usage-daily-read", "Klassifizierte Tageswerte konnten nicht gelesen werden: " + ex.Message);
-            }
-        }
         internal ClassifiedUsageSummaries GetSummaries(string adapterKey)
         {
-            this.Flush();
-
-            ClassifiedUsageSummaries result = new ClassifiedUsageSummaries();
-            DateTime nowLocal = DateTime.Now;
-            DateTime today = nowLocal.Date;
-            DateTime weekStart = MathHelpers.GetStartOfWeek(nowLocal);
-
-            ReadInto(GetArchiveFilePath(), adapterKey, today, weekStart, nowLocal, result);
-            ReadInto(GetFilePath(), adapterKey, today, weekStart, nowLocal, result);
-
-            result.HasData = result.Daily.HasData || result.Weekly.HasData || result.Monthly.HasData;
-            return result;
+            return this.GetMonthSnapshot(adapterKey, DateTime.Now).Summaries;
         }
 
-        private static void ReadInto(
-            string path,
-            string adapterKey,
-            DateTime today,
-            DateTime weekStart,
-            DateTime nowLocal,
-            ClassifiedUsageSummaries result)
+        internal ClassifiedUsageSnapshot GetMonthSnapshot(string adapterKey, DateTime nowLocal)
         {
-            if (!File.Exists(path))
+            lock (this.sync)
             {
-                return;
-            }
-
-            try
-            {
-                foreach (string line in File.ReadAllLines(path))
+                this.Flush();
+                ClassifiedUsageSnapshot result = new ClassifiedUsageSnapshot();
+                result.EvaluatedAtLocal = nowLocal;
+                result.Summaries.IsIncomplete = this.HasWriteError;
+                DateTime monthStart = UsagePeriodMath.GetMonthStart(nowLocal);
+                DateTime weekStart = MathHelpers.GetStartOfWeek(nowLocal);
+                if (weekStart < monthStart) weekStart = monthStart;
+                try
                 {
-                    string[] parts = line.Split('|');
-                    if (parts.Length != 6)
+                    foreach (string path in GetDataPaths())
                     {
-                        continue;
-                    }
-
-                    string key = parts[1];
-                    if (!string.IsNullOrEmpty(adapterKey) &&
-                        !string.Equals(key, adapterKey, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    DateTime timestamp;
-                    if (!DateTime.TryParse(parts[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out timestamp))
-                    {
-                        continue;
-                    }
-
-                    long intranetDownload = ParseLong(parts[2]);
-                    long intranetUpload = ParseLong(parts[3]);
-                    long internetDownload = ParseLong(parts[4]);
-                    long internetUpload = ParseLong(parts[5]);
-
-                    DateTime local = timestamp.ToLocalTime();
-                    if (local.Year == nowLocal.Year && local.Month == nowLocal.Month)
-                    {
-                        Accumulate(result.Monthly, local, nowLocal, intranetDownload, intranetUpload, internetDownload, internetUpload);
-                    }
-
-                    if (local.Date == today)
-                    {
-                        Accumulate(result.Daily, local, nowLocal, intranetDownload, intranetUpload, internetDownload, internetUpload);
-                    }
-
-                    if (MathHelpers.GetStartOfWeek(local) == weekStart)
-                    {
-                        Accumulate(result.Weekly, local, nowLocal, intranetDownload, intranetUpload, internetDownload, internetUpload);
+                        if (File.Exists(path))
+                        {
+                            foreach (string line in File.ReadLines(path)) ReadLine(line, adapterKey, monthStart, nowLocal, result);
+                        }
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                result.IsIncomplete = true;
-                AppLog.WarnOnce("classified-usage-read", "Klassifizierter Verbrauch konnte nicht gelesen werden: " + ex.Message);
+                catch (Exception ex)
+                {
+                    result.Summaries.IsIncomplete = true;
+                    AppLog.WarnOnce("classified-usage-read", "Internetverbrauch konnte nicht vollstaendig gelesen werden: " + ex.Message);
+                }
+
+                // Auch bei einem gesperrten Datentraeger gemessene Werte anzeigen.
+                foreach (string line in this.pending) ReadLine(line, adapterKey, monthStart, nowLocal, result);
+                foreach (KeyValuePair<DateTime, long[]> day in result.Days)
+                {
+                    Accumulate(result.Summaries.Monthly, day.Value);
+                    if (day.Key >= weekStart) Accumulate(result.Summaries.Weekly, day.Value);
+                    if (day.Key == nowLocal.Date) Accumulate(result.Summaries.Daily, day.Value);
+                }
+                result.Summaries.HasData = result.Summaries.Monthly.HasData;
+                return result;
             }
         }
 
-        private static void Accumulate(
-            ClassifiedUsageSummary summary,
-            DateTime local,
-            DateTime nowLocal,
-            long intranetDownload,
-            long intranetUpload,
-            long internetDownload,
-            long internetUpload)
+        private static void ReadLine(string line, string adapterKey, DateTime monthStart, DateTime nowLocal, ClassifiedUsageSnapshot result)
         {
-            summary.IntranetDownloadBytes = MathHelpers.SafeAdd(summary.IntranetDownloadBytes, intranetDownload);
-            summary.IntranetUploadBytes = MathHelpers.SafeAdd(summary.IntranetUploadBytes, intranetUpload);
-            summary.InternetDownloadBytes = MathHelpers.SafeAdd(summary.InternetDownloadBytes, internetDownload);
-            summary.InternetUploadBytes = MathHelpers.SafeAdd(summary.InternetUploadBytes, internetUpload);
+            string[] parts = line.Split('|');
+            if (parts.Length != 6) { result.Summaries.IsIncomplete = true; return; }
+            if (!string.IsNullOrEmpty(adapterKey) && !string.Equals(parts[1], adapterKey, StringComparison.OrdinalIgnoreCase)) return;
+            DateTime timestamp;
+            if (!DateTime.TryParse(parts[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out timestamp) || timestamp.Kind == DateTimeKind.Unspecified)
+            {
+                result.Summaries.IsIncomplete = true;
+                return;
+            }
+            DateTime local = timestamp.ToLocalTime();
+            if (local < monthStart || local > nowLocal) return;
+            long[] parsed = new long[4];
+            for (int i = 0; i < 4; i++)
+            {
+                if (!long.TryParse(parts[i + 2], NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed[i]) || parsed[i] < 0)
+                {
+                    result.Summaries.IsIncomplete = true;
+                    return;
+                }
+            }
+            long[] values;
+            if (!result.Days.TryGetValue(local.Date, out values))
+            {
+                values = new long[4];
+                result.Days[local.Date] = values;
+            }
+            for (int i = 0; i < 4; i++) values[i] = MathHelpers.SafeAdd(values[i], parsed[i]);
         }
 
-        private static long ParseLong(string value)
+        private static void Accumulate(ClassifiedUsageSummary summary, long[] values)
         {
-            long parsed;
-            if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed))
-            {
-                return Math.Max(0L, parsed);
-            }
-
-            return 0L;
+            summary.HasMeasurement = true;
+            summary.IntranetDownloadBytes = MathHelpers.SafeAdd(summary.IntranetDownloadBytes, values[0]);
+            summary.IntranetUploadBytes = MathHelpers.SafeAdd(summary.IntranetUploadBytes, values[1]);
+            summary.InternetDownloadBytes = MathHelpers.SafeAdd(summary.InternetDownloadBytes, values[2]);
+            summary.InternetUploadBytes = MathHelpers.SafeAdd(summary.InternetUploadBytes, values[3]);
         }
 
         public void Dispose()

@@ -81,6 +81,7 @@ function Get-UserDataFiles {
     }
 
     $files += Get-ChildItem -LiteralPath $Directory -File -Force -Filter "Verbrauch.archiv.*.txt.gz" -ErrorAction SilentlyContinue
+    $files += Get-ChildItem -LiteralPath $Directory -File -Force -Filter "Verbrauch_Klassifiziert.archiv.*.txt" -ErrorAction SilentlyContinue
 
     # Offene Rettungstransaktionen (Generationen und zugehoerige Metadaten) gehoeren
     # vollstaendig zur Nutzerdatenmenge.

@@ -62,3 +62,13 @@ Dieses Log ist fuer kurze Release-Notizen nach der UI-Checkliste gedacht.
 - Hinweis: N-21 (doppelte DPI-Skalierung) ist per Code-Beleg ausgeschlossen
   (`AutoScaleMode.None` im Overlay, keine zusaetzliche DPI-Multiplikation in den Dialogen),
   nicht per Live-Messung
+
+
+## 1.4.55 (2026-12-01, TV-NET-011-A)
+
+- Automatisierte Hintergrundabnahme statt Bedienung des Nutzerdesktops: echte UsageSummaryForm auf privatem, niemals zum Eingabedesktop umgeschalteten Windows-Desktop, native PrintWindow-Aufnahmen bei 96 DPI.
+- 548 unveraenderte reale Verbrauchszeilen: Upload 9.349.260 B, Download 19.671.652 B, Gesamt 29.020.912 B; Heute/Woche/Monat am Monatsersten identisch. Uebersicht, 31 Tagesgruppen, fuenf Monatswochen, Tooltip- und CSV-Werte exakt verglichen. 787 Checks bestanden; drei Bilder unabhaengig visuell geprueft.
+- Einziger Zusatzfix: Mindesthoehe der Diagramm-Auswahlleiste folgt der ComboBox-Hoehe einschliesslich Raendern; zuvor zwei Pixel beschnitten. Strenger Layouttest danach bestanden, keine Designaenderung.
+- Zwei normale Prozesse mit echtem Program.Main und regulaerem ApplicationContext.ExitThread: beide Exit0, geladene Summen unveraendert und neue reale Messwerte automatisch gespeichert; Dateipraefixe byteidentisch. Keine Maus/Tastatur, Fensteraktivierung, neue Transferpruefung oder Veraenderung produktiver Daten.
+- Unabhaengige Kontrolle und Nachweise: 01_Ausgabe/Nachweis_1.4.55/UNABHAENGIGE_KONTROLLE_20261201.md, UI_CSV_Abnahme.json und AbnahmeTools/RestartRuntime/lifecycle-run1.json sowie lifecycle-run2.json. Details und Messgrenzen: TV-NET-011_NACHWEIS_20261201.md.
+- Keine erneute manuelle Abnahme anderer Fenster, DPI-Stufen oder Mehrmonitoranordnungen behauptet. Alle 67 geschuetzten Live-Dateien gegen Ausgangsstand unveraendert.

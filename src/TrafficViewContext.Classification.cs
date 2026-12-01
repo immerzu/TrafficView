@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -17,6 +18,9 @@ namespace TrafficView
         private long classificationLastInternetUpload;
         private DateTime classificationLastSampleUtc = DateTime.MinValue;
         private bool classificationFirstSnapshotLogged;
+        private volatile bool classificationShuttingDown;
+        private TrafficClassificationSnapshot classificationLatestSnapshot;
+        private readonly Dictionary<DateTime, long[]> classificationBookedDays = new Dictionary<DateTime, long[]>();
 
         private void InitializeTrafficClassification()
         {
@@ -29,6 +33,7 @@ namespace TrafficView
 
         private void StartTrafficClassification()
         {
+            if (this.classificationShuttingDown) { return; }
             if (this.classificationClient != null && this.classificationClient.IsRunning)
             {
                 return;
@@ -54,25 +59,27 @@ namespace TrafficView
             client.StateChanged += this.ClassificationStateChanged;
             this.classificationClient = client;
             this.classificationLastSampleUtc = DateTime.MinValue;
+            this.classificationBookedDays.Clear();
+            this.classificationLatestSnapshot = null;
             client.Start();
         }
 
         private void StopTrafficClassification()
         {
             TrafficClassificationClient client = this.classificationClient;
-            this.classificationClient = null;
             if (client != null)
             {
                 try
                 {
+                    client.Dispose();
                     client.SnapshotReceived -= this.ClassificationSnapshotReceived;
                     client.StateChanged -= this.ClassificationStateChanged;
-                    client.Dispose();
                 }
                 catch (Exception)
                 {
                 }
             }
+            this.classificationClient = null;
 
             this.classificationLastSampleUtc = DateTime.MinValue;
             this.RunClassificationOnUi(delegate
@@ -86,6 +93,7 @@ namespace TrafficView
 
         private void ScheduleClassificationRetry()
         {
+            if (this.classificationShuttingDown) { return; }
             if (this.classificationRetryTimer != null)
             {
                 return;
@@ -106,6 +114,7 @@ namespace TrafficView
 
         private void ShutdownTrafficClassification()
         {
+            this.classificationShuttingDown = true;
             if (this.classificationRetryTimer != null)
             {
                 this.classificationRetryTimer.Dispose();
@@ -163,7 +172,7 @@ namespace TrafficView
 
                 // Nur voruebergehende Ausfaelle automatisch erneut versuchen; eine
                 // abgelehnte UAC-Freigabe wird nicht in einer Schleife wiederholt.
-                if (!permissionDenied && this.classificationStartAttempts <= 3)
+                if (!permissionDenied && !this.classificationShuttingDown)
                 {
                     this.ScheduleClassificationRetry();
                 }
@@ -172,9 +181,34 @@ namespace TrafficView
 
         private void ClassificationSnapshotReceived(object sender, TrafficClassificationSnapshot snapshot)
         {
-            if (snapshot == null)
+            if (snapshot == null || sender != this.classificationClient)
             {
                 return;
+            }
+
+            this.classificationLatestSnapshot = snapshot;
+            // Usage is booked independently of the unchanged live-rate baseline.
+            // Cumulative per-packet calendar-day counters retain the first second,
+            // survive delayed IPC and assign midnight traffic to its actual date.
+            if (this.classifiedUsageLog != null && snapshot.InternetDays != null)
+            {
+                foreach (KeyValuePair<DateTime, long[]> day in snapshot.InternetDays)
+                {
+                    long[] booked;
+                    bool hadDay = this.classificationBookedDays.TryGetValue(day.Key, out booked);
+                    if (!hadDay) { booked = new long[2]; }
+                    long down = day.Value[0] - booked[0];
+                    long up = day.Value[1] - booked[1];
+                    if (down < 0L || up < 0L) { continue; }
+                    if (!hadDay || down > 0L || up > 0L)
+                    {
+                        DateTime localDay = DateTime.SpecifyKind(day.Key.Date, DateTimeKind.Local);
+                        this.classifiedUsageLog.QueueUsageAt(localDay.ToUniversalTime(), "internet-physical",
+                            0L, 0L, down, up);
+                        this.classificationBookedDays[day.Key] = (long[])day.Value.Clone();
+                    }
+                }
+                this.classifiedUsageLog.RequestFlush();
             }
 
             DateTime sampleUtc = snapshot.ReceivedUtc;
@@ -242,16 +276,35 @@ namespace TrafficView
                 }
             });
 
-            if (this.classifiedUsageLog != null)
+        }
+
+        private string GetInternetCaptureStatus()
+        {
+            TrafficClassificationClient client = this.classificationClient;
+            if (client == null || client.State == TrafficClassificationState.Starting)
             {
-                this.classifiedUsageLog.QueueUsage(
-                    TrafficUsageLog.GetAdapterKey(this.settings),
-                    intranetDownloadDelta,
-                    intranetUploadDelta,
-                    internetDownloadDelta,
-                    internetUploadDelta);
-                this.classifiedUsageLog.RequestFlush();
+                return UiLanguage.Get("UsageWindow.CaptureStarting", "Internetverbrauchserfassung wird gestartet.");
             }
+            if (!client.IsRunning || client.LastSnapshotUtc == DateTime.MinValue ||
+                (DateTime.UtcNow - client.LastSnapshotUtc).TotalSeconds > 30D)
+            {
+                return UiLanguage.Get("UsageWindow.CaptureUnavailable", "Erfassung unterbrochen; gespeicherte Messwerte bleiben erhalten.") +
+                    (string.IsNullOrEmpty(client.LastError) ? string.Empty : " " + client.LastError);
+            }
+            TrafficClassificationSnapshot sample = this.classificationLatestSnapshot;
+            if (sample == null || !sample.HasPhysicalAdapter)
+            {
+                return UiLanguage.Get("UsageWindow.CaptureNoAdapter", "Kein aktiver physischer Netzwerkadapter erkannt; keine Messung.");
+            }
+            if (sample.EventsLost > 0 || sample.OversizedFragments > 0 || sample.PayloadErrors > 0)
+            {
+                return UiLanguage.Get("UsageWindow.CaptureLoss", "Erfassung unvollstaendig: Paketverluste oder Dekodierfehler erkannt; erfasste Werte bleiben sichtbar.");
+            }
+            if (sample.InternetDays == null || sample.InternetDays.Count == 0)
+            {
+                return UiLanguage.Get("UsageWindow.CaptureWaiting", "Noch keine zuordenbaren Netzwerkpakete erfasst; Verbrauch derzeit unbekannt.");
+            }
+            return UiLanguage.Get("UsageWindow.CaptureRunning", "Internetverbrauchserfassung aktiv. Es zaehlen nur waehrend der Erfassung gemessene Pakete.");
         }
 
         private ClassifiedUsageSummaries GetClassifiedUsageSummaries()
@@ -261,7 +314,7 @@ namespace TrafficView
                 return new ClassifiedUsageSummaries();
             }
 
-            return this.classifiedUsageLog.GetSummaries(TrafficUsageLog.GetAdapterKey(this.settings));
+            return this.classifiedUsageLog.GetSummaries(null);
         }
 
         private void RunClassificationOnUi(Action action)
