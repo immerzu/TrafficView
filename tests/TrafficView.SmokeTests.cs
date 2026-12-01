@@ -626,16 +626,16 @@ namespace TrafficView
         private static void TestTrafficUsageFormatter()
         {
             DateTime timestamp = new DateTime(2026, 4, 23, 15, 45, 30);
-            DayOfWeek firstDayOfWeek = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
-            int weekOffset = (7 + (timestamp.DayOfWeek - firstDayOfWeek)) % 7;
-            DateTime expectedWeekStart = timestamp.Date.AddDays(-weekOffset);
+            // MathHelpers.GetStartOfWeek ist bewusst kulturunabhaengig (DUP-015):
+            // Wochen beginnen immer am Montag, auch auf en-US-Systemen.
+            DateTime expectedWeekStart = timestamp.Date.AddDays(-(((int)timestamp.DayOfWeek + 6) % 7));
 
             AssertEqual("0 B", TrafficUsageFormatter.FormatAmount(-1L), "Negative usage amounts should be clamped to zero.");
             AssertEqual("512 B", TrafficUsageFormatter.FormatAmount(512L), "Byte usage amounts should stay in bytes.");
             AssertEqual(string.Format("{0:0.0} KB", 1D), TrafficUsageFormatter.FormatAmount(1024L), "One kibibyte should use the KB unit.");
             AssertEqual("100 MB", TrafficUsageFormatter.FormatAmount(100L * 1024L * 1024L), "Large megabyte amounts should be rounded without decimals.");
             AssertEqual("23.04.2026 00:00:00", TrafficUsageFormatter.FormatPeriodStart(timestamp, TrafficUsagePeriod.Daily), "Daily period should start at midnight.");
-            AssertEqual(expectedWeekStart.ToString("dd.MM.yyyy HH:mm:ss"), TrafficUsageFormatter.FormatPeriodStart(timestamp, TrafficUsagePeriod.Weekly), "Weekly period should use the current culture's first day of week.");
+            AssertEqual(expectedWeekStart.ToString("dd.MM.yyyy HH:mm:ss"), TrafficUsageFormatter.FormatPeriodStart(timestamp, TrafficUsagePeriod.Weekly), "Weekly period should always start on Monday, independent of the culture.");
             AssertEqual("01.04.2026 00:00:00", TrafficUsageFormatter.FormatPeriodStart(timestamp, TrafficUsagePeriod.Monthly), "Monthly period should start on the first day of the month.");
             AssertEqual("23.04.2026 15:45:30", TrafficUsageFormatter.FormatPeriodEnd(timestamp), "Period end should use the export timestamp.");
             AssertEqual("plain", TrafficUsageFormatter.EscapeCsvValue("plain"), "Plain CSV values should not be quoted.");
