@@ -1,4 +1,20 @@
 ﻿# TrafficView 1.4.55
+
+TrafficView is a small portable Windows app that shows the current download and upload speed
+in a floating window. The window can be placed anywhere on screen or docked to the taskbar.
+
+Features:
+
+- current download and upload speed with ring and segment display
+- five display modes: Standard, MiniGraph, MiniSoft, Simple, SimpleBlue
+- taskbar integration and free placement on screen
+- skin system for the appearance
+- data usage: overview, daily and weekly history, CSV export
+- separate intranet and internet measurement with automatic classification
+- interface in German, English, Russian and Chinese (Simplified)
+- portable operation without installation, single active instance
+- requires .NET Framework 4.8.1; all data stays next to the EXE
+
 TrafficView allows only one active instance during normal operation. A second launch shows an informational message and keeps the already running instance active.
 
 ## Portable -> Portable: keep data-usage history

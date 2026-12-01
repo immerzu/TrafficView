@@ -1,6 +1,22 @@
 ﻿# TrafficView 1.4.55
 ## Deutsch
 
+TrafficView ist eine kleine portable Windows-Anwendung, die die aktuelle Download- und
+Upload-Geschwindigkeit in einem schwebenden Fenster anzeigt. Das Fenster laesst sich frei
+platzieren oder in die Taskleiste einbetten.
+
+Funktionen:
+
+- aktuelle Download- und Upload-Geschwindigkeit mit Ring- und Segmentanzeige
+- fuenf Anzeigemodi: Standard, MiniGraph, MiniSoft, Simple, SimpleBlue
+- Taskleisten-Integration und freie Platzierung auf dem Bildschirm
+- Skin-System fuer das Erscheinungsbild
+- Datenverbrauch: Uebersicht, Tages- und Wochenverlauf, CSV-Export
+- getrennte Messung von Intranet und Internet mit automatischer Klassifizierung
+- Oberflaeche auf Deutsch, Englisch, Russisch und Chinesisch (vereinfacht)
+- portabler Betrieb ohne Installation, nur eine aktive Instanz
+- benoetigt .NET Framework 4.8.1; alle Daten liegen neben der EXE
+
 TrafficView erlaubt im Normalbetrieb nur eine aktive Instanz. Ein zweiter Start zeigt nur einen Hinweis und laesst die bereits laufende Instanz weiterarbeiten.
 
 ### Portable -> Portable: Datenverbrauch uebernehmen
@@ -110,6 +126,21 @@ Vor einem Release sollte zusaetzlich die manuelle UI-Checkliste unter `docs\ui-r
 
 ## English
 
+TrafficView is a small portable Windows app that shows the current download and upload speed
+in a floating window. The window can be placed anywhere on screen or docked to the taskbar.
+
+Features:
+
+- current download and upload speed with ring and segment display
+- five display modes: Standard, MiniGraph, MiniSoft, Simple, SimpleBlue
+- taskbar integration and free placement on screen
+- skin system for the appearance
+- data usage: overview, daily and weekly history, CSV export
+- separate intranet and internet measurement with automatic classification
+- interface in German, English, Russian and Chinese (Simplified)
+- portable operation without installation, single active instance
+- requires .NET Framework 4.8.1; all data stays next to the EXE
+
 TrafficView allows only one active instance during normal operation. A second launch shows an informational message and keeps the already running instance active.
 
 ### Portable -> Portable: keep data-usage history
@@ -163,6 +194,25 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 
 ```
 
 Before publishing a release, also walk through `docs\ui-release-checklist.md` and note the result in `docs\manual-test-log.md`.
+
+## Русский
+
+TrafficView — небольшая портативная программа для Windows, которая показывает текущую скорость
+загрузки и отдачи в плавающем окне. Окно можно свободно разместить на экране или закрепить
+на панели задач.
+
+Возможности:
+
+- текущая скорость загрузки и отдачи с кольцевой и сегментной индикацией
+- пять режимов отображения: Standard, MiniGraph, MiniSoft, Simple, SimpleBlue
+- закрепление на панели задач и свободное размещение на экране
+- скины оформления
+- учёт расхода трафика: обзор, история по дням и неделям, экспорт в CSV
+- раздельное измерение трафика локальной сети и интернета с автоматической классификацией
+- интерфейс на немецком, английском, русском и китайском языке (упрощённый вариант)
+- портативная работа без установки, только одна активная копия
+- требуется .NET Framework 4.8.1; все данные хранятся рядом с EXE
+
 
 
 
