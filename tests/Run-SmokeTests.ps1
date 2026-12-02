@@ -52,9 +52,7 @@ $sourceFiles = @(
     (Join-Path $sourceDir "UsageSummaryCard.cs"),
     (Join-Path $sourceDir "UsageTabControl.cs"),
     (Join-Path $sourceDir "UsageSummaryForm.cs"),
-    (Join-Path $sourceDir "TrafficClassificationClient.cs"),
-(Join-Path $sourceDir "CalibrationForm.cs"),
-(Join-Path $sourceDir "CalibrationInternetPolicy.cs"),
+    (Join-Path $sourceDir "CalibrationForm.cs"),
     $testSourcePath
 )
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -27,8 +27,6 @@ namespace TrafficView
                 TestTrafficRateFormatter();
                 TestTrafficRateSmoothing();
                 TestTrafficUsageFormatter();
-                TestRobustPeak();
-                TestCalibrationInternetPolicy();
                 TestPanelSkinCatalogPrefersDefaultFallback();
                 TestSkinPathPolicyBlocksExternalPortableSkinPaths();
                 TestPanelSkinCatalogIgnoresIncompleteSkins();
@@ -642,38 +640,6 @@ namespace TrafficView
             AssertEqual("23.04.2026 15:45:30", TrafficUsageFormatter.FormatPeriodEnd(timestamp), "Period end should use the export timestamp.");
             AssertEqual("plain", TrafficUsageFormatter.EscapeCsvValue("plain"), "Plain CSV values should not be quoted.");
             AssertEqual("\"a;b\"\"c\"", TrafficUsageFormatter.EscapeCsvValue("a;b\"c"), "CSV values with separators or quotes should be quoted and escaped.");
-        }
-
-        private static void TestRobustPeak()
-        {
-            // 29 normale Werte, ein einzelner Burst: das 95-%-Perzentil ignoriert ihn.
-            List<double> samples = new List<double>();
-            for (int i = 0; i < 29; i++) samples.Add(10D);
-            samples.Add(1000D);
-            AssertEqual(10D, MathHelpers.RobustPeak(samples, 0.95D), "Robust peak should ignore a single burst.");
-            AssertEqual(0D, MathHelpers.RobustPeak(new List<double>(), 0.95D), "Empty samples should yield zero.");
-            AssertEqual(10D, MathHelpers.RobustPeak(new List<double>(new double[] { 10D }), 0.95D), "A single sample should be its own peak.");
-            List<double> sustained = new List<double>();
-            for (int i = 0; i < 30; i++) sustained.Add(20D + i);
-            AssertEqual(47D, MathHelpers.RobustPeak(sustained, 0.95D), "Robust peak should track sustained high rates.");
-        }
-
-        private static void TestCalibrationInternetPolicy()
-        {
-            DateTime now = new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc);
-            AssertEqual(false, CalibrationInternetPolicy.IsUsable(false, now.AddSeconds(-1D), now), "A snapshot without a physical adapter is not usable.");
-            AssertEqual(true, CalibrationInternetPolicy.IsUsable(true, now.AddSeconds(-1D), now), "A fresh snapshot with a physical adapter is usable.");
-            AssertEqual(false, CalibrationInternetPolicy.IsUsable(true, now.AddSeconds(-4D), now), "A stale snapshot is not usable.");
-            AssertEqual(false, CalibrationInternetPolicy.IsUsable(true, DateTime.MinValue, now), "A snapshot without a timestamp is not usable.");
-
-            double download;
-            double upload;
-            AssertEqual(true, CalibrationInternetPolicy.TryComputeRates(1048576L, 2048L, 1D, out download, out upload), "A one-second interval yields rates.");
-            AssertEqual(1048576D, download, "Download rate is delta divided by elapsed seconds.");
-            AssertEqual(2048D, upload, "Upload rate is delta divided by elapsed seconds.");
-            AssertEqual(false, CalibrationInternetPolicy.TryComputeRates(1L, 0L, 0D, out download, out upload), "A zero interval is invalid.");
-            AssertEqual(false, CalibrationInternetPolicy.TryComputeRates(1L, 0L, 6D, out download, out upload), "A gap above five seconds is invalid.");
-            AssertEqual(false, CalibrationInternetPolicy.TryComputeRates(-1L, 0L, 1D, out download, out upload), "Negative deltas are invalid.");
         }
 
         private static void TestMonitorSettingsRoundTripPreservesSkinSelection()        {
@@ -2676,7 +2642,7 @@ namespace TrafficView
                 "adapter-dialog",
                 "Dialog Adapter",
                 0D,
-                panelSkinId: PanelSkinCatalog.DefaultSkinId), null))
+                panelSkinId: PanelSkinCatalog.DefaultSkinId)))
             {
                 AssertTrue(!calibrationForm.TopMost, "The calibration dialog must not be top most.");
                 AssertEqual(System.Windows.Forms.AccessibleRole.Dialog, calibrationForm.AccessibleRole, "The calibration dialog must expose the dialog role.");

@@ -179,7 +179,7 @@ namespace TrafficView
 
             try
             {
-                using (CalibrationForm calibrationForm = new CalibrationForm(this.settings, this.classificationClient))
+                using (CalibrationForm calibrationForm = new CalibrationForm(this.settings))
                 {
                     calibrationForm.ShowDialog(this.HasUsablePopupForm() ? (IWin32Window)this.popupForm : null);
 
