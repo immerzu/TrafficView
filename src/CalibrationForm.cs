@@ -13,6 +13,8 @@ namespace TrafficView
     internal sealed class CalibrationForm : Form
     {
         private const int CalibrationDurationSeconds = 30;
+        // Robustheitsgrenze fuer die gespeicherte Spitze: einzelne Bursts fallen heraus.
+        private const double CalibrationPeakPercentile = 0.95D;
 
         private readonly ComboBox adapterComboBox;
         private readonly ProgressBar progressBar;
@@ -57,6 +59,11 @@ namespace TrafficView
         private double peakUploadBytesPerSecond;
         private double currentDownloadBytesPerSecond;
         private double currentUploadBytesPerSecond;
+        // Alle Sekundenwerte der laufenden Kalibration: Grundlage fuer das robuste
+        // Perzentil, damit ein einzelner Burst die gespeicherte Spitze nicht verfaelscht.
+        private readonly List<double> downloadSamples = new List<double>();
+        private readonly List<double> uploadSamples = new List<double>();
+        private readonly List<double> totalSamples = new List<double>();
         private int elapsedSeconds;
         private bool calibrationDialogSizeLocked;
         private bool allowClose;
@@ -602,6 +609,9 @@ namespace TrafficView
             this.peakUploadBytesPerSecond = 0D;
             this.currentDownloadBytesPerSecond = 0D;
             this.currentUploadBytesPerSecond = 0D;
+            this.downloadSamples.Clear();
+            this.uploadSamples.Clear();
+            this.totalSamples.Clear();
             this.elapsedSeconds = 0;
             this.SelectedSettings = null;
             this.calibratedSettings = null;
@@ -809,6 +819,9 @@ namespace TrafficView
                                     double totalBytesPerSecond = Math.Max(0L, totalDiff) / elapsed;
                                     this.currentDownloadBytesPerSecond = downloadBytesPerSecond;
                                     this.currentUploadBytesPerSecond = uploadBytesPerSecond;
+                                    this.downloadSamples.Add(downloadBytesPerSecond);
+                                    this.uploadSamples.Add(uploadBytesPerSecond);
+                                    this.totalSamples.Add(totalBytesPerSecond);
                                     if (downloadBytesPerSecond > this.peakDownloadBytesPerSecond)
                                     {
                                         this.peakDownloadBytesPerSecond = downloadBytesPerSecond;
@@ -837,8 +850,8 @@ namespace TrafficView
                                 "Calibration.RunningStatus",
                                 "Kalibration laeuft... {0} / 30 s | DL {1} | UL {2}",
                                 this.elapsedSeconds,
-                                TrafficRateFormatter.FormatSpeed(this.peakDownloadBytesPerSecond),
-                                TrafficRateFormatter.FormatSpeed(this.peakUploadBytesPerSecond));
+                                TrafficRateFormatter.FormatSpeed(this.currentDownloadBytesPerSecond),
+                                TrafficRateFormatter.FormatSpeed(this.currentUploadBytesPerSecond));
                         }
                         finally
                         {
@@ -878,13 +891,24 @@ namespace TrafficView
                 }
             }, cancellationToken);
         }
-        private void FinishCalibration()
+        // Gespeicherte Spitze: 95-%-Perzentil der Sekundenwerte statt Maximum,
+        // damit ein einzelner Burst den Wert nicht nach oben verzerrt.
+        private static double GetCalibrationPeak(List<double> samples, double fallback)
         {
+            if (samples == null || samples.Count == 0)
+            {
+                return fallback;
+            }
+
+            return MathHelpers.RobustPeak(samples, CalibrationPeakPercentile);
+        }
+
+        private void FinishCalibration()        {
             this.calibrationTimer.Stop();
 
-            double measuredPeak = NormalizeCalibrationPeak(this.peakBytesPerSecond);
-            double measuredDownloadPeak = NormalizeCalibrationPeak(this.peakDownloadBytesPerSecond);
-            double measuredUploadPeak = NormalizeCalibrationPeak(this.peakUploadBytesPerSecond);
+            double measuredPeak = NormalizeCalibrationPeak(GetCalibrationPeak(this.totalSamples, this.peakBytesPerSecond));
+            double measuredDownloadPeak = NormalizeCalibrationPeak(GetCalibrationPeak(this.downloadSamples, this.peakDownloadBytesPerSecond));
+            double measuredUploadPeak = NormalizeCalibrationPeak(GetCalibrationPeak(this.uploadSamples, this.peakUploadBytesPerSecond));
 
             double storedPeak = IsUsefulCalibrationPeak(measuredPeak)
                 ? measuredPeak

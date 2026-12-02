@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace TrafficView
 {
@@ -73,6 +74,24 @@ namespace TrafficView
         {
             int offset = ((int)dateTime.DayOfWeek + 6) % 7;
             return dateTime.Date.AddDays(-offset);
+        }
+
+        /// <summary>
+        /// Robustes Perzentil statt Maximum: einzelne Bursts verfaelschen die
+        /// Kalibrierungsspitze nicht mehr. Leere Eingabe ergibt 0.
+        /// </summary>
+        internal static double RobustPeak(IList<double> samples, double percentile)
+        {
+            if (samples == null || samples.Count == 0)
+            {
+                return 0D;
+            }
+
+            List<double> sorted = new List<double>(samples);
+            sorted.Sort();
+            double clamped = Math.Max(0D, Math.Min(1D, percentile));
+            int index = (int)Math.Floor((sorted.Count - 1) * clamped);
+            return sorted[index];
         }
     }
 }

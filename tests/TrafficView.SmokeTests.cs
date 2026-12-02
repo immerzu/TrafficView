@@ -27,6 +27,7 @@ namespace TrafficView
                 TestTrafficRateFormatter();
                 TestTrafficRateSmoothing();
                 TestTrafficUsageFormatter();
+                TestRobustPeak();
                 TestPanelSkinCatalogPrefersDefaultFallback();
                 TestSkinPathPolicyBlocksExternalPortableSkinPaths();
                 TestPanelSkinCatalogIgnoresIncompleteSkins();
@@ -642,8 +643,21 @@ namespace TrafficView
             AssertEqual("\"a;b\"\"c\"", TrafficUsageFormatter.EscapeCsvValue("a;b\"c"), "CSV values with separators or quotes should be quoted and escaped.");
         }
 
-        private static void TestMonitorSettingsRoundTripPreservesSkinSelection()
+        private static void TestRobustPeak()
         {
+            // 29 normale Werte, ein einzelner Burst: das 95-%-Perzentil ignoriert ihn.
+            List<double> samples = new List<double>();
+            for (int i = 0; i < 29; i++) samples.Add(10D);
+            samples.Add(1000D);
+            AssertEqual(10D, MathHelpers.RobustPeak(samples, 0.95D), "Robust peak should ignore a single burst.");
+            AssertEqual(0D, MathHelpers.RobustPeak(new List<double>(), 0.95D), "Empty samples should yield zero.");
+            AssertEqual(10D, MathHelpers.RobustPeak(new List<double>(new double[] { 10D }), 0.95D), "A single sample should be its own peak.");
+            List<double> sustained = new List<double>();
+            for (int i = 0; i < 30; i++) sustained.Add(20D + i);
+            AssertEqual(47D, MathHelpers.RobustPeak(sustained, 0.95D), "Robust peak should track sustained high rates.");
+        }
+
+        private static void TestMonitorSettingsRoundTripPreservesSkinSelection()        {
             CreateTestSkin("09", "ModernGreen");
             PanelSkinCatalog.Reload();
 
