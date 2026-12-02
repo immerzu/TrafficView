@@ -1,12 +1,12 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace TrafficView
 {
@@ -52,8 +52,13 @@ namespace TrafficView
         private bool selectedAdapterAvailable = true;
         private MonitorSettings currentSettings;
         private MonitorSettings activeSettings;
-        private NetworkSnapshot lastSnapshot;
-        private DateTime lastSampleUtc;
+        private readonly TrafficClassificationClient classificationClient;
+        private TrafficClassificationSnapshot latestClassificationSnapshot;
+        private bool calibrationMeasuring;
+        private long calibrationEventsLostBaseline;
+        private long calibrationLastInternetDownload;
+        private long calibrationLastInternetUpload;
+        private DateTime calibrationLastSampleUtc = DateTime.MinValue;
         private double peakBytesPerSecond;
         private double peakDownloadBytesPerSecond;
         private double peakUploadBytesPerSecond;
@@ -67,7 +72,6 @@ namespace TrafficView
         private int elapsedSeconds;
         private bool calibrationDialogSizeLocked;
         private bool allowClose;
-        private int isCapturing;
         private readonly CancellationTokenSource calibrationCaptureCancellation = new CancellationTokenSource();
 
         [DllImport("user32.dll")]
@@ -86,9 +90,15 @@ namespace TrafficView
         private const uint CalibrationSwpShowWindow = 0x0040;
         private static readonly IntPtr CalibrationHwndTopMost = new IntPtr(-1);
 
-        public CalibrationForm(MonitorSettings settings)
+        public CalibrationForm(MonitorSettings settings, TrafficClassificationClient classification)
         {
             this.currentSettings = settings.Clone();
+            // Kalibration ausschliesslich aus dem klassifizierten Internetverkehr (TV-CAL-001).
+            this.classificationClient = classification;
+            if (classification != null)
+            {
+                classification.SnapshotReceived += this.ClassificationSnapshotReceived;
+            }
             this.SelectedSettings = null;
             this.isInitialCalibrationRequired = !this.currentSettings.InitialCalibrationPromptHandled;
 
@@ -383,6 +393,11 @@ namespace TrafficView
         {
             if (disposing)
             {
+                if (this.classificationClient != null)
+                {
+                    this.classificationClient.SnapshotReceived -= this.ClassificationSnapshotReceived;
+                }
+
                 try
                 {
                     this.calibrationCaptureCancellation.Cancel();
@@ -594,16 +609,22 @@ namespace TrafficView
                 this.currentSettings.ActivityBorderGlowEnabled,
                 this.currentSettings.TaskbarPopupSectionMode);
 
-            this.lastSnapshot = NetworkSnapshot.Capture(this.activeSettings);
-            if (!this.lastSnapshot.HasAdapters)
+            // Kalibration ausschliesslich aus klassifiziertem Internetverkehr. Bei manueller
+            // Adapterauswahl muss der Adapter eindeutig sein, weil die Internetzaehler
+            // mehrere physische Adapter zusammenfassen (TV-CAL-001).
+            bool automaticAdapter = string.IsNullOrWhiteSpace(adapterId) ||
+                string.Equals(adapterId, MonitorSettings.AutomaticAdapterId, StringComparison.OrdinalIgnoreCase);
+            if (!automaticAdapter && CountActivePhysicalAdapters() > 1)
             {
-                AppLog.WarnOnce(
-                    "calibration-start-without-adapters-" + GetCalibrationAdapterLogKey(this.activeSettings),
-                    string.Format(
-                        "Calibration started without an initial adapter snapshot for '{0}'. Measurement will continue and may recover if the adapter becomes available.",
-                        this.activeSettings.GetAdapterDisplayName()));
+                this.statusLabel.Text = UiLanguage.Get(
+                    "Calibration.MultipleAdapters",
+                    "Mehrere aktive Netzwerkadapter - bitte nur einen Adapter aktiv lassen oder 'Automatisch' waehlen.");
+                return;
             }
-            this.lastSampleUtc = DateTime.UtcNow;
+
+            this.calibrationMeasuring = false;
+            this.latestClassificationSnapshot = null;
+            this.calibrationLastSampleUtc = DateTime.MinValue;
             this.peakBytesPerSecond = 0D;
             this.peakDownloadBytesPerSecond = 0D;
             this.peakUploadBytesPerSecond = 0D;
@@ -722,7 +743,8 @@ namespace TrafficView
                     "calibration-tick-without-active-settings",
                     "Calibration tick occurred without active settings. Calibration was stopped and reset to a ready state.");
                 this.calibrationTimer.Stop();
-                this.lastSampleUtc = DateTime.MinValue;
+                this.calibrationMeasuring = false;
+                this.calibrationLastSampleUtc = DateTime.MinValue;
                 this.progressBar.Value = 0;
                 this.statusLabel.Text = UiLanguage.Get(
                     "Calibration.ReadyStatus",
@@ -734,6 +756,56 @@ namespace TrafficView
                 this.adapterComboBox.Enabled = true;
                 this.AcceptButton = this.startButton;
                 this.ActiveControl = this.startButton;
+                return;
+            }
+
+            if (this.classificationClient == null || !this.classificationClient.IsRunning)
+            {
+                this.statusLabel.Text = UiLanguage.Get(
+                    "Calibration.InternetUnavailable",
+                    "Keine gültige Internetmessung - der Erfassungsprozess läuft nicht. Bitte Internetverkehr erzeugen und erneut starten.");
+                this.progressBar.Value = 0;
+                return;
+            }
+
+            TrafficClassificationSnapshot snapshot =
+                Interlocked.Exchange(ref this.latestClassificationSnapshot, null);
+
+            if (!this.calibrationMeasuring)
+            {
+                if (!this.TryBeginInternetMeasurement(snapshot))
+                {
+                    this.statusLabel.Text = UiLanguage.Get(
+                        "Calibration.WaitingForInternet",
+                        "Warte auf gültige Internetmessung ... 0 / 30 s");
+                    this.progressBar.Value = 0;
+                    return;
+                }
+
+                // Der Messzeitraum beginnt mit dem ersten gueltigen Internetwert.
+                this.progressBar.Value = 0;
+                this.statusLabel.Text = UiLanguage.Format(
+                    "Calibration.RunningStatus",
+                    "Kalibration laeuft... {0} / 30 s | DL {1} | UL {2}",
+                    0,
+                    TrafficRateFormatter.FormatSpeed(0D),
+                    TrafficRateFormatter.FormatSpeed(0D));
+                return;
+            }
+
+            if (snapshot == null)
+            {
+                this.statusLabel.Text = UiLanguage.Get(
+                    "Calibration.WaitingForInternet",
+                    "Warte auf gültige Internetmessung ... 0 / 30 s");
+                return;
+            }
+
+            if (!this.ProcessInternetSample(snapshot))
+            {
+                this.AbortCalibration(UiLanguage.Get(
+                    "Calibration.MeasurementInterrupted",
+                    "Messung unterbrochen (Erfassungsverlust oder Zaehlerwechsel). Es wurden keine neuen Kalibrationswerte gespeichert."));
                 return;
             }
 
@@ -749,147 +821,159 @@ namespace TrafficView
             if (this.elapsedSeconds >= CalibrationDurationSeconds)
             {
                 this.FinishCalibration();
-                return;
+            }
+        }
+
+        // Liefert dem Dialog den jeweils letzten klassifizierten Internetwert.
+        private void ClassificationSnapshotReceived(object sender, TrafficClassificationSnapshot snapshot)
+        {
+            if (snapshot != null)
+            {
+                Interlocked.Exchange(ref this.latestClassificationSnapshot, snapshot);
+            }
+        }
+
+        private static bool IsInternetSnapshotUsable(TrafficClassificationSnapshot snapshot)
+        {
+            if (snapshot == null)
+            {
+                return false;
             }
 
-            if (Interlocked.CompareExchange(ref this.isCapturing, 1, 0) != 0)
+            return CalibrationInternetPolicy.IsUsable(
+                snapshot.HasPhysicalAdapter,
+                snapshot.ReceivedUtc,
+                DateTime.UtcNow);
+        }
+
+        private bool TryBeginInternetMeasurement(TrafficClassificationSnapshot snapshot)
+        {
+            if (!IsInternetSnapshotUsable(snapshot))
             {
-                return;
+                return false;
             }
 
-            MonitorSettings captureSettings = this.activeSettings.Clone();
-            CancellationToken cancellationToken = this.calibrationCaptureCancellation.Token;
+            this.calibrationMeasuring = true;
+            this.calibrationEventsLostBaseline = snapshot.EventsLost;
+            this.calibrationLastInternetDownload = snapshot.InternetDownloadBytes;
+            this.calibrationLastInternetUpload = snapshot.InternetUploadBytes;
+            this.calibrationLastSampleUtc = snapshot.ReceivedUtc;
+            this.currentDownloadBytesPerSecond = 0D;
+            this.currentUploadBytesPerSecond = 0D;
+            this.downloadSamples.Clear();
+            this.uploadSamples.Clear();
+            this.totalSamples.Clear();
+            this.elapsedSeconds = 0;
+            this.peakBytesPerSecond = 0D;
+            this.peakDownloadBytesPerSecond = 0D;
+            this.peakUploadBytesPerSecond = 0D;
+            AppLog.Info("Kalibration: Internetmessung gestartet.");
+            return true;
+        }
 
-            if (cancellationToken.IsCancellationRequested || this.IsDisposed || this.Disposing)
+        // Verarbeitet einen Internetwert. false bedeutet: Messung ist nicht mehr verwertbar.
+        private bool ProcessInternetSample(TrafficClassificationSnapshot snapshot)
+        {
+            if (!IsInternetSnapshotUsable(snapshot))
             {
-                Interlocked.Exchange(ref this.isCapturing, 0);
-                return;
+                return false;
             }
 
-            Task.Run(() =>
+            if (snapshot.EventsLost > this.calibrationEventsLostBaseline)
             {
-                bool handedToUi = false;
+                AppLog.WarnOnce(
+                    "calibration-internet-events-lost",
+                    "Kalibration: Erfassungsverluste erkannt; die Messung wird nicht als erfolgreich gewertet.");
+                return false;
+            }
 
-                try
+            if (snapshot.InternetDownloadBytes < this.calibrationLastInternetDownload ||
+                snapshot.InternetUploadBytes < this.calibrationLastInternetUpload)
+            {
+                AppLog.WarnOnce(
+                    "calibration-internet-counter-reset",
+                    "Kalibration: Internetzaehler sind zurueckgesprungen; die Messung wird nicht als erfolgreich gewertet.");
+                return false;
+            }
+
+            long downloadDiff = snapshot.InternetDownloadBytes - this.calibrationLastInternetDownload;
+            long uploadDiff = snapshot.InternetUploadBytes - this.calibrationLastInternetUpload;
+            double elapsed = (snapshot.ReceivedUtc - this.calibrationLastSampleUtc).TotalSeconds;
+            this.calibrationLastInternetDownload = snapshot.InternetDownloadBytes;
+            this.calibrationLastInternetUpload = snapshot.InternetUploadBytes;
+            this.calibrationLastSampleUtc = snapshot.ReceivedUtc;
+
+            double downloadBytesPerSecond;
+            double uploadBytesPerSecond;
+            if (!CalibrationInternetPolicy.TryComputeRates(
+                downloadDiff,
+                uploadDiff,
+                elapsed,
+                out downloadBytesPerSecond,
+                out uploadBytesPerSecond))
+            {
+                // Luecke in der Erfassung: naechster Wert bildet eine neue Basis.
+                return true;
+            }
+
+            double totalBytesPerSecond = downloadBytesPerSecond + uploadBytesPerSecond;
+            this.currentDownloadBytesPerSecond = downloadBytesPerSecond;
+            this.currentUploadBytesPerSecond = uploadBytesPerSecond;
+            this.downloadSamples.Add(downloadBytesPerSecond);
+            this.uploadSamples.Add(uploadBytesPerSecond);
+            this.totalSamples.Add(totalBytesPerSecond);
+            if (downloadBytesPerSecond > this.peakDownloadBytesPerSecond)
+            {
+                this.peakDownloadBytesPerSecond = downloadBytesPerSecond;
+            }
+            if (uploadBytesPerSecond > this.peakUploadBytesPerSecond)
+            {
+                this.peakUploadBytesPerSecond = uploadBytesPerSecond;
+            }
+            if (totalBytesPerSecond > this.peakBytesPerSecond)
+            {
+                this.peakBytesPerSecond = totalBytesPerSecond;
+            }
+            return true;
+        }
+
+        // Die Internetzaehler fassen alle physischen Adapter zusammen. Bei manueller
+        // Auswahl ist deshalb nur ein aktiver physischer Adapter eindeutig zuordenbar.
+        private static int CountActivePhysicalAdapters()
+        {
+            try
+            {
+                int count = 0;
+                foreach (NetworkInterface adapter in NetworkInterface.GetAllNetworkInterfaces())
                 {
-                    if (cancellationToken.IsCancellationRequested)
+                    if (adapter != null && NetworkAdapterClassifier.IsCapturable(adapter))
                     {
-                        return;
-                    }
-
-                    NetworkSnapshot snapshot = NetworkSnapshot.Capture(captureSettings);
-                    DateTime captureUtc = DateTime.UtcNow;
-
-                    if (cancellationToken.IsCancellationRequested || this.IsDisposed || this.Disposing)
-                    {
-                        return;
-                    }
-
-                    handedToUi = this.TryBeginInvokeSafely(new Action(() =>
-                    {
-                        try
-                        {
-                            if (cancellationToken.IsCancellationRequested || this.IsDisposed || this.Disposing)
-                            {
-                                return;
-                            }
-
-                            if (!snapshot.HasAdapters)
-                            {
-                                AppLog.WarnOnce(
-                                    "calibration-snapshot-unavailable-" + GetCalibrationAdapterLogKey(captureSettings),
-                                    string.Format(
-                                        "Calibration snapshot is temporarily unavailable for {0}. Existing measurement state will be preserved.",
-                                        captureSettings.GetAdapterDisplayName()));
-                            }
-
-                            bool sameAdapter = this.lastSnapshot.HasAdapters &&
-                                snapshot.HasAdapters &&
-                                string.Equals(snapshot.AdapterKey, this.lastSnapshot.AdapterKey, StringComparison.OrdinalIgnoreCase);
-                            if (this.lastSampleUtc != DateTime.MinValue && sameAdapter)
-                            {
-                                double elapsed = (captureUtc - this.lastSampleUtc).TotalSeconds;
-                                if (elapsed >= 0.5D)
-                                {
-                                    long downloadDiff = snapshot.BytesReceived - this.lastSnapshot.BytesReceived;
-                                    long uploadDiff = snapshot.BytesSent - this.lastSnapshot.BytesSent;
-                                    long totalDiff = snapshot.TotalBytes - this.lastSnapshot.TotalBytes;
-                                    double downloadBytesPerSecond = Math.Max(0L, downloadDiff) / elapsed;
-                                    double uploadBytesPerSecond = Math.Max(0L, uploadDiff) / elapsed;
-                                    double totalBytesPerSecond = Math.Max(0L, totalDiff) / elapsed;
-                                    this.currentDownloadBytesPerSecond = downloadBytesPerSecond;
-                                    this.currentUploadBytesPerSecond = uploadBytesPerSecond;
-                                    this.downloadSamples.Add(downloadBytesPerSecond);
-                                    this.uploadSamples.Add(uploadBytesPerSecond);
-                                    this.totalSamples.Add(totalBytesPerSecond);
-                                    if (downloadBytesPerSecond > this.peakDownloadBytesPerSecond)
-                                    {
-                                        this.peakDownloadBytesPerSecond = downloadBytesPerSecond;
-                                    }
-                                    if (uploadBytesPerSecond > this.peakUploadBytesPerSecond)
-                                    {
-                                        this.peakUploadBytesPerSecond = uploadBytesPerSecond;
-                                    }
-                                    if (totalBytesPerSecond > this.peakBytesPerSecond)
-                                    {
-                                        this.peakBytesPerSecond = totalBytesPerSecond;
-                                    }
-                                }
-                            }
-
-                            // Nur gueltige Messpunkte werden zur Basis. Ein kurzfristig
-                            // fehlender Adapter (Umschaltbestaetigung) darf die Basis nicht
-                            // auf Null setzen, sonst entsteht aus dem vollen Zaehlerstand
-                            // eine unrealistische Spitze.
-                            if (snapshot.HasAdapters)
-                            {
-                                this.lastSnapshot = snapshot;
-                                this.lastSampleUtc = captureUtc;
-                            }
-                            this.statusLabel.Text = UiLanguage.Format(
-                                "Calibration.RunningStatus",
-                                "Kalibration laeuft... {0} / 30 s | DL {1} | UL {2}",
-                                this.elapsedSeconds,
-                                TrafficRateFormatter.FormatSpeed(this.currentDownloadBytesPerSecond),
-                                TrafficRateFormatter.FormatSpeed(this.currentUploadBytesPerSecond));
-                        }
-                        finally
-                        {
-                            Interlocked.Exchange(ref this.isCapturing, 0);
-                        }
-                    }), "capture-result");
-
-                    if (!handedToUi)
-                    {
-                        Interlocked.Exchange(ref this.isCapturing, 0);
+                        count++;
                     }
                 }
-                catch (OperationCanceledException)
-                {
-                }
-                catch (Exception ex)
-                {
-                    AppLog.WarnOnce(
-                        "calibration-capture-task-failed-" + GetCalibrationAdapterLogKey(captureSettings),
-                        "Calibration capture task failed.",
-                        ex);
+                return count;
+            }
+            catch (Exception)
+            {
+                return int.MaxValue;
+            }
+        }
 
-                    if (!this.TryBeginInvokeSafely(new Action(() =>
-                    {
-                        Interlocked.Exchange(ref this.isCapturing, 0);
-                    }), "capture-task-failed"))
-                    {
-                        Interlocked.Exchange(ref this.isCapturing, 0);
-                    }
-                }
-                finally
-                {
-                    if (!handedToUi)
-                    {
-                        Interlocked.Exchange(ref this.isCapturing, 0);
-                    }
-                }
-            }, cancellationToken);
+        private void AbortCalibration(string grund)
+        {
+            this.calibrationTimer.Stop();
+            this.calibrationMeasuring = false;
+            this.calibratedSettings = null;
+            this.progressBar.Value = 0;
+            this.statusLabel.Text = grund;
+            this.startButton.Enabled = true;
+            this.SetCalibrationButtonText(this.startButton, UiLanguage.Get("Calibration.Remeasure", "Neu messen"));
+            this.saveAdapterButton.Enabled = true;
+            this.adapterComboBox.Enabled = true;
+            this.saveButton.Enabled = false;
+            this.rootLayout.PerformLayout();
+            this.AcceptButton = this.startButton;
+            this.ActiveControl = this.startButton;
         }
         // Gespeicherte Spitze: 95-%-Perzentil der Sekundenwerte statt Maximum,
         // damit ein einzelner Burst den Wert nicht nach oben verzerrt.
@@ -903,8 +987,10 @@ namespace TrafficView
             return MathHelpers.RobustPeak(samples, CalibrationPeakPercentile);
         }
 
-        private void FinishCalibration()        {
+        private void FinishCalibration()
+        {
             this.calibrationTimer.Stop();
+            this.calibrationMeasuring = false;
 
             double measuredPeak = NormalizeCalibrationPeak(GetCalibrationPeak(this.totalSamples, this.peakBytesPerSecond));
             double measuredDownloadPeak = NormalizeCalibrationPeak(GetCalibrationPeak(this.downloadSamples, this.peakDownloadBytesPerSecond));
@@ -1025,63 +1111,6 @@ namespace TrafficView
         private static bool IsUsefulCalibrationPeak(double value)
         {
             return NormalizeCalibrationPeak(value) >= MonitorSettings.MinimumUsefulCalibrationBytesPerSecond;
-        }
-
-        private bool TryBeginInvokeSafely(Action action, string logKey)
-        {
-            if (action == null)
-            {
-                return false;
-            }
-
-            try
-            {
-                if (this.IsDisposed || this.Disposing || !this.IsHandleCreated)
-                {
-                    AppLog.WarnOnce(
-                        "calibration-begininvoke-skipped-" + (logKey ?? "unknown"),
-                        "Calibration BeginInvoke skipped because the form is no longer available.");
-                    return false;
-                }
-
-                this.BeginInvoke(new Action(() =>
-                {
-                    try
-                    {
-                        if (this.IsDisposed || this.Disposing)
-                        {
-                            return;
-                        }
-
-                        action();
-                    }
-                    catch (Exception ex)
-                    {
-                        AppLog.WarnOnce(
-                            "calibration-begininvoke-action-failed-" + (logKey ?? "unknown"),
-                            "Calibration BeginInvoke action failed.",
-                            ex);
-                    }
-                }));
-
-                return true;
-            }
-            catch (ObjectDisposedException ex)
-            {
-                AppLog.WarnOnce(
-                    "calibration-begininvoke-objectdisposed-" + (logKey ?? "unknown"),
-                    "Calibration BeginInvoke failed because the form was disposed.",
-                    ex);
-                return false;
-            }
-            catch (InvalidOperationException ex)
-            {
-                AppLog.WarnOnce(
-                    "calibration-begininvoke-invalidoperation-" + (logKey ?? "unknown"),
-                    "Calibration BeginInvoke failed because the form handle was not available.",
-                    ex);
-                return false;
-            }
         }
 
         private static string GetCalibrationAdapterLogKey(MonitorSettings settings)

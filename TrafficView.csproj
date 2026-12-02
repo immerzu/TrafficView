@@ -122,7 +122,7 @@
     <Compile Include="src\AppLog.cs" />
     <Compile Include="src\AppIconFactory.cs" />
     <Compile Include="src\DiagnosticsExport.cs" />
-    <Compile Include="src\CalibrationForm.cs" /><Compile Include="src\DialogForms.cs" /><Compile Include="src\DialogLayoutHelper.cs" />
+    <Compile Include="src\CalibrationForm.cs" /><Compile Include="src\CalibrationInternetPolicy.cs" /><Compile Include="src\DialogForms.cs" /><Compile Include="src\DialogLayoutHelper.cs" />
     <Compile Include="src\DpiHelper.cs" />
     <Compile Include="src\UiLanguage.cs" />
     <Compile Include="src\MonitorSettings.cs" />
