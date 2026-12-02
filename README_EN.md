@@ -1,4 +1,4 @@
-﻿# TrafficView 1.4.57
+﻿# TrafficView 1.4.58
 TrafficView is a small portable Windows app that shows the current download and upload speed
 in a floating window. The window can be placed anywhere on screen or docked to the taskbar.
 
@@ -98,17 +98,17 @@ Restore a backup with `-Mode Restore -BackupPath <BackupFolder>` when needed.
 Each portable ZIP is accompanied by a `.sha256` file. After downloading, verify the ZIP integrity with:
 
 ```powershell
-Get-FileHash .\TrafficView_Portable_1.4.57.zip -Algorithm SHA256
+Get-FileHash .\TrafficView_Portable_1.4.58.zip -Algorithm SHA256
 ```
 
-The output hash must match the content of `TrafficView_Portable_1.4.57.zip.sha256`.
+The output hash must match the content of `TrafficView_Portable_1.4.58.zip.sha256`.
 
 ## Prepare a Release
 
 Version numbers are updated consistently in README files and AssemblyInfo with:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.57
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Bump-Version.ps1 -Version 1.4.58
 ```
 
 Before publishing a release, also walk through `docs\ui-release-checklist.md` and note the result in `docs\manual-test-log.md`.
