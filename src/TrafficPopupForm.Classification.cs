@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Globalization;
 
@@ -90,46 +90,6 @@ namespace TrafficView
             return "N " +
                 FormatCompactRate(this.classifiedInternetDownloadBytesPerSecond) + "/" +
                 FormatCompactRate(this.classifiedInternetUploadBytesPerSecond);
-        }
-
-        private void DrawClassifiedTrafficTexts(Graphics graphics)
-        {
-            if (!this.classifiedDisplayAvailable || this.classifiedFont == null)
-            {
-                return;
-            }
-
-            Rectangle valueBounds = this.uploadValueLabel.Bounds;
-            int left = this.downloadCaptionLabel.Bounds.Left;
-            int top = valueBounds.Bottom;
-            int width = this.downloadValueLabel.Bounds.Right - left;
-            int bottom = this.ClientSize.Height - this.ScaleValue(2);
-            int height = bottom - top;
-            if (width < 20 || height < 6)
-            {
-                return;
-            }
-
-            int lineHeight = height / 2;
-            Rectangle intranetBounds = new Rectangle(left, top, width, lineHeight);
-            Rectangle internetBounds = new Rectangle(left, top + lineHeight, width, lineHeight);
-
-            DrawTrafficText(
-                graphics,
-                this.BuildClassifiedIntranetText(),
-                this.classifiedFont,
-                this.GetUploadValueBaseColor(),
-                intranetBounds,
-                true,
-                false);
-            DrawTrafficText(
-                graphics,
-                this.BuildClassifiedInternetText(),
-                this.classifiedFont,
-                this.GetDownloadValueBaseColor(),
-                internetBounds,
-                true,
-                false);
         }
 
         private static string FormatCompactRate(double bytesPerSecond)
