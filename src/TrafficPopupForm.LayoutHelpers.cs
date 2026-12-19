@@ -39,7 +39,11 @@ namespace TrafficView
                 return popupScaleFactor;
             }
 
-            return popupScaleFactor * this.GetTaskbarIntegrationScaleFactor();
+            // In der Taskleiste darf die gespeicherte Popup-Skalierung ueber 100 %
+            // das Overlay nicht hoeher als die nutzbare Taskleistenhoehe machen
+            // (sonst "Kein Platz" trotz freier Flaeche). Die Desktop-Skalierung
+            // bleibt unveraendert; die gespeicherte Einstellung wird nicht angefasst.
+            return Math.Min(1D, popupScaleFactor) * this.GetTaskbarIntegrationScaleFactor();
         }
 
         private double GetTaskbarIntegrationScaleFactor()

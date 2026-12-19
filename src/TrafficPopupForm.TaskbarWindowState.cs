@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
 
 namespace TrafficView
@@ -125,6 +126,7 @@ namespace TrafficView
             this.taskbarNoSpaceMessageShown = true;
             this.lastNoSpaceMessageUtc = DateTime.UtcNow;
             this.taskbarNoSpaceMessageVisible = true;
+            this.LogTaskbarNoSpaceDiagnostics(requestedByUser);
             try
             {
                 if (requestedByUser)
@@ -154,6 +156,118 @@ namespace TrafficView
             {
                 this.taskbarNoSpaceMessageVisible = false;
             }
+        }
+
+        // Diagnose einer Ablehnung ("Kein Platz"): Version, Einstellungen und Geometrie,
+        // keine Netzwerk- oder Verbrauchsdaten. WarnOnce drosselt je Schluessel
+        // (Pfad, Skalierung, Groesse, Taskbar) auf einen Eintrag je Lauf.
+        private void LogTaskbarNoSpaceDiagnostics(bool requestedByUser)
+        {
+            try
+            {
+                TaskbarIntegrationSnapshot snapshot = this.activeTaskbarSnapshot;
+                Version assemblyVersion = typeof(TrafficPopupForm).Assembly.GetName().Version;
+                string version = assemblyVersion != null ? assemblyVersion.ToString() : "?";
+                int popupScale = this.settings != null ? this.settings.PopupScalePercent : 0;
+                string skin = this.settings != null && !string.IsNullOrEmpty(this.settings.PanelSkinId)
+                    ? this.settings.PanelSkinId
+                    : "?";
+                string client = this.ClientSize.Width + "x" + this.ClientSize.Height;
+                string path = requestedByUser ? "user" : "auto";
+                string prefix = "Kein Platz auf der Taskleiste (Diagnose): Version=" + version
+                    + "; PopupScale=" + popupScale + "%"
+                    + "; ClientSize=" + client
+                    + "; DPI=" + this.currentDpi
+                    + "; Skin=" + skin
+                    + "; Path=" + path;
+                if (snapshot == null)
+                {
+                    AppLog.WarnOnce(
+                        "taskbar-no-space-diag-" + path + "-" + popupScale + "-" + client + "-nosnapshot",
+                        prefix + "; Taskbar=kein Snapshot");
+                    return;
+                }
+
+                int inset = this.ScaleValue(TaskbarInsetThickness);
+                int margin = this.ScaleValue(TaskbarPlacementMargin);
+                int probe = this.ScaleValue(TaskbarProtectedEdgeProbe);
+                Rectangle usable = Rectangle.Inflate(snapshot.Bounds, -inset, -inset);
+                Rectangle protectedEdge = Rectangle.Empty;
+                bool hasProtected = this.TryGetTaskbarProtectedEdgeBounds(snapshot, usable, out protectedEdge);
+                int popupWidth = this.ClientSize.Width;
+                int popupHeight = this.ClientSize.Height;
+                int rightLimit = 0;
+                int bottomLimit = 0;
+                int placementX;
+                int placementY;
+                if (snapshot.IsVertical)
+                {
+                    bottomLimit = hasProtected && !protectedEdge.IsEmpty
+                        ? Math.Min(usable.Bottom, protectedEdge.Top)
+                        : usable.Bottom;
+                    placementY = bottomLimit - popupHeight - margin;
+                    placementX = usable.Left + Math.Max(0, (usable.Width - popupWidth) / 2);
+                }
+                else
+                {
+                    rightLimit = hasProtected && !protectedEdge.IsEmpty
+                        ? Math.Min(usable.Right, protectedEdge.Left)
+                        : usable.Right;
+                    placementX = rightLimit - popupWidth - margin;
+                    placementY = usable.Top + Math.Max(0, (usable.Height - popupHeight) / 2);
+                }
+
+                Rectangle placement = new Rectangle(placementX, placementY, popupWidth, popupHeight);
+                bool contains = usable.Contains(placement);
+                bool fitsEdge = snapshot.IsVertical
+                    ? placementY >= usable.Top + margin
+                    : placementX >= usable.Left + margin;
+
+                Rectangle[] occupiedBounds = snapshot.OccupiedBounds ?? new Rectangle[0];
+                StringBuilder occupied = new StringBuilder();
+                for (int i = 0; i < occupiedBounds.Length; i++)
+                {
+                    if (i > 0)
+                    {
+                        occupied.Append(';');
+                    }
+
+                    occupied.Append(FormatDiagnosticRectangle(occupiedBounds[i]));
+                }
+
+                string key = "taskbar-no-space-diag-" + path + "-" + popupScale + "-" + client + "-" + snapshot.Edge
+                    + "-" + snapshot.Bounds.Width + "x" + snapshot.Bounds.Height + "-" + occupiedBounds.Length;
+                AppLog.WarnOnce(
+                    key,
+                    prefix
+                        + "; Taskbar=" + FormatDiagnosticRectangle(snapshot.Bounds)
+                        + "; Edge=" + snapshot.Edge
+                        + "; IsHidden=" + snapshot.IsHidden
+                        + "; usable=" + FormatDiagnosticRectangle(usable)
+                        + "; inset=" + inset
+                        + "; Occupied=" + occupiedBounds.Length + "[" + occupied + "]"
+                        + "; protectedEdge=" + (hasProtected ? FormatDiagnosticRectangle(protectedEdge) : "none")
+                        + "; probe=" + probe
+                        + "; rightLimit=" + rightLimit
+                        + "; bottomLimit=" + bottomLimit
+                        + "; placementX=" + placementX
+                        + "; placementY=" + placementY
+                        + "; placement=" + FormatDiagnosticRectangle(placement)
+                        + "; contains=" + contains
+                        + "; fitsEdge=" + fitsEdge);
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "taskbar-no-space-diag-failed",
+                    "Die Diagnose der Taskleisten-Ablehnung konnte nicht geschrieben werden.",
+                    ex);
+            }
+        }
+
+        private static string FormatDiagnosticRectangle(Rectangle rectangle)
+        {
+            return rectangle.Left + "," + rectangle.Top + "," + rectangle.Width + "," + rectangle.Height;
         }
 
         public new void Hide()
