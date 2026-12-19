@@ -111,7 +111,7 @@ namespace TrafficView
                 return false;
             }
 
-            Rectangle usableBounds = Rectangle.Inflate(snapshot.Bounds, -this.ScaleValue(TaskbarInsetThickness), -this.ScaleValue(TaskbarInsetThickness));
+            Rectangle usableBounds = Rectangle.Inflate(snapshot.Bounds, -this.GetTaskbarInsetThickness(), -this.GetTaskbarInsetThickness());
             if (usableBounds.Width <= 0 || usableBounds.Height <= 0)
             {
                 return false;

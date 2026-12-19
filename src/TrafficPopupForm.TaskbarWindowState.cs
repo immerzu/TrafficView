@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -188,7 +188,7 @@ namespace TrafficView
                     return;
                 }
 
-                int inset = this.ScaleValue(TaskbarInsetThickness);
+                int inset = this.GetTaskbarInsetThickness();
                 int margin = this.ScaleValue(TaskbarPlacementMargin);
                 int probe = this.ScaleValue(TaskbarProtectedEdgeProbe);
                 Rectangle usable = Rectangle.Inflate(snapshot.Bounds, -inset, -inset);

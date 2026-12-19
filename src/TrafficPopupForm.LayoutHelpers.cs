@@ -46,6 +46,15 @@ namespace TrafficView
             return Math.Min(1D, popupScaleFactor) * this.GetTaskbarIntegrationScaleFactor();
         }
 
+        // Zentraler DPI-abhaengiger Taskleistenrandabstand (TV-TASKBAR-002).
+        // Wird NICHT mit dem Popup-/Taskleisten-Faktor skaliert, damit Groessen-
+        // berechnung, Platzierung, Positionswiederherstellung und Diagnose
+        // denselben Wert verwenden (vorher: Faktor 3, Platzierung 4 bei DPI 120).
+        private int GetTaskbarInsetThickness()
+        {
+            return Math.Max(1, DpiHelper.Scale(TaskbarInsetThickness, this.currentDpi));
+        }
+
         private double GetTaskbarIntegrationScaleFactor()
         {
             if (this.activeTaskbarSnapshot == null)
@@ -56,7 +65,7 @@ namespace TrafficView
             int taskbarThickness = this.activeTaskbarSnapshot.IsVertical
                 ? this.activeTaskbarSnapshot.Bounds.Width
                 : this.activeTaskbarSnapshot.Bounds.Height;
-            int scaledTaskbarInsetThickness = Math.Max(1, DpiHelper.Scale(TaskbarInsetThickness, this.currentDpi));
+            int scaledTaskbarInsetThickness = this.GetTaskbarInsetThickness();
             int usableTaskbarThickness = Math.Max(
                 1,
                 taskbarThickness - (2 * scaledTaskbarInsetThickness));
