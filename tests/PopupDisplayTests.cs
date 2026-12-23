@@ -12,12 +12,13 @@ using System.Windows.Forms;
 namespace TrafficView
 {
     /// <summary>
-    /// Regressionstests fuer die Anzeige-Korrekturen (TV-UI-FIX-002):
+    /// Regressionstests fuer die Anzeige-Korrekturen (TV-UI-FIX-002/003):
     /// - Geschwindigkeiten werden in allen fuenf Anzeigemodi und Groessen vollstaendig
     ///   ohne Auslassungspunkte dargestellt und ueberlappen den Kreis nicht.
     /// - Die Taskleisten-Deckkraft folgt dem Transparenzregler ueber 0..100 % ohne
     ///   feste Obergrenze; gestalterische Transparenzen und der Kreis bleiben erhalten.
-    /// - Textfarben auf hellen und dunklen Taskleisten haben ausreichenden Kontrast.
+    /// - Textfarben bleiben die urspruenglichen leuchtenden Signalfarben; auf hellen
+    ///   Taskleisten traegt eine dunkle Glasplatte im Textbereich den Kontrast.
     /// - Alle fuenf Anzeigemodi rendern desktop- und taskleistenintegriert fehlerfrei.
     /// </summary>
     internal static class PopupDisplayTests
@@ -65,7 +66,7 @@ namespace TrafficView
                 TestSpeedTextFitsWithoutEllipsis();
                 TestBackgroundOpacityRangeWithoutCap();
                 TestRenderedBackgroundOpacityAndPreservedDesignTransparency();
-                TestTaskbarTextContrastLightAndDark();
+                TestTaskbarSignalColorsAndTextPlate();
                 TestAllDisplayModesRender();
             }
             catch (Exception ex)
@@ -329,47 +330,124 @@ namespace TrafficView
         }
 
         // ---------------------------------------------------------------------
-        // D. Lesbarkeit auf hellen und dunklen Taskleisten
+        // D. Lesbarkeit ueber urspruengliche Signalfarben + dunkle Textplatte
         // ---------------------------------------------------------------------
-        private static void TestTaskbarTextContrastLightAndDark()
+        private static void TestTaskbarSignalColorsAndTextPlate()
         {
             Console.WriteLine();
-            Console.WriteLine("== Textkontrast Taskleiste hell/dunkel ==");
-            Color downloadValue = Color.FromArgb(255, 182, 28);
-            Color uploadValue = Color.FromArgb(72, 255, 96);
-            Color downloadCaption = Color.FromArgb(255, 220, 118);
-            Color uploadCaption = Color.FromArgb(170, 255, 164);
-            // Dunkelster im gerenderten Taskleisten-Panel hinter dem Text vorkommender Grundton.
-            Color darkestRenderedLightPanel = Color.FromArgb(184, 189, 199);
+            Console.WriteLine("== Urspruengliche Signalfarben / Textplatte Taskleiste ==");
+            Color warmLightTaskbar = Color.FromArgb(245, 232, 210);
+            Color darkTaskbar = Color.FromArgb(32, 32, 32);
 
-            using (TrafficPopupForm lightForm = CreateForm(PopupDisplayMode.MiniGraph, 0, true, Color.FromArgb(243, 243, 243), 100, 96))
-            using (TrafficPopupForm darkForm = CreateForm(PopupDisplayMode.MiniGraph, 0, true, Color.FromArgb(32, 32, 32), 100, 96))
+            using (TrafficPopupForm lightForm = CreateForm(PopupDisplayMode.MiniGraph, 0, true, warmLightTaskbar, 100, 96))
+            using (TrafficPopupForm darkForm = CreateForm(PopupDisplayMode.MiniGraph, 0, true, darkTaskbar, 100, 96))
             {
                 AssertTrue((bool)InvokeInstance(lightForm, "IsLightTaskbarSurface"), "Helle Taskleiste muss als hell erkannt werden.");
                 AssertTrue(!(bool)InvokeInstance(darkForm, "IsLightTaskbarSurface"), "Dunkle Taskleiste darf nicht als hell gelten.");
 
-                Color[] baseColors = new Color[] { downloadValue, uploadValue, downloadCaption, uploadCaption };
-                bool[] primary = new bool[] { true, true, false, false };
-                string[] names = new string[] { "Download-Wert", "Upload-Wert", "Download-Beschriftung", "Upload-Beschriftung" };
-                for (int i = 0; i < baseColors.Length; i++)
+                // Urspruengliche, leuchtende Taskleisten-Farben von 1.4.61: Hauptwerte werden
+                // bei taskbar-integriertem Betrieb Richtung Weiss aufgehellt, Beschriftungen
+                // behalten ihre Basisfarben. Keine Abdunklung.
+                Color crispDownload = (Color)typeof(TrafficPopupForm)
+                    .GetMethod("GetCrispTaskbarIntegratedValueColor", StaticFlags)
+                    .Invoke(null, new object[] { Color.FromArgb(255, 182, 28) });
+                Color crispUpload = (Color)typeof(TrafficPopupForm)
+                    .GetMethod("GetCrispTaskbarIntegratedValueColor", StaticFlags)
+                    .Invoke(null, new object[] { Color.FromArgb(72, 255, 96) });
+                AssertEqual(255, crispDownload.R, "Download-Hauptwert R unveraendert hell.");
+                AssertEqual(214, crispDownload.G, "Download-Hauptwert G unveraendert hell.");
+                AssertEqual(128, crispDownload.B, "Download-Hauptwert B unveraendert hell.");
+                AssertEqual(123, crispUpload.R, "Upload-Hauptwert R unveraendert hell.");
+                AssertEqual(255, crispUpload.G, "Upload-Hauptwert G unveraendert hell.");
+                AssertEqual(141, crispUpload.B, "Upload-Hauptwert B unveraendert hell.");
+
+                foreach (TrafficPopupForm form in new TrafficPopupForm[] { lightForm, darkForm })
                 {
-                    Color lightText = (Color)InvokeInstance(lightForm, "GetTaskbarSurfaceTextColor", baseColors[i], primary[i]);
-                    Color darkText = (Color)InvokeInstance(darkForm, "GetTaskbarSurfaceTextColor", baseColors[i], primary[i]);
-                    double lightContrastOnDarkestPanel = GetContrastRatio(lightText, darkestRenderedLightPanel);
-                    double lightContrastOnTaskbar = GetContrastRatio(lightText, Color.FromArgb(243, 243, 243));
-                    double darkContrastOnPanel = GetContrastRatio(darkText, Color.FromArgb(30, 32, 38));
-                    Console.WriteLine(string.Format(
-                        CultureInfo.InvariantCulture,
-                        "{0,-22} hell: RGB({1},{2},{3}) Kontrast {4:0.00} (dunkelster Panelton) / {5:0.00} (Taskleiste); dunkel: RGB({6},{7},{8}) Kontrast {9:0.00}",
-                        names[i], lightText.R, lightText.G, lightText.B, lightContrastOnDarkestPanel, lightContrastOnTaskbar, darkText.R, darkText.G, darkText.B, darkContrastOnPanel));
-                    AssertTrue(lightContrastOnDarkestPanel >= 4.5D, string.Format("{0} muss auf hellem Hintergrund mindestens 4,5:1 erreichen ({1:0.00}).", names[i], lightContrastOnDarkestPanel));
-                    AssertTrue(lightContrastOnTaskbar >= 4.5D, string.Format("{0} muss direkt auf heller Taskleiste mindestens 4,5:1 erreichen ({1:0.00}).", names[i], lightContrastOnTaskbar));
-                    AssertTrue(darkContrastOnPanel >= 4.5D, string.Format("{0} muss auf dunklem Hintergrund mindestens 4,5:1 erreichen ({1:0.00}).", names[i], darkContrastOnPanel));
-                    checks++;
-                    if (RelativeLuminance(lightText) >= RelativeLuminance(darkText))
+                    GetLabel(form, "downloadValueLabel").Text = "999 KB/s";
+                    GetLabel(form, "uploadValueLabel").Text = "64,3 KB/s";
+                }
+
+                using (Bitmap lightRaw = RenderPopup(lightForm))
+                using (Bitmap darkRaw = RenderPopup(darkForm))
+                {
+                    // 1. Die gerenderten Textpixel muessen auf heller wie dunkler Taskleiste
+                    //    die leuchtenden Originalfarben enthalten (kein dunkles Brauergruen).
+                    int lightWarm;
+                    int lightGreen;
+                    int darkWarm;
+                    int darkGreen;
+                    CountBrightSignalPixels(lightRaw, out lightWarm, out lightGreen);
+                    CountBrightSignalPixels(darkRaw, out darkWarm, out darkGreen);
+                    AssertTrue(lightWarm >= 20, string.Format("Helle Taskleiste: leuchtende Download-Farbe fehlt ({0} helle Warmpixel).", lightWarm));
+                    AssertTrue(lightGreen >= 20, string.Format("Helle Taskleiste: leuchtende Upload-Farbe fehlt ({0} helle Gruenpixel).", lightGreen));
+                    AssertTrue(darkWarm >= 20, string.Format("Dunkle Taskleiste: leuchtende Download-Farbe fehlt ({0} helle Warmpixel).", darkWarm));
+                    AssertTrue(darkGreen >= 20, string.Format("Dunkle Taskleiste: leuchtende Upload-Farbe fehlt ({0} helle Gruenpixel).", darkGreen));
+
+                    // 2. Passende Hintergrundgestaltung im Textbereich der hellen Taskleiste:
+                    //    dunkle, kuehle Glasplatte unter beiden Wertezeilen bis an den Kreis.
+                    Color plateMiddle = lightRaw.GetPixel(30, 24);
+                    Color plateRight = lightRaw.GetPixel(50, 24);
+                    Color plateBottom = lightRaw.GetPixel(30, 40);
+                    AssertTrue(RelativeLuminance(plateMiddle) <= 0.08D, string.Format("Textplatte Mitte muss dunkel sein: RGB({0},{1},{2}).", plateMiddle.R, plateMiddle.G, plateMiddle.B));
+                    AssertTrue(RelativeLuminance(plateRight) <= 0.10D, string.Format("Textplatte muss bis unter die Einheit reichen: RGB({0},{1},{2}).", plateRight.R, plateRight.G, plateRight.B));
+                    AssertTrue(RelativeLuminance(plateBottom) <= 0.08D, string.Format("Textplatte unten muss dunkel sein: RGB({0},{1},{2}).", plateBottom.R, plateBottom.G, plateBottom.B));
+
+                    // 3. Der Rest des Panels behaelt die helle, warme Taskleisten-Anpassung;
+                    //    nicht das ganze Panel wird dunkel oder opaque umgestaltet.
+                    Color panelOutsidePlate = lightRaw.GetPixel(54, 24);
+                    AssertTrue(panelOutsidePlate.A == 255 && panelOutsidePlate.R > 180 && panelOutsidePlate.G > 170,
+                        string.Format("Panel ausserhalb der Textplatte muss hell bleiben (0% Deckkraft): RGBA({0},{1},{2},{3}).", panelOutsidePlate.R, panelOutsidePlate.G, panelOutsidePlate.B, panelOutsidePlate.A));
+
+                    // 4. Kontrast der leuchtenden Originalfarben gegen die dunkle Platte.
+                    Color[] signalColors = new Color[]
                     {
-                        failures++;
-                        Console.WriteLine("FAIL  Hellere Taskleiste muss dunklere Textfarbe als dunkle Taskleiste verwenden: " + names[i]);
+                        crispDownload,
+                        crispUpload,
+                        Color.FromArgb(255, 220, 118),
+                        Color.FromArgb(170, 255, 164)
+                    };
+                    string[] signalNames = new string[] { "Download-Wert", "Upload-Wert", "Download-Beschriftung", "Upload-Beschriftung" };
+                    for (int i = 0; i < signalColors.Length; i++)
+                    {
+                        double contrast = GetContrastRatio(signalColors[i], plateMiddle);
+                        Console.WriteLine(string.Format(
+                            CultureInfo.InvariantCulture,
+                            "{0,-22} RGB({1},{2},{3}) auf Textplatte RGB({4},{5},{6}): Kontrast {7:0.00}:1",
+                            signalNames[i], signalColors[i].R, signalColors[i].G, signalColors[i].B, plateMiddle.R, plateMiddle.G, plateMiddle.B, contrast));
+                        AssertTrue(contrast >= 4.5D, string.Format("{0} muss auf der dunklen Textplatte mindestens 4,5:1 erreichen ({1:0.00}).", signalNames[i], contrast));
+                    }
+
+                    // 5. Dunkle Taskleiste bleibt unveraendert dunkel hinter dem Text.
+                    Color darkPlate = darkRaw.GetPixel(30, 24);
+                    AssertTrue(RelativeLuminance(darkPlate) <= 0.08D, string.Format("Dunkle Taskleiste: Textplatte bleibt dunkel RGB({0},{1},{2}).", darkPlate.R, darkPlate.G, darkPlate.B));
+                }
+            }
+        }
+
+        private static void CountBrightSignalPixels(Bitmap raw, out int warmCount, out int greenCount)
+        {
+            warmCount = 0;
+            greenCount = 0;
+            int maxX = Math.Min(raw.Width, 58);
+            int maxY = Math.Min(raw.Height, 46);
+            for (int y = 0; y < maxY; y++)
+            {
+                for (int x = 0; x < maxX; x++)
+                {
+                    Color pixel = raw.GetPixel(x, y);
+                    if (pixel.A < 180)
+                    {
+                        continue;
+                    }
+
+                    if (pixel.R >= 225 && pixel.G >= 165 && pixel.B <= 165 && pixel.R - pixel.B >= 70)
+                    {
+                        warmCount++;
+                    }
+
+                    if (pixel.G >= 220 && pixel.R <= 185 && pixel.B >= 70 && pixel.G - pixel.R >= 55)
+                    {
+                        greenCount++;
                     }
                 }
             }

@@ -165,7 +165,14 @@ namespace TrafficView
             }
 
             int left = this.ScaleValue(4);
+            bool lightTaskbarSurface = this.IsLightTaskbarSurface();
             int right = this.GetLeftSectionRightBoundary(meterBounds, left + this.ScaleValue(44)) - this.ScaleValue(2);
+            if (lightTaskbarSurface && this.IsRightSectionVisible() && meterBounds.Width > 0)
+            {
+                // Die dunkle Textplatte muss auch die letzte Einheit (z. B. "/s") voll tragen.
+                right = Math.Max(right, meterBounds.Left - this.ScaleValue(2));
+            }
+
             int top = this.ScaleValue(4);
             int bottom = Math.Min(
                 this.ClientSize.Height - this.ScaleValue(6),
@@ -182,6 +189,19 @@ namespace TrafficView
                 Math.Max(1F, bottom - top));
             float radius = Math.Max(this.ScaleFloat(6F), Math.Min(plateBounds.Width, plateBounds.Height) * 0.16F);
             Color panelBackgroundColor = this.GetPanelBackgroundBaseColor();
+            Color fillStartColor = lightTaskbarSurface
+                ? ApplyAlpha(BackgroundBlue, TaskbarIntegratedLightInfoPlateFillStartAlpha)
+                : ApplyAlpha(
+                    GetInterpolatedColor(panelBackgroundColor, Color.FromArgb(6, 14, 34), 0.42D),
+                    TaskbarIntegratedInfoPlateFillAlpha);
+            Color fillEndColor = lightTaskbarSurface
+                ? ApplyAlpha(MeterCenterColor, TaskbarIntegratedLightInfoPlateFillEndAlpha)
+                : ApplyAlpha(
+                    GetInterpolatedColor(panelBackgroundColor, Color.FromArgb(10, 20, 40), 0.30D),
+                    (byte)Math.Max(0, TaskbarIntegratedInfoPlateFillAlpha - 16));
+            byte highlightAlpha = lightTaskbarSurface
+                ? TaskbarIntegratedLightInfoPlateHighlightAlpha
+                : TaskbarIntegratedInfoPlateHighlightAlpha;
 
             GraphicsState state = graphics.Save();
             try
@@ -193,8 +213,8 @@ namespace TrafficView
                 using (LinearGradientBrush fillBrush = new LinearGradientBrush(
                     new PointF(plateBounds.Left, plateBounds.Top),
                     new PointF(plateBounds.Right, plateBounds.Bottom),
-                    ApplyAlpha(GetInterpolatedColor(panelBackgroundColor, Color.FromArgb(6, 14, 34), 0.42D), TaskbarIntegratedInfoPlateFillAlpha),
-                    ApplyAlpha(GetInterpolatedColor(panelBackgroundColor, Color.FromArgb(10, 20, 40), 0.30D), (byte)Math.Max(0, TaskbarIntegratedInfoPlateFillAlpha - 16))))
+                    fillStartColor,
+                    fillEndColor))
                 using (LinearGradientBrush highlightBrush = new LinearGradientBrush(
                     new PointF(plateBounds.Left, plateBounds.Top),
                     new PointF(plateBounds.Left, plateBounds.Bottom),
@@ -205,8 +225,8 @@ namespace TrafficView
                     blend.Positions = new float[] { 0F, 0.16F, 0.48F, 1F };
                     blend.Colors = new Color[]
                     {
-                        ApplyAlpha(Color.FromArgb(218, 234, 255), TaskbarIntegratedInfoPlateHighlightAlpha),
-                        ApplyAlpha(Color.FromArgb(168, 202, 240), (byte)Math.Max(0, TaskbarIntegratedInfoPlateHighlightAlpha - 8)),
+                        ApplyAlpha(Color.FromArgb(218, 234, 255), highlightAlpha),
+                        ApplyAlpha(Color.FromArgb(168, 202, 240), (byte)Math.Max(0, highlightAlpha - 8)),
                         Color.FromArgb(0, 140, 176, 220),
                         Color.FromArgb(0, 24, 34, 48)
                     };

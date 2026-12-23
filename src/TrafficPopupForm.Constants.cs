@@ -58,6 +58,11 @@ namespace TrafficView
         private const byte TaskbarIntegratedPanelInnerOpacityBoostAlpha = 108;
         private const byte TaskbarIntegratedInfoPlateFillAlpha = 112;
         private const byte TaskbarIntegratedInfoPlateHighlightAlpha = 44;
+        // Auf hellen Taskleisten liegt hinter den Wertezeilen eine dunkle Glasplatte,
+        // damit die urspruenglichen hellen Signalfarben klar lesbar bleiben.
+        private const byte TaskbarIntegratedLightInfoPlateFillStartAlpha = 248;
+        private const byte TaskbarIntegratedLightInfoPlateFillEndAlpha = 240;
+        private const byte TaskbarIntegratedLightInfoPlateHighlightAlpha = 38;
         private const byte TaskbarIntegratedEdgeGradientOuterAlpha = 255;
         private const byte TaskbarIntegratedEdgeGradientLipAlpha = 255;
         private const float TaskbarIntegratedEdgeGradientWidth = 10.0F;

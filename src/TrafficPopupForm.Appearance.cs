@@ -27,6 +27,17 @@ namespace TrafficView
             return this.settings != null && this.settings.TransparencyPercent >= 100;
         }
 
+        private bool IsLightTaskbarSurface()
+        {
+            if (!this.IsTaskbarIntegrationActive())
+            {
+                return false;
+            }
+
+            Color taskbarColor = this.activeTaskbarSnapshot.Theme.TaskbarColor;
+            return GetRelativeLuminance(taskbarColor.R, taskbarColor.G, taskbarColor.B) >= 0.55D;
+        }
+
         private byte GetStaticPanelBackgroundAlpha()
         {
             return MonitorSettings.ToOpacityByte(this.settings.TransparencyPercent);
