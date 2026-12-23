@@ -1,12 +1,68 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 
 namespace TrafficView
 {
     internal sealed partial class TrafficPopupForm
     {
         private void RenderStaticPopupSurface(Graphics graphics)
+        {
+            if (!this.ShouldDrawStaticBackgroundLayer())
+            {
+                return;
+            }
+
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            graphics.CompositingQuality = CompositingQuality.HighQuality;
+
+            byte backgroundAlpha = this.GetStaticPanelBackgroundAlpha();
+            if (this.IsTaskbarIntegrationActive() && backgroundAlpha < byte.MaxValue)
+            {
+                // Die einstellbare Hintergrundtransparenz wirkt im Taskleistenmodus als
+                // Gesamtdeckkraft auf die Hintergrundebene. Deren gestalterische
+                // Teiltransparenzen (Verlauf, Lichtplatte, Skin-Kanten) bleiben dabei
+                // relativ erhalten; Kreis und Kreismitte werden danach deckend gezeichnet.
+                this.RenderScaledTaskbarBackgroundLayer(graphics, backgroundAlpha);
+            }
+            else
+            {
+                this.RenderStaticPanelBackground(graphics, backgroundAlpha);
+            }
+
+            this.RenderStaticMeterBase(graphics);
+        }
+
+        private void RenderScaledTaskbarBackgroundLayer(Graphics graphics, byte backgroundAlpha)
+        {
+            int width = Math.Max(1, this.Width);
+            int height = Math.Max(1, this.Height);
+            using (Bitmap backgroundLayer = new Bitmap(width, height, PixelFormat.Format32bppArgb))
+            {
+                using (Graphics layerGraphics = Graphics.FromImage(backgroundLayer))
+                {
+                    layerGraphics.Clear(Color.Transparent);
+                    this.RenderStaticPanelBackground(layerGraphics, byte.MaxValue);
+                }
+
+                using (ImageAttributes attributes = CreateAlphaImageAttributes(backgroundAlpha))
+                {
+                    graphics.DrawImage(
+                        backgroundLayer,
+                        new Rectangle(0, 0, width, height),
+                        0,
+                        0,
+                        width,
+                        height,
+                        GraphicsUnit.Pixel,
+                        attributes);
+                }
+            }
+        }
+
+        private void RenderStaticPanelBackground(Graphics graphics, byte backgroundAlpha)
         {
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.PixelOffsetMode = PixelOffsetMode.Half;
@@ -17,16 +73,8 @@ namespace TrafficView
             int separatorInset = this.ScaleValue(BaseSeparatorInset);
             int cornerRadius = this.ScaleValue(BaseWindowCornerRadius);
             float strokeWidth = Math.Max(1F, this.ScaleFloat(1F));
-            float sharedRingWidth = this.GetSharedRingWidth();
-            float centerInset = this.GetSharedRingCenterInset();
-            byte backgroundAlpha = this.GetStaticPanelBackgroundAlpha();
             Color panelBackgroundColor = this.GetPanelBackgroundBaseColor();
             Color panelBorderColor = this.GetPanelBorderBaseColor();
-
-            if (!this.ShouldDrawStaticBackgroundLayer())
-            {
-                return;
-            }
 
             float strokeInset = strokeWidth / 2F;
             RectangleF outerBounds = new RectangleF(
@@ -43,112 +91,118 @@ namespace TrafficView
             Rectangle meterBounds = drawRightSection
                 ? this.GetDownloadMeterBounds()
                 : Rectangle.Empty;
-            RectangleF sharedRingBounds = drawRightSection
-                ? this.CreateInsetBounds(meterBounds, sharedRingWidth / 2F)
-                : RectangleF.Empty;
-            RectangleF centerBounds = drawRightSection
-                ? this.CreateInsetBounds(meterBounds, sharedRingWidth + centerInset)
-                : RectangleF.Empty;
+
+            if (!this.TryDrawPanelBackgroundAsset(graphics, backgroundAlpha))
+            {
+                using (GraphicsPath outerFillPath = CreateRoundedPath(outerBounds, cornerRadius))
+                using (GraphicsPath innerFillPath = CreateRoundedPath(innerBounds, Math.Max(2F, cornerRadius - outerInset)))
+                using (GraphicsPath outerStrokePath = CreateRoundedPath(outerBounds, cornerRadius))
+                using (GraphicsPath innerStrokePath = CreateRoundedPath(
+                    innerBounds,
+                    Math.Max(2F, cornerRadius - outerInset)))
+                using (SolidBrush borderBrush = new SolidBrush(ApplyAlpha(panelBorderColor, backgroundAlpha)))
+                using (SolidBrush fillBrush = new SolidBrush(ApplyAlpha(panelBackgroundColor, backgroundAlpha)))
+                using (Pen outerPen = new Pen(ApplyAlpha(EdgeSmoothingColor, backgroundAlpha), strokeWidth))
+                using (Pen innerPen = new Pen(ApplyAlpha(Color.FromArgb(60, 86, 144), backgroundAlpha), strokeWidth))
+                {
+                    outerPen.LineJoin = LineJoin.Round;
+                    innerPen.LineJoin = LineJoin.Round;
+                    graphics.FillPath(borderBrush, outerFillPath);
+                    graphics.FillPath(fillBrush, innerFillPath);
+                    this.DrawPanelDepthSurface(
+                        graphics,
+                        innerBounds,
+                        Math.Max(2F, cornerRadius - outerInset),
+                        backgroundAlpha);
+                    graphics.DrawPath(outerPen, outerStrokePath);
+                    graphics.DrawPath(innerPen, innerStrokePath);
+                }
+            }
+
+            byte overlayAlpha = this.GetTaskbarBackgroundOverlayAlpha();
+            if (overlayAlpha > 0)
+            {
+                using (GraphicsPath tintPath = CreateRoundedPath(innerBounds, Math.Max(2F, cornerRadius - outerInset)))
+                using (SolidBrush tintBrush = new SolidBrush(ApplyAlpha(panelBackgroundColor, overlayAlpha)))
+                {
+                    graphics.FillPath(tintBrush, tintPath);
+                }
+            }
+
+            if (this.IsGlassPanelSkinEnabled())
+            {
+                this.DrawPanelGlassSurface(
+                    graphics,
+                    innerBounds,
+                    Math.Max(2F, cornerRadius - outerInset),
+                    backgroundAlpha);
+            }
+
+            if (this.IsTaskbarIntegrationActive())
+            {
+                this.DrawTaskbarIntegratedInnerOpacityBoost(
+                    graphics,
+                    innerBounds,
+                    Math.Max(2F, cornerRadius - outerInset),
+                    drawRightSection);
+                this.DrawTaskbarIntegratedInfoOpacityPlate(graphics, meterBounds);
+            }
+
+            if (this.IsTaskbarIntegrationActive())
+            {
+                RectangleF fullPanelBounds = new RectangleF(0F, 0F, this.Width, this.Height);
+                this.DrawTaskbarIntegratedPanelEdgeGradient(
+                    graphics,
+                    fullPanelBounds,
+                    cornerRadius,
+                    backgroundAlpha);
+            }
+
+            if (this.IsBothSectionsVisible())
+            {
+                this.DrawPanelSeparator(
+                    graphics,
+                    separatorInset,
+                    separatorY,
+                    Math.Max(separatorInset, meterBounds.Left - this.ScaleValue(5)),
+                    backgroundAlpha);
+            }
+        }
+
+        private void RenderStaticMeterBase(Graphics graphics)
+        {
+            if (!this.IsRightSectionVisible())
+            {
+                return;
+            }
+
+            float strokeWidth = Math.Max(1F, this.ScaleFloat(1F));
+            float sharedRingWidth = this.GetSharedRingWidth();
+            float centerInset = this.GetSharedRingCenterInset();
+            Rectangle meterBounds = this.GetDownloadMeterBounds();
+            RectangleF sharedRingBounds = this.CreateInsetBounds(meterBounds, sharedRingWidth / 2F);
+            RectangleF centerBounds = this.CreateInsetBounds(meterBounds, sharedRingWidth + centerInset);
 
             using (SolidBrush meterCenterBrush = new SolidBrush(this.GetMeterCenterBaseColor()))
             using (Pen meterCenterPen = new Pen(MeterCenterBorderColor, strokeWidth))
             {
-                if (!this.TryDrawPanelBackgroundAsset(graphics, backgroundAlpha))
-                {
-                    using (GraphicsPath outerFillPath = CreateRoundedPath(outerBounds, cornerRadius))
-                    using (GraphicsPath innerFillPath = CreateRoundedPath(innerBounds, Math.Max(2F, cornerRadius - outerInset)))
-                    using (GraphicsPath outerStrokePath = CreateRoundedPath(outerBounds, cornerRadius))
-                    using (GraphicsPath innerStrokePath = CreateRoundedPath(
-                        innerBounds,
-                        Math.Max(2F, cornerRadius - outerInset)))
-                    using (SolidBrush borderBrush = new SolidBrush(ApplyAlpha(panelBorderColor, backgroundAlpha)))
-                    using (SolidBrush fillBrush = new SolidBrush(ApplyAlpha(panelBackgroundColor, backgroundAlpha)))
-                    using (Pen outerPen = new Pen(ApplyAlpha(EdgeSmoothingColor, backgroundAlpha), strokeWidth))
-                    using (Pen innerPen = new Pen(ApplyAlpha(Color.FromArgb(60, 86, 144), backgroundAlpha), strokeWidth))
-                    {
-                        outerPen.LineJoin = LineJoin.Round;
-                        innerPen.LineJoin = LineJoin.Round;
-                        graphics.FillPath(borderBrush, outerFillPath);
-                        graphics.FillPath(fillBrush, innerFillPath);
-                        this.DrawPanelDepthSurface(
-                            graphics,
-                            innerBounds,
-                            Math.Max(2F, cornerRadius - outerInset),
-                            backgroundAlpha);
-                        graphics.DrawPath(outerPen, outerStrokePath);
-                        graphics.DrawPath(innerPen, innerStrokePath);
-                    }
-                }
+                this.DrawInterleavedTrafficRing(
+                    graphics,
+                    sharedRingBounds,
+                    sharedRingWidth,
+                    0D,
+                    0D,
+                    this.GetMeterTrackBaseColor(),
+                    this.GetMeterTrackInnerBaseColor(),
+                    this.GetDownloadRingLowBaseColor(),
+                    this.GetDownloadRingLowBaseColor(),
+                    this.GetUploadRingLowBaseColor(),
+                    this.GetUploadRingLowBaseColor(),
+                    true);
 
-                byte overlayAlpha = this.GetTaskbarBackgroundOverlayAlpha();
-                if (overlayAlpha > 0)
-                {
-                    using (GraphicsPath tintPath = CreateRoundedPath(innerBounds, Math.Max(2F, cornerRadius - outerInset)))
-                    using (SolidBrush tintBrush = new SolidBrush(ApplyAlpha(panelBackgroundColor, overlayAlpha)))
-                    {
-                        graphics.FillPath(tintBrush, tintPath);
-                    }
-                }
-
-                if (this.IsGlassPanelSkinEnabled())
-                {
-                    this.DrawPanelGlassSurface(
-                        graphics,
-                        innerBounds,
-                        Math.Max(2F, cornerRadius - outerInset),
-                        backgroundAlpha);
-                }
-
-                if (this.IsTaskbarIntegrationActive())
-                {
-                    this.DrawTaskbarIntegratedInnerOpacityBoost(
-                        graphics,
-                        innerBounds,
-                        Math.Max(2F, cornerRadius - outerInset),
-                        drawRightSection);
-                    this.DrawTaskbarIntegratedInfoOpacityPlate(graphics, meterBounds);
-                }
-
-                if (this.IsTaskbarIntegrationActive())
-                {
-                    RectangleF fullPanelBounds = new RectangleF(0F, 0F, this.Width, this.Height);
-                    this.DrawTaskbarIntegratedPanelEdgeGradient(
-                        graphics,
-                        fullPanelBounds,
-                        cornerRadius,
-                        backgroundAlpha);
-                }
-
-                if (this.IsBothSectionsVisible())
-                {
-                    this.DrawPanelSeparator(
-                        graphics,
-                        separatorInset,
-                        separatorY,
-                        Math.Max(separatorInset, meterBounds.Left - this.ScaleValue(5)),
-                        backgroundAlpha);
-                }
-
-                if (drawRightSection)
-                {
-                    this.DrawInterleavedTrafficRing(
-                        graphics,
-                        sharedRingBounds,
-                        sharedRingWidth,
-                        0D,
-                        0D,
-                        this.GetMeterTrackBaseColor(),
-                        this.GetMeterTrackInnerBaseColor(),
-                        this.GetDownloadRingLowBaseColor(),
-                        this.GetDownloadRingLowBaseColor(),
-                        this.GetUploadRingLowBaseColor(),
-                        this.GetUploadRingLowBaseColor(),
-                        true);
-
-                    graphics.FillEllipse(meterCenterBrush, centerBounds);
-                    this.DrawMeterCenterDepth(graphics, centerBounds);
-                    graphics.DrawEllipse(meterCenterPen, centerBounds);
-                }
+                graphics.FillEllipse(meterCenterBrush, centerBounds);
+                this.DrawMeterCenterDepth(graphics, centerBounds);
+                graphics.DrawEllipse(meterCenterPen, centerBounds);
             }
         }
     }

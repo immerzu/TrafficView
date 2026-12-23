@@ -54,7 +54,6 @@ namespace TrafficView
         private const int NoSpaceMessageCooldownMs = 1800;
         private const int TaskbarTransientFailureGraceMs = 900;
         private const int DesktopToTaskbarBlinkSuppressionMs = 1200;
-        private const byte TaskbarIntegratedPanelMaxBackgroundAlpha = 122;
         private const byte TaskbarIntegratedPanelTintAlpha = 34;
         private const byte TaskbarIntegratedPanelInnerOpacityBoostAlpha = 108;
         private const byte TaskbarIntegratedInfoPlateFillAlpha = 112;

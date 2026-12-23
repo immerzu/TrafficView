@@ -29,10 +29,7 @@ namespace TrafficView
 
         private byte GetStaticPanelBackgroundAlpha()
         {
-            byte configuredAlpha = MonitorSettings.ToOpacityByte(this.settings.TransparencyPercent);
-            return this.IsTaskbarIntegrationActive()
-                ? Math.Min(configuredAlpha, TaskbarIntegratedPanelMaxBackgroundAlpha)
-                : configuredAlpha;
+            return MonitorSettings.ToOpacityByte(this.settings.TransparencyPercent);
         }
 
         private bool ShouldDrawStaticBackgroundLayer()

@@ -35,8 +35,7 @@ namespace TrafficView
 
         private Rectangle GetPrimaryValueDrawBounds(Rectangle bounds)
         {
-            if (!this.IsSimpleDisplayMode() ||
-                !this.IsBothSectionsVisible() ||
+            if (!this.IsBothSectionsVisible() ||
                 !this.IsRightSectionVisible())
             {
                 return bounds;
@@ -55,18 +54,10 @@ namespace TrafficView
 
         private bool ShouldAllowPrimaryValueEllipsis(Graphics graphics, string text, Font font, Rectangle bounds)
         {
-            if (!this.IsSimpleDisplayMode() || string.IsNullOrEmpty(text))
-            {
-                return true;
-            }
-
-            SizeF measuredSize = graphics.MeasureString(
-                text,
-                font,
-                new SizeF(1000F, Math.Max(1F, bounds.Height)),
-                TrafficTextStringFormat);
-            float horizontalPadding = this.ScaleFloat(3.5F);
-            return measuredSize.Width + horizontalPadding > bounds.Width;
+            // Geschwindigkeitsangaben werden nie mit Auslassungspunkten gekuerzt.
+            // Passt der Text nicht in die verfuegbare Breite, verkleinert
+            // GetTrafficTextFontForBounds die Schrift bis die Einheit hineinpasst.
+            return false;
         }
 
         private Font GetTrafficTextFontForBounds(
@@ -78,8 +69,7 @@ namespace TrafficView
             out bool shouldDispose)
         {
             shouldDispose = false;
-            if (!this.IsSimpleDisplayMode() ||
-                !isPrimaryValue ||
+            if (!isPrimaryValue ||
                 string.IsNullOrEmpty(text) ||
                 font == null ||
                 bounds.Width <= 1F)
@@ -101,6 +91,11 @@ namespace TrafficView
 
             if (measuredSize.Width <= availableWidth)
             {
+                if (!this.IsSimpleDisplayMode())
+                {
+                    return font;
+                }
+
                 float candidateSize = font.Size;
                 while (candidateSize < maxFontSize)
                 {

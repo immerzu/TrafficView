@@ -1,0 +1,612 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Globalization;
+using System.Reflection;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace TrafficView
+{
+    /// <summary>
+    /// Regressionstests fuer die Anzeige-Korrekturen (TV-UI-FIX-002):
+    /// - Geschwindigkeiten werden in allen fuenf Anzeigemodi und Groessen vollstaendig
+    ///   ohne Auslassungspunkte dargestellt und ueberlappen den Kreis nicht.
+    /// - Die Taskleisten-Deckkraft folgt dem Transparenzregler ueber 0..100 % ohne
+    ///   feste Obergrenze; gestalterische Transparenzen und der Kreis bleiben erhalten.
+    /// - Textfarben auf hellen und dunklen Taskleisten haben ausreichenden Kontrast.
+    /// - Alle fuenf Anzeigemodi rendern desktop- und taskleistenintegriert fehlerfrei.
+    /// </summary>
+    internal static class PopupDisplayTests
+    {
+        private const BindingFlags Inst = BindingFlags.NonPublic | BindingFlags.Instance;
+        private const BindingFlags StaticFlags = BindingFlags.NonPublic | BindingFlags.Static;
+        private static int failures;
+        private static int checks;
+
+        private static readonly PopupDisplayMode[] AllModes = new PopupDisplayMode[]
+        {
+            PopupDisplayMode.Standard,
+            PopupDisplayMode.Simple,
+            PopupDisplayMode.SimpleBlue,
+            PopupDisplayMode.MiniGraph,
+            PopupDisplayMode.MiniSoft
+        };
+
+        private static readonly string[] SpeedStrings = new string[]
+        {
+            "0 B/s",
+            "999 B/s",
+            "1023 B/s",
+            "1,0 KB/s",
+            "9,8 MB/s",
+            "64,3 KB/s",
+            "99,9 KB/s",
+            "153 MB/s",
+            "999 KB/s",
+            "1023 KB/s",
+            "1023 MB/s",
+            "1023 GB/s"
+        };
+
+        private static readonly int[] Transparencies = new int[] { 0, 25, 50, 75, 100 };
+
+        [STAThread]
+        private static int Main()
+        {
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+                Thread.CurrentThread.CurrentUICulture = CultureInfo.GetCultureInfo("de-DE");
+                Application.EnableVisualStyles();
+                TestSpeedTextFitsWithoutEllipsis();
+                TestBackgroundOpacityRangeWithoutCap();
+                TestRenderedBackgroundOpacityAndPreservedDesignTransparency();
+                TestTaskbarTextContrastLightAndDark();
+                TestAllDisplayModesRender();
+            }
+            catch (Exception ex)
+            {
+                failures++;
+                Console.WriteLine("FAIL  unerwartete Ausnahme: " + ex);
+            }
+
+            Console.WriteLine(string.Format(
+                "{0} Pruefungen, {1} Fehler. {2}",
+                checks,
+                failures,
+                failures == 0 ? "Popup display tests passed." : "Popup display tests FAILED."));
+            return failures == 0 ? 0 : 1;
+        }
+
+        // ---------------------------------------------------------------------
+        // A. Textbreite und Schriftanpassung
+        // ---------------------------------------------------------------------
+        private static void TestSpeedTextFitsWithoutEllipsis()
+        {
+            Console.WriteLine();
+            Console.WriteLine("== Textbreite / Schriftanpassung ==");
+            int[] scales = new int[] { 90, 100, 110, 125, 150 };
+            int[] dpis = new int[] { 96, 120, 144 };
+            float smallestFontSize = float.MaxValue;
+            string smallestDescription = string.Empty;
+
+            using (Bitmap measurementBitmap = new Bitmap(8, 8))
+            using (Graphics graphics = Graphics.FromImage(measurementBitmap))
+            {
+                foreach (PopupDisplayMode mode in AllModes)
+                {
+                    for (int taskbarIndex = 0; taskbarIndex < 2; taskbarIndex++)
+                    {
+                        bool taskbar = taskbarIndex == 1;
+                        foreach (int scale in scales)
+                        {
+                            foreach (int dpi in dpis)
+                            {
+                                // Matrix bewusst kompakt: alle Modi x Skalierungen bei DPI 96,
+                                // zusaetzlich hoehere DPI bei 100/125 %.
+                                if (dpi != 96 && scale != 100 && scale != 125)
+                                {
+                                    continue;
+                                }
+
+                                Color taskbarColor = Color.FromArgb(243, 243, 243);
+                                using (TrafficPopupForm form = CreateForm(mode, 0, taskbar, taskbarColor, scale, dpi))
+                                {
+                                    AssertTrue(
+                                        !(bool)InvokeInstance(form, "ShouldAllowPrimaryValueEllipsis", graphics, "64,3 KB/s", GetField(form, "valueFont"), GetLabel(form, "downloadValueLabel").Bounds),
+                                        string.Format("Ellipsis muss fuer Geschwindigkeitswerte deaktiviert sein ({0}, Taskbar={1}, {2}%, DPI {3}).", mode, taskbar, scale, dpi));
+
+                                    string[] labelFields = new string[] { "downloadValueLabel", "uploadValueLabel" };
+                                    for (int labelIndex = 0; labelIndex < labelFields.Length; labelIndex++)
+                                    {
+                                        Label label = GetLabel(form, labelFields[labelIndex]);
+                                        Rectangle drawBounds = (Rectangle)InvokeInstance(form, "GetPrimaryValueDrawBounds", label.Bounds);
+                                        RectangleF stableBounds = (RectangleF)typeof(TrafficPopupForm)
+                                            .GetMethod("GetStableTextBounds", StaticFlags)
+                                            .Invoke(null, new object[] { drawBounds });
+                                        float padding = (float)typeof(TrafficPopupForm)
+                                            .GetMethod("ScaleFloat", Inst)
+                                            .Invoke(form, new object[] { 0.6F });
+                                        float availableWidth = Math.Max(1F, stableBounds.Width - padding);
+
+                                        // Der Wertbereich darf den Kreis nicht ueberlappen.
+                                        Rectangle meterBounds = (Rectangle)typeof(TrafficPopupForm)
+                                            .GetMethod("GetDownloadMeterBounds", Inst)
+                                            .Invoke(form, null);
+                                        AssertTrue(
+                                            drawBounds.Right <= meterBounds.Left,
+                                            string.Format("Wertbereich ueberlappt den Kreis ({0}, {1}, Taskbar={2}, {3}%, DPI {4}): right={5}, meterLeft={6}.", mode, labelFields[labelIndex], taskbar, scale, dpi, drawBounds.Right, meterBounds.Left));
+
+                                        Font valueFont = (Font)GetField(form, "valueFont");
+                                        foreach (string speedText in SpeedStrings)
+                                        {
+                                            object[] arguments = new object[] { graphics, speedText, valueFont, stableBounds, true, false };
+                                            MethodInfo fitMethod = typeof(TrafficPopupForm).GetMethod("GetTrafficTextFontForBounds", Inst);
+                                            Font drawingFont = (Font)fitMethod.Invoke(form, arguments);
+                                            bool disposeDrawingFont = (bool)arguments[5];
+                                            try
+                                            {
+                                                SizeF measured = graphics.MeasureString(
+                                                    speedText,
+                                                    drawingFont,
+                                                    new SizeF(1000F, Math.Max(1F, stableBounds.Height)),
+                                                    (StringFormat)typeof(TrafficPopupForm).GetField("TrafficTextStringFormat", StaticFlags).GetValue(null));
+                                                checks++;
+                                                if (measured.Width > availableWidth + 0.05F)
+                                                {
+                                                    failures++;
+                                                    Console.WriteLine(string.Format(
+                                                        "FAIL  '{0}' passt nicht ({1}, {2}, Taskbar={3}, {4}%, DPI {5}): Breite {6:0.00} > verfuegbar {7:0.00}, Font {8:0.00}px.",
+                                                        speedText, mode, labelFields[labelIndex], taskbar, scale, dpi, measured.Width, availableWidth, drawingFont.Size));
+                                                }
+
+                                                if (drawingFont.Size < smallestFontSize)
+                                                {
+                                                    smallestFontSize = drawingFont.Size;
+                                                    smallestDescription = string.Format("{0} / {1} / Taskbar={2} / {3}% / DPI {4} / '{5}'", mode, labelFields[labelIndex], taskbar, scale, dpi, speedText);
+                                                }
+                                            }
+                                            finally
+                                            {
+                                                if (disposeDrawingFont)
+                                                {
+                                                    drawingFont.Dispose();
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "Kleinste angepasste Schriftgroesse: {0:0.00}px ({1})", smallestFontSize, smallestDescription));
+            AssertTrue(smallestFontSize >= 5.0F, "Die angepasste Wertschrift darf nicht unter 5px schrumpfen.");
+        }
+
+        // ---------------------------------------------------------------------
+        // B. Deckkraft ohne feste Obergrenze
+        // ---------------------------------------------------------------------
+        private static void TestBackgroundOpacityRangeWithoutCap()
+        {
+            Console.WriteLine();
+            Console.WriteLine("== Deckkraft / Transparenzregler ==");
+            int[] expected = new int[] { 255, 191, 128, 64, 0 };
+            Color[] themes = new Color[] { Color.FromArgb(243, 243, 243), Color.FromArgb(32, 32, 32) };
+
+            for (int themeIndex = 0; themeIndex < themes.Length; themeIndex++)
+            {
+                for (int i = 0; i < Transparencies.Length; i++)
+                {
+                    int transparency = Transparencies[i];
+                    int expectedAlpha = expected[i];
+                    using (TrafficPopupForm taskbarForm = CreateForm(PopupDisplayMode.MiniGraph, transparency, true, themes[themeIndex], 100, 96))
+                    using (TrafficPopupForm desktopForm = CreateForm(PopupDisplayMode.MiniGraph, transparency, false, Color.Empty, 100, 96))
+                    {
+                        byte taskbarAlpha = (byte)InvokeInstance(taskbarForm, "GetStaticPanelBackgroundAlpha");
+                        byte desktopAlpha = (byte)InvokeInstance(desktopForm, "GetStaticPanelBackgroundAlpha");
+                        AssertEqual(expectedAlpha, (int)taskbarAlpha, string.Format("Taskleisten-Hintergrundalpha bei {0}% Transparenz ({1}).", transparency, themeIndex == 0 ? "hell" : "dunkel"));
+                        AssertEqual((int)MonitorSettings.ToOpacityByte(transparency), (int)desktopAlpha, string.Format("Desktop-Hintergrundalpha bei {0}% Transparenz.", transparency));
+                        AssertEqual(transparency < 100, (bool)InvokeInstance(taskbarForm, "ShouldDrawStaticBackgroundLayer"), string.Format("Statische Hintergrundebene bei {0}% Transparenz.", transparency));
+                    }
+                }
+            }
+
+            // Konstante darf nicht mehr als Deckkraftdeckel im Code stehen.
+            string appearancePath = System.IO.Path.Combine(FindRepoRoot(), "src", "TrafficPopupForm.Appearance.cs");
+            string appearanceSource = System.IO.File.ReadAllText(appearancePath);
+            AssertTrue(appearanceSource.IndexOf("TaskbarIntegratedPanelMaxBackgroundAlpha", StringComparison.Ordinal) < 0, "Keine feste Taskleisten-Deckkraftgrenze mehr in Appearance.cs.");
+        }
+
+        // ---------------------------------------------------------------------
+        // C. Gerenderte Deckkraft, weiche Kanten und Kreis bleiben erhalten
+        // ---------------------------------------------------------------------
+        private static void TestRenderedBackgroundOpacityAndPreservedDesignTransparency()
+        {
+            Console.WriteLine();
+            Console.WriteLine("== Gerenderte Hintergrundalpha / Kreisanzeige ==");
+            Color[] themes = new Color[] { Color.FromArgb(243, 243, 243), Color.FromArgb(32, 32, 32) };
+            int[] expectedApprox = new int[] { 255, 191, 128, 64, 0 };
+
+            for (int themeIndex = 0; themeIndex < themes.Length; themeIndex++)
+            {
+                int previousBackgroundAlpha = 256;
+                for (int i = 0; i < Transparencies.Length; i++)
+                {
+                    int transparency = Transparencies[i];
+                    using (TrafficPopupForm form = CreateForm(PopupDisplayMode.MiniGraph, transparency, true, themes[themeIndex], 100, 96))
+                    using (Bitmap raw = RenderPopup(form))
+                    {
+                        string themeName = themeIndex == 0 ? "hell" : "dunkel";
+                        AssertEqual(0, (int)raw.GetPixel(0, 0).A, string.Format("Abgerundete Ecke muss transparent bleiben ({0}, {1}%).", themeName, transparency));
+
+                        int backgroundAlpha = raw.GetPixel(50, 10).A;
+                        int expected = expectedApprox[i];
+                        AssertTrue(
+                            Math.Abs(backgroundAlpha - expected) <= 3,
+                            string.Format("Hintergrunddeckkraft bei {0}% ({1}): erwartet ~{2}, tatsaechlich {3}.", transparency, themeName, expected, backgroundAlpha));
+                        AssertTrue(
+                            backgroundAlpha < previousBackgroundAlpha,
+                            string.Format("Hintergrunddeckkraft muss mit steigender Transparenz sinken ({0}, {1}%): vorher {2}, jetzt {3}.", themeName, transparency, previousBackgroundAlpha, backgroundAlpha));
+                        previousBackgroundAlpha = backgroundAlpha;
+
+                        if (transparency < 100)
+                        {
+                            int ringCenterAlpha = raw.GetPixel(80, 29).A;
+                            AssertTrue(ringCenterAlpha >= 250, string.Format("Kreis/Mitte muessen bei {0}% Hintergrundtransparenz deckend bleiben ({1}): Alpha {2}.", transparency, themeName, ringCenterAlpha));
+                        }
+                        else
+                        {
+                            AssertEqual(0, backgroundAlpha, string.Format("Bei 100% darf kein statischer Hintergrund gezeichnet werden ({0}).", themeName));
+                            AssertEqual(0, (int)raw.GetPixel(4, 29).A, string.Format("Bei 100% bleibt der Textbereich ohne Hintergrund ({0}).", themeName));
+                        }
+                    }
+                }
+            }
+
+            // Weiche, bewusst teildurchsichtige Kanten: Ecke/Radius muessen teildurchsichtige
+            // Uebergaenge besitzen; Innenflaeche bei 0% deckend, bei 50% halb durchsichtig.
+            using (TrafficPopupForm form = CreateForm(PopupDisplayMode.Standard, 0, true, Color.FromArgb(32, 32, 32), 100, 96))
+            using (Bitmap raw = RenderPopup(form))
+            {
+                bool hasSoftCornerPixel = false;
+                for (int y = 0; y < 8 && !hasSoftCornerPixel; y++)
+                {
+                    for (int x = 0; x < 8; x++)
+                    {
+                        int alpha = raw.GetPixel(x, y).A;
+                        if (alpha > 0 && alpha < 255)
+                        {
+                            hasSoftCornerPixel = true;
+                            break;
+                        }
+                    }
+                }
+
+                AssertTrue(hasSoftCornerPixel, "Der weiche Uebergang der abgerundeten Panelkante muss erhalten bleiben.");
+            }
+
+            // Simple-/SimpleBlue-Assets besitzen eigene Alpha-Kanten; bei 0% werden sie
+            // unveraendert gezeichnet, bei 50% nur als Ganzes abgeschwaecht.
+            foreach (PopupDisplayMode mode in new PopupDisplayMode[] { PopupDisplayMode.Simple, PopupDisplayMode.SimpleBlue })
+            {
+                using (TrafficPopupForm form0 = CreateForm(mode, 0, true, Color.FromArgb(243, 243, 243), 100, 96))
+                using (Bitmap raw0 = RenderPopup(form0))
+                using (TrafficPopupForm form50 = CreateForm(mode, 50, true, Color.FromArgb(243, 243, 243), 100, 96))
+                using (Bitmap raw50 = RenderPopup(form50))
+                {
+                    AssertEqual(0, (int)raw0.GetPixel(0, 0).A, string.Format("{0}: Ecke bei 0% bleibt transparent.", mode));
+                    int interiorPossible = 0;
+                    int interiorAt50 = 0;
+                    for (int y = 4; y < raw0.Height - 4; y++)
+                    {
+                        for (int x = 4; x < raw0.Width - 4; x++)
+                        {
+                            if (raw0.GetPixel(x, y).A == 255 && raw50.GetPixel(x, y).A < 200)
+                            {
+                                interiorPossible = raw0.GetPixel(x, y).A;
+                                interiorAt50 = raw50.GetPixel(x, y).A;
+                                break;
+                            }
+                        }
+
+                        if (interiorPossible == 255)
+                        {
+                            break;
+                        }
+                    }
+
+                    AssertEqual(255, interiorPossible, string.Format("{0}: Deckende Innenflaeche bei 0% erhalten.", mode));
+                    AssertTrue(interiorAt50 > 0 && interiorAt50 <= 160, string.Format("{0}: Innenflaeche bei 50% etwa halbtransparent (Alpha {1}).", mode, interiorAt50));
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // D. Lesbarkeit auf hellen und dunklen Taskleisten
+        // ---------------------------------------------------------------------
+        private static void TestTaskbarTextContrastLightAndDark()
+        {
+            Console.WriteLine();
+            Console.WriteLine("== Textkontrast Taskleiste hell/dunkel ==");
+            Color downloadValue = Color.FromArgb(255, 182, 28);
+            Color uploadValue = Color.FromArgb(72, 255, 96);
+            Color downloadCaption = Color.FromArgb(255, 220, 118);
+            Color uploadCaption = Color.FromArgb(170, 255, 164);
+            // Dunkelster im gerenderten Taskleisten-Panel hinter dem Text vorkommender Grundton.
+            Color darkestRenderedLightPanel = Color.FromArgb(184, 189, 199);
+
+            using (TrafficPopupForm lightForm = CreateForm(PopupDisplayMode.MiniGraph, 0, true, Color.FromArgb(243, 243, 243), 100, 96))
+            using (TrafficPopupForm darkForm = CreateForm(PopupDisplayMode.MiniGraph, 0, true, Color.FromArgb(32, 32, 32), 100, 96))
+            {
+                AssertTrue((bool)InvokeInstance(lightForm, "IsLightTaskbarSurface"), "Helle Taskleiste muss als hell erkannt werden.");
+                AssertTrue(!(bool)InvokeInstance(darkForm, "IsLightTaskbarSurface"), "Dunkle Taskleiste darf nicht als hell gelten.");
+
+                Color[] baseColors = new Color[] { downloadValue, uploadValue, downloadCaption, uploadCaption };
+                bool[] primary = new bool[] { true, true, false, false };
+                string[] names = new string[] { "Download-Wert", "Upload-Wert", "Download-Beschriftung", "Upload-Beschriftung" };
+                for (int i = 0; i < baseColors.Length; i++)
+                {
+                    Color lightText = (Color)InvokeInstance(lightForm, "GetTaskbarSurfaceTextColor", baseColors[i], primary[i]);
+                    Color darkText = (Color)InvokeInstance(darkForm, "GetTaskbarSurfaceTextColor", baseColors[i], primary[i]);
+                    double lightContrastOnDarkestPanel = GetContrastRatio(lightText, darkestRenderedLightPanel);
+                    double lightContrastOnTaskbar = GetContrastRatio(lightText, Color.FromArgb(243, 243, 243));
+                    double darkContrastOnPanel = GetContrastRatio(darkText, Color.FromArgb(30, 32, 38));
+                    Console.WriteLine(string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0,-22} hell: RGB({1},{2},{3}) Kontrast {4:0.00} (dunkelster Panelton) / {5:0.00} (Taskleiste); dunkel: RGB({6},{7},{8}) Kontrast {9:0.00}",
+                        names[i], lightText.R, lightText.G, lightText.B, lightContrastOnDarkestPanel, lightContrastOnTaskbar, darkText.R, darkText.G, darkText.B, darkContrastOnPanel));
+                    AssertTrue(lightContrastOnDarkestPanel >= 4.5D, string.Format("{0} muss auf hellem Hintergrund mindestens 4,5:1 erreichen ({1:0.00}).", names[i], lightContrastOnDarkestPanel));
+                    AssertTrue(lightContrastOnTaskbar >= 4.5D, string.Format("{0} muss direkt auf heller Taskleiste mindestens 4,5:1 erreichen ({1:0.00}).", names[i], lightContrastOnTaskbar));
+                    AssertTrue(darkContrastOnPanel >= 4.5D, string.Format("{0} muss auf dunklem Hintergrund mindestens 4,5:1 erreichen ({1:0.00}).", names[i], darkContrastOnPanel));
+                    checks++;
+                    if (RelativeLuminance(lightText) >= RelativeLuminance(darkText))
+                    {
+                        failures++;
+                        Console.WriteLine("FAIL  Hellere Taskleiste muss dunklere Textfarbe als dunkle Taskleiste verwenden: " + names[i]);
+                    }
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // E. Alle fuenf Anzeigemodi rendern
+        // ---------------------------------------------------------------------
+        private static void TestAllDisplayModesRender()
+        {
+            Console.WriteLine();
+            Console.WriteLine("== Anzeigemodi ==");
+            int[] desktopTransparencies = new int[] { 0, 50, 100 };
+            int[] taskbarTransparencies = new int[] { 0, 50, 100 };
+
+            foreach (PopupDisplayMode mode in AllModes)
+            {
+                foreach (int transparency in desktopTransparencies)
+                {
+                    using (TrafficPopupForm form = CreateForm(mode, transparency, false, Color.Empty, 100, 96))
+                    using (Bitmap raw = RenderPopup(form))
+                    {
+                        VerifyRenderedPopup(raw, mode, transparency, false);
+                    }
+                }
+
+                foreach (int transparency in taskbarTransparencies)
+                {
+                    using (TrafficPopupForm form = CreateForm(mode, transparency, true, Color.FromArgb(243, 243, 243), 100, 96))
+                    using (Bitmap raw = RenderPopup(form))
+                    {
+                        VerifyRenderedPopup(raw, mode, transparency, true);
+                    }
+                }
+            }
+        }
+
+        private static void VerifyRenderedPopup(Bitmap raw, PopupDisplayMode mode, int transparency, bool taskbar)
+        {
+            checks++;
+            bool hasVisiblePixels = false;
+            bool hasColorAccent = false;
+            for (int y = 0; y < raw.Height && !(hasVisiblePixels && hasColorAccent); y++)
+            {
+                for (int x = 0; x < raw.Width; x++)
+                {
+                    Color pixel = raw.GetPixel(x, y);
+                    if (pixel.A > 200)
+                    {
+                        hasVisiblePixels = true;
+                    }
+
+                    if (pixel.A > 200 && ((pixel.R > 180 && pixel.G > 80 && pixel.B < 110) || (pixel.R < 150 && pixel.G > 180 && pixel.B < 170)))
+                    {
+                        hasColorAccent = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!hasVisiblePixels || !hasColorAccent || raw.GetPixel(0, 0).A != 0)
+            {
+                failures++;
+                Console.WriteLine(string.Format(
+                    "FAIL  Darstellung {0}, Taskbar={1}, {2}%: sichtbar={3}, Farbakzent={4}, EckeAlpha={5}.",
+                    mode, taskbar, transparency, hasVisiblePixels, hasColorAccent, raw.GetPixel(0, 0).A));
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // Hilfsfunktionen
+        // ---------------------------------------------------------------------
+        private static TrafficPopupForm CreateForm(PopupDisplayMode mode, int transparency, bool taskbar, Color taskbarColor, int scale, int dpi)
+        {
+            MonitorSettings settings = new MonitorSettings(
+                MonitorSettings.AutomaticAdapterId,
+                "Testadapter",
+                10D * 1024D * 1024D,
+                10D * 1024D * 1024D,
+                2D * 1024D * 1024D,
+                true,
+                true,
+                transparency,
+                "de",
+                false,
+                0,
+                0,
+                scale,
+                "08",
+                mode,
+                PopupSectionMode.Both,
+                false,
+                taskbar,
+                false,
+                PopupSectionMode.Both);
+            TrafficPopupForm form = new TrafficPopupForm(settings);
+            form.StartPosition = FormStartPosition.Manual;
+            form.Location = new Point(-4000, -4000);
+            SetField(form, "currentDpi", dpi);
+            typeof(TrafficPopupForm)
+                .GetMethod("ApplyDpiLayout", Inst, null, new Type[] { typeof(int), typeof(bool) }, null)
+                .Invoke(form, new object[] { dpi, false });
+
+            if (taskbar)
+            {
+                int thickness = (int)Math.Round(62D * dpi / 96D);
+                MethodInfo themeMethod = typeof(TrafficPopupForm).GetMethod("CreateTaskbarVisualThemeFromColor", StaticFlags);
+                TaskbarVisualTheme theme = (TaskbarVisualTheme)themeMethod.Invoke(null, new object[] { taskbarColor, (byte)34 });
+                TaskbarIntegrationSnapshot snapshot = new TaskbarIntegrationSnapshot();
+                snapshot.Edge = AppBarEdge.Bottom;
+                snapshot.Bounds = new Rectangle(0, 900, 1800, thickness);
+                snapshot.ScreenBounds = new Rectangle(0, 0, 1800, 900 + thickness);
+                snapshot.OccupiedBounds = new Rectangle[0];
+                snapshot.Theme = theme;
+                InvokeInstance(form, "AttachTaskbarSnapshot", snapshot);
+            }
+
+            return form;
+        }
+
+        private static Bitmap RenderPopup(TrafficPopupForm form)
+        {
+            Bitmap raw = new Bitmap(form.ClientSize.Width, form.ClientSize.Height, PixelFormat.Format32bppArgb);
+            using (Graphics graphics = Graphics.FromImage(raw))
+            {
+                graphics.Clear(Color.Transparent);
+                typeof(TrafficPopupForm).GetMethod("RenderPopupSurface", Inst).Invoke(form, new object[] { graphics });
+            }
+
+            return raw;
+        }
+
+        private static Label GetLabel(TrafficPopupForm form, string fieldName)
+        {
+            return (Label)GetField(form, fieldName);
+        }
+
+        private static object GetField(object target, string name)
+        {
+            FieldInfo field = target.GetType().GetField(name, Inst);
+            if (field == null)
+            {
+                throw new MissingFieldException(target.GetType().FullName, name);
+            }
+
+            return field.GetValue(target);
+        }
+
+        private static void SetField(object target, string name, object value)
+        {
+            FieldInfo field = target.GetType().GetField(name, Inst);
+            if (field == null)
+            {
+                throw new MissingFieldException(target.GetType().FullName, name);
+            }
+
+            field.SetValue(target, value);
+        }
+
+        private static object InvokeInstance(object target, string name, params object[] arguments)
+        {
+            MethodInfo method = target.GetType().GetMethod(name, Inst);
+            if (method == null)
+            {
+                throw new MissingMethodException(target.GetType().FullName, name);
+            }
+
+            return method.Invoke(target, arguments);
+        }
+
+        private static double GetContrastRatio(Color foreground, Color background)
+        {
+            double first = RelativeLuminance(foreground);
+            double second = RelativeLuminance(background);
+            double lighter = Math.Max(first, second);
+            double darker = Math.Min(first, second);
+            return (lighter + 0.05D) / (darker + 0.05D);
+        }
+
+        private static double RelativeLuminance(Color color)
+        {
+            double red = LinearizeColorChannel(color.R);
+            double green = LinearizeColorChannel(color.G);
+            double blue = LinearizeColorChannel(color.B);
+            return (0.2126D * red) + (0.7152D * green) + (0.0722D * blue);
+        }
+
+        private static double LinearizeColorChannel(int channel)
+        {
+            double value = channel / 255D;
+            return value <= 0.03928D ? value / 12.92D : Math.Pow((value + 0.055D) / 1.055D, 2.4D);
+        }
+
+        private static string FindRepoRoot()
+        {
+            string directory = System.IO.Path.GetDirectoryName(typeof(PopupDisplayTests).Assembly.Location);
+            for (int i = 0; i < 6 && !string.IsNullOrEmpty(directory); i++)
+            {
+                if (System.IO.File.Exists(System.IO.Path.Combine(directory, "src", "TrafficPopupForm.Appearance.cs")))
+                {
+                    return directory;
+                }
+
+                directory = System.IO.Path.GetDirectoryName(directory);
+            }
+
+            throw new System.IO.DirectoryNotFoundException("Projektwurzel mit src\\TrafficPopupForm.Appearance.cs nicht gefunden.");
+        }
+
+        private static void AssertEqual(int expected, int actual, string message)
+        {
+            checks++;
+            if (expected != actual)
+            {
+                failures++;
+                Console.WriteLine("FAIL  " + message + " Erwartet=" + expected + " Tatsaechlich=" + actual);
+            }
+        }
+
+        private static void AssertEqual(bool expected, bool actual, string message)
+        {
+            checks++;
+            if (expected != actual)
+            {
+                failures++;
+                Console.WriteLine("FAIL  " + message + " Erwartet=" + expected + " Tatsaechlich=" + actual);
+            }
+        }
+
+        private static void AssertTrue(bool condition, string message)
+        {
+            checks++;
+            if (!condition)
+            {
+                failures++;
+                Console.WriteLine("FAIL  " + message);
+            }
+        }
+    }
+}
