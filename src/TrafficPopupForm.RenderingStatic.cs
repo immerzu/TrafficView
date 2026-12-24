@@ -38,6 +38,7 @@ namespace TrafficView
             }
 
             this.RenderStaticMeterBase(graphics);
+            this.MarkTaskbarBackgroundRendered();
         }
 
         private void RenderScaledTaskbarBackgroundLayer(Graphics graphics, byte backgroundAlpha)

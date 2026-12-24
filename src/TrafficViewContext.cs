@@ -45,6 +45,10 @@ namespace TrafficView
         private readonly ToolStripMenuItem exitItem;
         private readonly ContextMenuStrip sharedMenu;
         private readonly Timer sharedMenuDismissGuard;
+        private readonly LowLevelHookProc sharedMenuMouseHookProc;
+        private readonly LowLevelHookProc sharedMenuKeyboardHookProc;
+        private IntPtr sharedMenuMouseHookHandle;
+        private IntPtr sharedMenuKeyboardHookHandle;
         private bool sharedMenuDismissGuardArmed;
         private readonly Icon notifyIconHandle;
         private readonly Image companyLogoImage;
@@ -86,6 +90,8 @@ namespace TrafficView
             this.sharedMenuDismissGuard = new Timer();
             this.sharedMenuDismissGuard.Interval = 30;
             this.sharedMenuDismissGuard.Tick += this.SharedMenuDismissGuard_Tick;
+            this.sharedMenuMouseHookProc = this.SharedMenuMouseHookProc;
+            this.sharedMenuKeyboardHookProc = this.SharedMenuKeyboardHookProc;
             this.sharedMenu.RenderMode = ToolStripRenderMode.Professional;
             this.sharedMenu.Renderer = new TrafficViewMenuRenderer();
             this.sharedMenu.ShowImageMargin = false;
@@ -245,6 +251,7 @@ namespace TrafficView
             this.notifyIcon.Dispose();
             this.sharedMenuDismissGuard.Stop();
             this.sharedMenuDismissGuard.Dispose();
+            this.UninstallSharedMenuInputHooks();
             this.sharedMenu.Dispose();
             if (this.companyLogoImage != null)
             {

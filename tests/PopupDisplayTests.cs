@@ -501,37 +501,62 @@ namespace TrafficView
             MethodInfo createThemeMethod = typeof(TrafficPopupForm).GetMethod("CreateTaskbarVisualThemeFromColor", StaticFlags);
             TaskbarVisualTheme lightTheme = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(245, 232, 210), (byte)34 });
             TaskbarVisualTheme darkTheme = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(32, 32, 32), (byte)34 });
-            TaskbarVisualTheme slightNoise = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(249, 234, 214), (byte)34 });
+            TaskbarVisualTheme stepOneTheme = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(249, 234, 214), (byte)34 });
+            TaskbarVisualTheme stepTwoTheme = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(253, 236, 218), (byte)34 });
 
             AssertTrue(!(bool)themeChangedMethod.Invoke(null, new object[] { lightTheme, lightTheme }), "Gleiches Taskleisten-Thema darf keinen Neuaufbau ausloesen.");
-            AssertTrue(!(bool)themeChangedMethod.Invoke(null, new object[] { lightTheme, slightNoise }), "Kleine Abtastschwankung (<=4 Kanaele) darf keinen Neuaufbau ausloesen.");
+            AssertTrue(!(bool)themeChangedMethod.Invoke(null, new object[] { lightTheme, stepOneTheme }), "Kleine Abtastschwankung (<=4 Kanaele) darf keinen Neuaufbau ausloesen.");
+            AssertTrue(!(bool)themeChangedMethod.Invoke(null, new object[] { stepOneTheme, stepTwoTheme }), "Zwei aufeinanderfolgende kleine Schritte liegen einzeln unter der Toleranz.");
+            AssertTrue((bool)themeChangedMethod.Invoke(null, new object[] { lightTheme, stepTwoTheme }), "Kumulierte Abweichung zur gerenderten Flaeche (>=8 Kanaele) muss erkannt werden.");
             AssertTrue((bool)themeChangedMethod.Invoke(null, new object[] { lightTheme, darkTheme }), "Themenwechsel hell -> dunkel muss Neuaufbau ausloesen.");
 
             using (TrafficPopupForm form = CreateForm(PopupDisplayMode.MiniGraph, 50, true, Color.FromArgb(245, 232, 210), 100, 96))
             {
-                // Nach dem ersten Anhaengen ist die statische Ebene frisch gebaut.
+                // Tatsaechlichen gerenderten Hintergrundzustand als Vergleichsbasis setzen.
+                using (Bitmap initial = RenderPopup(form)) { }
                 SetField(form, "staticSurfaceDirty", false);
+                AssertTrue((bool)GetField(form, "hasRenderedTaskbarTheme"), "Nach dem ersten Rendern muss der gerenderte Taskleisten-Zustand bekannt sein.");
+
                 TaskbarIntegrationSnapshot sameLight = CreateSnapshot(Color.FromArgb(245, 232, 210), lightTheme);
                 InvokeInstance(form, "AttachTaskbarSnapshot", sameLight);
                 AssertTrue(!(bool)GetField(form, "staticSurfaceDirty"), "Unveraendertes Taskleisten-Thema darf die statische Ebene nicht unnoetig neu aufbauen.");
 
-                TaskbarIntegrationSnapshot noiseLight = CreateSnapshot(Color.FromArgb(249, 234, 214), slightNoise);
-                InvokeInstance(form, "AttachTaskbarSnapshot", noiseLight);
-                AssertTrue(!(bool)GetField(form, "staticSurfaceDirty"), "Kleine Farbabweichung darf den statischen Cache nicht verwerfen.");
+                // Schritt 1: +4 Kanaele gegenueber dem gerenderten Stand -> noch toleriert.
+                TaskbarIntegrationSnapshot firstStep = CreateSnapshot(Color.FromArgb(249, 234, 214), stepOneTheme);
+                InvokeInstance(form, "AttachTaskbarSnapshot", firstStep);
+                AssertTrue(!(bool)GetField(form, "staticSurfaceDirty"), "Erster kleiner Schritt (+4) darf den Cache noch nicht verwerfen.");
+                AssertEqual((int)lightTheme.TaskbarColor.R, (int)((TaskbarVisualTheme)GetField(form, "renderedTaskbarTheme")).TaskbarColor.R, "Vergleichsbasis bleibt der gerenderte Stand, nicht der letzte Messwert.");
 
+                // Schritt 2: erneut +4 gegenueber Schritt 1, aber +8 gegenueber dem gerenderten Stand.
+                // Die alte Logik verglich Schritt 2 mit Schritt 1 und verpasste den kumulierten Fehler.
+                TaskbarIntegrationSnapshot secondStep = CreateSnapshot(Color.FromArgb(253, 236, 218), stepTwoTheme);
+                InvokeInstance(form, "AttachTaskbarSnapshot", secondStep);
+                AssertTrue((bool)GetField(form, "staticSurfaceDirty"), "Kumulierte kleine Farbaenderung (+8 gegenueber gerendertem Stand) muss Cache invalidieren.");
+
+                // Neuaufbau mit dem aktuellen Zustand aktualisiert die Vergleichsbasis.
+                using (Bitmap rebuilt = RenderPopup(form)) { }
+                SetField(form, "staticSurfaceDirty", false);
+                TaskbarVisualTheme renderedAfterRebuild = (TaskbarVisualTheme)GetField(form, "renderedTaskbarTheme");
+                AssertEqual(253, (int)renderedAfterRebuild.TaskbarColor.R, "Nach Neuaufbau ist der neue Zustand die gerenderte Vergleichsbasis.");
+
+                // Mehrfach fehlgeschlagener Farbabgriff (leere/ungueltige Flaeche) muss das
+                // zuletzt gueltige Thema behalten und darf nicht dunkel zurueckfallen.
+                MethodInfo createTaskbarTheme = typeof(TrafficPopupForm).GetMethod("CreateTaskbarVisualTheme", Inst);
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    TaskbarVisualTheme retainedTheme = (TaskbarVisualTheme)createTaskbarTheme.Invoke(
+                        form,
+                        new object[] { Rectangle.Empty, new Rectangle[0] });
+                    AssertEqual((int)stepTwoTheme.TaskbarColor.R, (int)retainedTheme.TaskbarColor.R, "Fehlgeschlagener Abgriff " + (attempt + 1) + ": zuletzt gueltiges Thema R bleibt erhalten.");
+                    AssertEqual((int)stepTwoTheme.TaskbarColor.G, (int)retainedTheme.TaskbarColor.G, "Fehlgeschlagener Abgriff " + (attempt + 1) + ": zuletzt gueltiges Thema G bleibt erhalten.");
+                    AssertEqual((int)stepTwoTheme.TaskbarColor.B, (int)retainedTheme.TaskbarColor.B, "Fehlgeschlagener Abgriff " + (attempt + 1) + ": zuletzt gueltiges Thema B bleibt erhalten.");
+                }
+
+                // Wiederherstellung nach Fehlern: naechster gueltiger dunkler Messwert wird
+                // gegen die gerenderte helle Flaeche verglichen und loest Neuaufbau aus.
                 TaskbarIntegrationSnapshot changedDark = CreateSnapshot(Color.FromArgb(32, 32, 32), darkTheme);
                 InvokeInstance(form, "AttachTaskbarSnapshot", changedDark);
-                AssertTrue((bool)GetField(form, "staticSurfaceDirty"), "Themenwechsel muss die feste Hintergrundebene als veraltet markieren.");
-
-                // Fehlgeschlagener Farbabgriff (ungueltige/leere Flaeche) muss das zuletzt
-                // gueltige Thema behalten und nicht auf die dunkle DWM-Fallbackfarbe springen.
-                object retained = typeof(TrafficPopupForm)
-                    .GetMethod("CreateTaskbarVisualTheme", Inst)
-                    .Invoke(form, new object[] { Rectangle.Empty, new Rectangle[0] });
-                TaskbarVisualTheme retainedTheme = (TaskbarVisualTheme)retained;
-                AssertEqual((int)darkTheme.TaskbarColor.R, (int)retainedTheme.TaskbarColor.R, "Fehlgeschlagener Abgriff: bisheriges Taskleisten-Thema R bleibt erhalten.");
-                AssertEqual((int)darkTheme.TaskbarColor.G, (int)retainedTheme.TaskbarColor.G, "Fehlgeschlagener Abgriff: bisheriges Taskleisten-Thema G bleibt erhalten.");
-                AssertEqual((int)darkTheme.TaskbarColor.B, (int)retainedTheme.TaskbarColor.B, "Fehlgeschlagener Abgriff: bisheriges Taskleisten-Thema B bleibt erhalten.");
+                AssertTrue((bool)GetField(form, "staticSurfaceDirty"), "Wiederhergestellter dunkler Messwert muss gegenueber gerenderter heller Flaeche invalidieren.");
             }
         }
 

@@ -117,6 +117,13 @@ namespace TrafficView
             this.EnsureTopMostPlacement(activateWindow);
         }
 
+        // Tatsaechlich zuletzt gerenderter Taskleisten-Hintergrundzustand. Die
+        // Cache-Invalidierung vergleicht neue Messwerte mit diesem gerenderten Stand,
+        // nicht nur mit dem unmittelbar vorherigen Messwert; so werden auch kumulierte
+        // kleine Farbaenderungen erkannt.
+        private bool hasRenderedTaskbarTheme;
+        private TaskbarVisualTheme renderedTaskbarTheme;
+
         /// <summary>
         /// Bindet einen erfassten Taskbar-Snapshot an das Overlay (DUP-046): Anker,
         /// Host-Bindung und DPI-/Dicken-Refresh an einer Stelle.
@@ -129,10 +136,9 @@ namespace TrafficView
             }
 
             this.TrackTaskbarLocalZOrderAnchor(snapshot);
-            TaskbarIntegrationSnapshot previousSnapshot = this.activeTaskbarSnapshot;
             this.activeTaskbarSnapshot = snapshot;
-            if (previousSnapshot != null &&
-                HasTaskbarVisualThemeChanged(previousSnapshot.Theme, snapshot.Theme))
+            if (this.hasRenderedTaskbarTheme &&
+                HasTaskbarVisualThemeChanged(this.renderedTaskbarTheme, snapshot.Theme))
             {
                 // Die feste Hintergrundebene enthaelt die aus der Taskleistenfarbe
                 // abgeleiteten Flaechen. Aendert sich das Taskleisten-Thema (z. B.
@@ -147,6 +153,22 @@ namespace TrafficView
             {
                 this.ApplyDpiLayout(this.currentDpi, false);
             }
+        }
+
+        private void MarkTaskbarBackgroundRendered()
+        {
+            if (!this.IsTaskbarIntegrationActive() || this.activeTaskbarSnapshot == null)
+            {
+                return;
+            }
+
+            this.renderedTaskbarTheme = this.activeTaskbarSnapshot.Theme;
+            this.hasRenderedTaskbarTheme = true;
+        }
+
+        private void ResetRenderedTaskbarTheme()
+        {
+            this.hasRenderedTaskbarTheme = false;
         }
 
         private static bool HasTaskbarVisualThemeChanged(TaskbarVisualTheme previous, TaskbarVisualTheme current)
@@ -199,6 +221,7 @@ namespace TrafficView
                 {
                     this.ApplyTaskbarHostBinding(IntPtr.Zero);
                     this.activeTaskbarSnapshot = null;
+                    this.ResetRenderedTaskbarTheme();
                     this.taskbarNoSpaceMessageShown = false;
                     this.taskbarIntegrationStickyRightOnlySection = false;
                     this.SetTaskbarIntegrationForcedRightOnly(false);

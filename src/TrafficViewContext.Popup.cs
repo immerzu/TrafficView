@@ -23,15 +23,153 @@ namespace TrafficView
             this.ApplyMenuRoundedRegion();
             this.sharedMenuDismissGuardArmed = false;
             this.sharedMenuDismissGuard.Stop();
-            this.sharedMenuDismissGuard.Start();
+            this.InstallSharedMenuInputHooks();
+            if (this.sharedMenuMouseHookHandle == IntPtr.Zero ||
+                this.sharedMenuKeyboardHookHandle == IntPtr.Zero)
+            {
+                // Nur falls ein System-Hook nicht gesetzt werden kann, greift der
+                // bisherige Polling-Waechter als Rueckfallebene.
+                this.sharedMenuDismissGuard.Start();
+            }
         }
 
         private void Menu_Closed(object sender, ToolStripDropDownClosedEventArgs e)
         {
             this.sharedMenuDismissGuard.Stop();
             this.sharedMenuDismissGuardArmed = false;
+            this.UninstallSharedMenuInputHooks();
             this.sharedMenuOpenSource = SharedMenuOpenSource.None;
             this.popupForm.ResumeTopMostEnforcement(false);
+        }
+
+        private void InstallSharedMenuInputHooks()
+        {
+            if (this.sharedMenuMouseHookHandle == IntPtr.Zero)
+            {
+                try
+                {
+                    this.sharedMenuMouseHookHandle = SetWindowsHookEx(
+                        WhMouseLl,
+                        this.sharedMenuMouseHookProc,
+                        GetModuleHandle(null),
+                        0);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.WarnOnce("tray-menu-mouse-hook-install-failed", "Maus-Hook fuer das Tray-Menue konnte nicht installiert werden.", ex);
+                }
+            }
+
+            if (this.sharedMenuKeyboardHookHandle == IntPtr.Zero)
+            {
+                try
+                {
+                    this.sharedMenuKeyboardHookHandle = SetWindowsHookEx(
+                        WhKeyboardLl,
+                        this.sharedMenuKeyboardHookProc,
+                        GetModuleHandle(null),
+                        0);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.WarnOnce("tray-menu-keyboard-hook-install-failed", "Tastatur-Hook fuer das Tray-Menue konnte nicht installiert werden.", ex);
+                }
+            }
+
+            if (this.sharedMenuMouseHookHandle == IntPtr.Zero || this.sharedMenuKeyboardHookHandle == IntPtr.Zero)
+            {
+                AppLog.WarnOnce("tray-menu-hooks-fallback", "Tray-Menue verwendet die Polling-Rueckfallebene, weil ein Eingabe-Hook nicht verfuegbar ist.");
+            }
+        }
+
+        private void UninstallSharedMenuInputHooks()
+        {
+            if (this.sharedMenuMouseHookHandle != IntPtr.Zero)
+            {
+                UnhookWindowsHookEx(this.sharedMenuMouseHookHandle);
+                this.sharedMenuMouseHookHandle = IntPtr.Zero;
+            }
+
+            if (this.sharedMenuKeyboardHookHandle != IntPtr.Zero)
+            {
+                UnhookWindowsHookEx(this.sharedMenuKeyboardHookHandle);
+                this.sharedMenuKeyboardHookHandle = IntPtr.Zero;
+            }
+        }
+
+        private IntPtr SharedMenuMouseHookProc(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            try
+            {
+                if (nCode >= 0 && this.sharedMenu != null && this.sharedMenu.Visible)
+                {
+                    int message = wParam.ToInt32();
+                    if (message == WmLeftButtonDown ||
+                        message == WmRightButtonDown ||
+                        message == WmMiddleButtonDown ||
+                        message == WmXButtonDown)
+                    {
+                        LowLevelMouseHookData hookData = (LowLevelMouseHookData)Marshal.PtrToStructure(lParam, typeof(LowLevelMouseHookData));
+                        Point screenPoint = new Point(hookData.Point.X, hookData.Point.Y);
+                        bool cursorOverMenu = this.IsPointOverOpenSharedMenu(screenPoint);
+                        if (ShouldDismissSharedMenu(false, true, true, cursorOverMenu))
+                        {
+                            // Low-Level-Hook nur waehrend der Menueanzeige: erfasst jeden
+                            // Maustastendruck, auch sehr kurze Klicks zwischen Timerabfragen.
+                            this.RequestSharedMenuClose(ToolStripDropDownCloseReason.AppClicked);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce("tray-menu-mouse-hook-failed", "Maus-Hook des Tray-Menues konnte ein Ereignis nicht verarbeiten.", ex);
+            }
+
+            return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+        }
+
+        private IntPtr SharedMenuKeyboardHookProc(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            try
+            {
+                if (nCode >= 0 && this.sharedMenu != null && this.sharedMenu.Visible)
+                {
+                    int message = wParam.ToInt32();
+                    if (message == WmKeyDown || message == WmSysKeyDown)
+                    {
+                        LowLevelKeyboardHookData hookData = (LowLevelKeyboardHookData)Marshal.PtrToStructure(lParam, typeof(LowLevelKeyboardHookData));
+                        if (hookData.VirtualKeyCode == VkEscape && ShouldDismissSharedMenu(true, false, true, false))
+                        {
+                            this.RequestSharedMenuClose(ToolStripDropDownCloseReason.Keyboard);
+                            return new IntPtr(1);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce("tray-menu-keyboard-hook-failed", "Tastatur-Hook des Tray-Menues konnte ein Ereignis nicht verarbeiten.", ex);
+            }
+
+            return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+        }
+
+        private void RequestSharedMenuClose(ToolStripDropDownCloseReason reason)
+        {
+            if (!this.TryBeginInvokePopupForm(new Action(delegate
+            {
+                if (this.sharedMenu != null && this.sharedMenu.Visible)
+                {
+                    this.sharedMenu.Close(reason);
+                }
+            })))
+            {
+                if (this.sharedMenu != null && this.sharedMenu.Visible)
+                {
+                    this.sharedMenu.Close(reason);
+                }
+            }
         }
 
         private void SharedMenuDismissGuard_Tick(object sender, EventArgs e)
@@ -143,6 +281,50 @@ namespace TrafficView
 
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int virtualKey);
+
+        private const int WhMouseLl = 14;
+        private const int WhKeyboardLl = 13;
+        private const int WmKeyDown = 0x0100;
+        private const int WmSysKeyDown = 0x0104;
+        private const int WmLeftButtonDown = 0x0201;
+        private const int WmRightButtonDown = 0x0204;
+        private const int WmMiddleButtonDown = 0x0207;
+        private const int WmXButtonDown = 0x020B;
+        private const uint VkEscape = 0x1B;
+
+        private delegate IntPtr LowLevelHookProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LowLevelMouseHookData
+        {
+            public NativePoint Point;
+            public uint MouseData;
+            public uint Flags;
+            public uint Time;
+            public UIntPtr ExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LowLevelKeyboardHookData
+        {
+            public uint VirtualKeyCode;
+            public uint ScanCode;
+            public uint Flags;
+            public uint Time;
+            public UIntPtr ExtraInfo;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr SetWindowsHookEx(int hookId, LowLevelHookProc callback, IntPtr moduleHandle, uint threadId);
+
+        [DllImport("user32.dll")]
+        private static extern bool UnhookWindowsHookEx(IntPtr hookHandle);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr CallNextHookEx(IntPtr hookHandle, int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+        private static extern IntPtr GetModuleHandle(string moduleName);
 
         private void ToggleItem_Click(object sender, EventArgs e)
         {

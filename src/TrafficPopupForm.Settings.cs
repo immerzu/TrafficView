@@ -82,6 +82,7 @@ namespace TrafficView
             if (!this.settings.TaskbarIntegrationEnabled)
             {
                 this.activeTaskbarSnapshot = null;
+                this.ResetRenderedTaskbarTheme();
                 this.taskbarNoSpaceMessageShown = false;
                 this.taskbarIntegrationForceRightOnlySection = false;
                 this.taskbarIntegrationStickyRightOnlySection = false;
