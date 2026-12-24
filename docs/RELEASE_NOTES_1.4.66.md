@@ -45,7 +45,12 @@
 ## Praxis und Grenzen
 
 - 5-Minuten-Dauerbetrieb der finalen 1.4.66 unter StartAllBack ohne synthetische Eingaben:
-  `01_Ausgabe\Nachweis_1.4.66\Dauerbetrieb_1.4.66.csv`.
+  `01_Ausgabe\Nachweis_1.4.66\Dauerbetrieb_1.4.66.csv`: 30 Messpunkte über 300,4 s, durchgehend
+  `alive=True`, `responding=True`; CPU-Gesamtzeit Delta 14,171 s → 4,717 % eines Kerns
+  (47,17 ms/s), Working Set 64,59–71,83 MB (Mittel 67,32 MB), Private 41,63–45,70 MB
+  (Mittel 42,83 MB). Ein erster Startversuch wurde durch eine laufende Nutzerinstanz 1.4.65
+  blockiert und als `Dauerbetrieb_1.4.66_blockiert_durch_laufende_1.4.65.csv` dokumentiert;
+  nach Freigabe des Mutex lief die Messung vollständig. Keine dauerhaften Hooks/Timer.
 - Echte StartAllBack-Aufnahme der finalen 1.4.66: `StartAllBack_echt\1.4.66_Transparenz50_1x.png`
   und `_3x.png`; Erscheinungsbild unverändert zu 1.4.65.
 - Die physische Escape-Weiterleitung an eine fremde Anwendung wurde nicht mit synthetischen
