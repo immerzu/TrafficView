@@ -503,6 +503,15 @@ namespace TrafficView
             TaskbarVisualTheme darkTheme = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(32, 32, 32), (byte)34 });
             TaskbarVisualTheme stepOneTheme = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(249, 234, 214), (byte)34 });
             TaskbarVisualTheme stepTwoTheme = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(253, 236, 218), (byte)34 });
+            TaskbarVisualTheme darkEdgeTheme = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(138, 138, 138), (byte)34 });
+            TaskbarVisualTheme lightEdgeTheme = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(142, 142, 142), (byte)34 });
+
+            AssertTrue(!TrafficPopupForm.IsLightTaskbarColor(Color.FromArgb(138, 138, 138)), "RGB(138,138,138) liegt unter der Helligkeitsgrenze (dunkel).");
+            AssertTrue(TrafficPopupForm.IsLightTaskbarColor(Color.FromArgb(142, 142, 142)), "RGB(142,142,142) liegt ueber der Helligkeitsgrenze (hell).");
+            AssertTrue((bool)themeChangedMethod.Invoke(null, new object[] { darkEdgeTheme, lightEdgeTheme }),
+                "Wechsel der Hell-/Dunkel-Klassifizierung muss trotz Kanalabweichung 4 < Toleranz 8 invalidieren.");
+            AssertTrue((bool)themeChangedMethod.Invoke(null, new object[] { lightEdgeTheme, darkEdgeTheme }),
+                "Wechsel hell -> dunkel an der Helligkeitsgrenze muss invalidieren.");
 
             AssertTrue(!(bool)themeChangedMethod.Invoke(null, new object[] { lightTheme, lightTheme }), "Gleiches Taskleisten-Thema darf keinen Neuaufbau ausloesen.");
             AssertTrue(!(bool)themeChangedMethod.Invoke(null, new object[] { lightTheme, stepOneTheme }), "Kleine Abtastschwankung (<=4 Kanaele) darf keinen Neuaufbau ausloesen.");
@@ -558,6 +567,19 @@ namespace TrafficView
                 InvokeInstance(form, "AttachTaskbarSnapshot", changedDark);
                 AssertTrue((bool)GetField(form, "staticSurfaceDirty"), "Wiederhergestellter dunkler Messwert muss gegenueber gerenderter heller Flaeche invalidieren.");
             }
+
+            // Praxisnaher Ebenenabgleich an der Helligkeitsgrenze: statisch gerendert wurde
+            // dunkel (138), dynamische Ebene wuerde nach neuem Snapshot hell (142) liefern.
+            using (TrafficPopupForm edgeForm = CreateForm(PopupDisplayMode.MiniGraph, 50, true, Color.FromArgb(138, 138, 138), 100, 96))
+            {
+                using (Bitmap baseline = RenderPopup(edgeForm)) { }
+                SetField(edgeForm, "staticSurfaceDirty", false);
+                AssertTrue(!(bool)InvokeInstance(edgeForm, "IsLightTaskbarSurface"), "Gerenderter Ausgangszustand an der Grenze ist dunkel.");
+                TaskbarIntegrationSnapshot crossing = CreateSnapshot(Color.FromArgb(142, 142, 142), lightEdgeTheme);
+                InvokeInstance(edgeForm, "AttachTaskbarSnapshot", crossing);
+                AssertTrue((bool)InvokeInstance(edgeForm, "IsLightTaskbarSurface"), "Neuer Zustand an der Grenze ist hell.");
+                AssertTrue((bool)GetField(edgeForm, "staticSurfaceDirty"), "Statische und dynamische Ebene duerfen nach Grenzueberschreitung nicht auseinanderlaufen.");
+            }
         }
 
         // ---------------------------------------------------------------------
@@ -572,6 +594,8 @@ namespace TrafficView
             AssertTrue(!TrafficViewContext.ShouldDismissSharedMenu(false, true, false, false), "Noch gehaltene Oeffnungs-Taste darf nicht sofort schliessen.");
             AssertTrue(!TrafficViewContext.ShouldDismissSharedMenu(false, false, true, false), "Ohne gedrueckte Maustaste bleibt das Menue offen.");
             AssertTrue(TrafficViewContext.ShouldDismissSharedMenu(true, false, false, true), "Escape muss das Menue schliessen.");
+            AssertTrue(TrafficViewContext.ShouldSuppressSharedMenuEscape(true), "Escape darf geschluckt werden, wenn das TrafficView-Menue den Eingabekontext besitzt.");
+            AssertTrue(!TrafficViewContext.ShouldSuppressSharedMenuEscape(false), "Escape einer fremden aktiven Anwendung darf nicht geschluckt werden.");
 
             Rectangle iconRect = new Rectangle(1840, 1340, 32, 32);
             Point anchored = TrafficViewContext.ResolveTrayContextMenuAnchorPoint(true, iconRect, new Point(10, 10));

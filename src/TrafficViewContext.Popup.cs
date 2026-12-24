@@ -42,6 +42,20 @@ namespace TrafficView
             this.popupForm.ResumeTopMostEnforcement(false);
         }
 
+        private void CleanupSharedMenuAfterShowFailure()
+        {
+            // Fehler-/Abbruchpfad: falls Show() nach Menu_Opening abbricht, duerfen weder
+            // Eingabe-Hooks noch Timer oder TopMost-Pause aktiv zurueckbleiben.
+            this.sharedMenuDismissGuard.Stop();
+            this.sharedMenuDismissGuardArmed = false;
+            this.UninstallSharedMenuInputHooks();
+            if (this.sharedMenuOpenSource != SharedMenuOpenSource.None)
+            {
+                this.sharedMenuOpenSource = SharedMenuOpenSource.None;
+                this.popupForm.ResumeTopMostEnforcement(false);
+            }
+        }
+
         private void InstallSharedMenuInputHooks()
         {
             if (this.sharedMenuMouseHookHandle == IntPtr.Zero)
@@ -141,8 +155,16 @@ namespace TrafficView
                         LowLevelKeyboardHookData hookData = (LowLevelKeyboardHookData)Marshal.PtrToStructure(lParam, typeof(LowLevelKeyboardHookData));
                         if (hookData.VirtualKeyCode == VkEscape && ShouldDismissSharedMenu(true, false, true, false))
                         {
+                            // Eigenes Menue immer schliessen; Escape aber nur dann
+                            // schlucken, wenn das TrafficView-Menue (oder sein Popup-Owner)
+                            // tatsaechlich den Eingabekontext besitzt. Bei einer anderen
+                            // aktiven Anwendung wird die Taste unveraendert weitergereicht.
+                            bool ownsInputContext = this.IsSharedMenuInputContextActive();
                             this.RequestSharedMenuClose(ToolStripDropDownCloseReason.Keyboard);
-                            return new IntPtr(1);
+                            if (ShouldSuppressSharedMenuEscape(ownsInputContext))
+                            {
+                                return new IntPtr(1);
+                            }
                         }
                     }
                 }
@@ -153,6 +175,74 @@ namespace TrafficView
             }
 
             return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+        }
+
+        private bool IsSharedMenuInputContextActive()
+        {
+            if (this.sharedMenu == null || !this.sharedMenu.Visible)
+            {
+                return false;
+            }
+
+            IntPtr foregroundWindow = GetForegroundWindow();
+            if (foregroundWindow == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            if (this.IsSharedMenuDropDownWindow(foregroundWindow))
+            {
+                return true;
+            }
+
+            // Beim Aufruf ueber die integrierte Anzeige kann deren Popupfenster aktiv
+            // bleiben, waehrend das Menue als sein Dropdown laeuft.
+            return this.popupForm != null &&
+                !this.popupForm.IsDisposed &&
+                foregroundWindow == this.popupForm.Handle;
+        }
+
+        private bool IsSharedMenuDropDownWindow(IntPtr windowHandle)
+        {
+            if (this.sharedMenu != null &&
+                this.sharedMenu.IsHandleCreated &&
+                (windowHandle == this.sharedMenu.Handle || IsChild(this.sharedMenu.Handle, windowHandle)))
+            {
+                return true;
+            }
+
+            foreach (ToolStripItem item in this.sharedMenu.Items)
+            {
+                ToolStripDropDownItem dropDownItem = item as ToolStripDropDownItem;
+                if (dropDownItem != null && dropDownItem.HasDropDownItems && this.IsDropDownWindow(dropDownItem, windowHandle))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsDropDownWindow(ToolStripDropDownItem item, IntPtr windowHandle)
+        {
+            ToolStripDropDown dropDown = item.DropDown;
+            if (dropDown != null &&
+                dropDown.IsHandleCreated &&
+                (windowHandle == dropDown.Handle || IsChild(dropDown.Handle, windowHandle)))
+            {
+                return true;
+            }
+
+            foreach (ToolStripItem child in item.DropDownItems)
+            {
+                ToolStripDropDownItem childDropDownItem = child as ToolStripDropDownItem;
+                if (childDropDownItem != null && childDropDownItem.HasDropDownItems && this.IsDropDownWindow(childDropDownItem, windowHandle))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void RequestSharedMenuClose(ToolStripDropDownCloseReason reason)
@@ -206,6 +296,13 @@ namespace TrafficView
                 // Escape. Der Waechter schliesst dann zuverlaessig, ohne Klicks zu schlucken.
                 this.sharedMenu.Close(ToolStripDropDownCloseReason.AppClicked);
             }
+        }
+
+        internal static bool ShouldSuppressSharedMenuEscape(bool menuOwnsInputContext)
+        {
+            // Nur wenn das TrafficView-Menue selbst den Eingabekontext besitzt, darf
+            // Escape geschluckt werden; fremde Anwendungen behalten ihre Taste.
+            return menuOwnsInputContext;
         }
 
         internal static bool ShouldDismissSharedMenu(
@@ -322,6 +419,12 @@ namespace TrafficView
 
         [DllImport("user32.dll")]
         private static extern IntPtr CallNextHookEx(IntPtr hookHandle, int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern bool IsChild(IntPtr parentHandle, IntPtr childHandle);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
         private static extern IntPtr GetModuleHandle(string moduleName);
@@ -440,7 +543,15 @@ namespace TrafficView
             }
 
             this.sharedMenuOpenSource = SharedMenuOpenSource.OverlayLeftClick;
-            this.sharedMenu.Show(Cursor.Position);
+            try
+            {
+                this.sharedMenu.Show(Cursor.Position);
+            }
+            catch
+            {
+                this.CleanupSharedMenuAfterShowFailure();
+                throw;
+            }
         }
 
         private void ShowSharedMenuFromTrayRightClick()
@@ -456,7 +567,15 @@ namespace TrafficView
             }
 
             this.sharedMenuOpenSource = SharedMenuOpenSource.TrayRightClick;
-            this.sharedMenu.Show(this.GetTrayContextMenuAnchorPoint(fallbackPosition));
+            try
+            {
+                this.sharedMenu.Show(this.GetTrayContextMenuAnchorPoint(fallbackPosition));
+            }
+            catch
+            {
+                this.CleanupSharedMenuAfterShowFailure();
+                throw;
+            }
         }
 
         private Point GetTrayContextMenuAnchorPoint(Point fallbackPosition)

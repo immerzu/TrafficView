@@ -173,6 +173,16 @@ namespace TrafficView
 
         private static bool HasTaskbarVisualThemeChanged(TaskbarVisualTheme previous, TaskbarVisualTheme current)
         {
+            // Die statische Hintergrundebene waehlt anhand dieser Klassifizierung zwischen
+            // heller Textplatte und dunklem Zweig; auch die dynamischen Ebenen fragen
+            // IsLightTaskbarSurface() ab. Deshalb muss ein Wechsel der Hell-/Dunkel-Klasse
+            // den Cache immer invalidieren, selbst wenn jede Kanalabweichung unter der
+            // normalen Farbtoleranz liegt.
+            if (IsLightTaskbarColor(previous.TaskbarColor) != IsLightTaskbarColor(current.TaskbarColor))
+            {
+                return true;
+            }
+
             // Kleine Abtastschwankungen (z. B. Transparenzverlauf der Taskleiste) sollen
             // nicht jeden Timerzyklus einen Neuaufbau ausloesen; echte Themenwechsel sind
             // deutlich groesser.

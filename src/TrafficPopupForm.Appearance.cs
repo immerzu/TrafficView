@@ -34,7 +34,11 @@ namespace TrafficView
                 return false;
             }
 
-            Color taskbarColor = this.activeTaskbarSnapshot.Theme.TaskbarColor;
+            return IsLightTaskbarColor(this.activeTaskbarSnapshot.Theme.TaskbarColor);
+        }
+
+        internal static bool IsLightTaskbarColor(Color taskbarColor)
+        {
             return GetRelativeLuminance(taskbarColor.R, taskbarColor.G, taskbarColor.B) >= 0.55D;
         }
 
