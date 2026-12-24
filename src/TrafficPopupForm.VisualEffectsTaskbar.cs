@@ -181,10 +181,9 @@ namespace TrafficView
             {
                 if (this.IsRightSectionVisible() && meterBounds.Width > 0 && meterBounds.Height > 0)
                 {
-                    // Die klare dunkle Anzeigeflaeche ist exakt so hoch wie der Kreis und
-                    // auf derselben Hoehe wie dieser; Werte und Verlaufslinien liegen darin.
-                    top = meterBounds.Top;
-                    bottom = meterBounds.Bottom;
+                    // Die klare dunkle Anzeigeflaeche ist exakt so hoch wie der sichtbare
+                    // Kreis (nicht das groessere Meter-Rechteck) und auf derselben Hoehe.
+                    this.GetLightTaskbarTextPlateVerticalBounds(meterBounds, out top, out bottom);
                 }
                 else
                 {
@@ -201,7 +200,9 @@ namespace TrafficView
                 AlignToHalfPixel(top),
                 Math.Max(1F, right - left),
                 Math.Max(1F, bottom - top));
-            float radius = Math.Max(this.ScaleFloat(6F), Math.Min(plateBounds.Width, plateBounds.Height) * 0.16F);
+            float radius = lightTaskbarSurface
+                ? Math.Max(this.ScaleFloat(5F), Math.Min(plateBounds.Width, plateBounds.Height) * 0.12F)
+                : Math.Max(this.ScaleFloat(6F), Math.Min(plateBounds.Width, plateBounds.Height) * 0.16F);
             Color panelBackgroundColor = this.GetPanelBackgroundBaseColor();
             Color fillStartColor = lightTaskbarSurface
                 ? ApplyAlpha(BackgroundBlue, TaskbarIntegratedLightInfoPlateFillStartAlpha)

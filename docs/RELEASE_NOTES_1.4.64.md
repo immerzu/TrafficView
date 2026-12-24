@@ -27,11 +27,12 @@
 - Farbe und Verlauf der Platte: deckend (`Alpha 255`) von `BackgroundBlue` nach `MeterCenterColor`,
   ohne hellen Highlight-Schleier. Damit hat die linke Anzeige dieselbe klare dunkle Palette wie
   Kreis/Kreismitte. Kontraste der unveränderten Signalfarben: 11,80:1 / 12,84:1 / 12,24:1 / 13,64:1.
-- **Höhe exakt wie der Kreis:** Die Platte ist auf `GetDownloadMeterBounds()` begrenzt (gleiche
-  Ober- und Unterkante, Höhe = Kreisdurchmesser). Verlaufslinien und ihre weichen Enden liegen
-  vollständig innerhalb dieser Fläche; für Standard wird die Linienposition dazu innerhalb der
-  Kreishöhe gehalten. Keine Änderung an Farben, Schriften, Skins, Größenverhältnissen, Ringen
-  oder Animationen.
+- **Höhe exakt wie der sichtbare Kreis:** `GetVisibleTaskbarRingBounds` berechnet die tatsächlich
+  gezeichnete äußere Ringbegrenzung je Modus. Die Platte übernimmt deren vertikale Ausdehnung
+  und Mitte (MiniGraph-Taskleiste: sichtbarer Ring 42 px, Meter-Rechteck 48 px → Platte exakt
+  42 px, Zeilen 8..49). Verlaufslinien und ihre weichen Enden liegen vollständig innerhalb
+  dieser Fläche; für Standard wird die Linienposition dazu innerhalb der Kreishöhe gehalten.
+  Keine Änderung an Farben, Schriften, Skins, Größenverhältnissen, Ringen oder Animationen.
 - Der Bereich rechts/um den Kreis folgt weiterhin dem Transparenzregler (0/25/50/75/100 % →
   Alpha 255/191/128/64/0 im Außenbereich); Kreis und Kreismitte bleiben bis 75 % deckend.
   100 % bleibt der bisherige HUD-Modus ohne Hintergrundfläche.

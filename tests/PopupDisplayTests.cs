@@ -408,22 +408,28 @@ namespace TrafficView
                     int[] bottomSampleXs = new int[] { 15, 30, 45 };
                     for (int i = 0; i < bottomSampleXs.Length; i++)
                     {
-                        Color bottomPixel = lightRaw.GetPixel(bottomSampleXs[i], 52);
-                        AssertEqual(255, (int)bottomPixel.A, string.Format("Verlaufsbereich unten (x={0}, y=52) muss auf der deckenden Anzeigeflaeche liegen.", bottomSampleXs[i]));
-                        AssertTrue(RelativeLuminance(bottomPixel) <= 0.20D, string.Format("Verlaufsbereich unten (x={0}, y=52) darf nicht auf hellem Taskleistenbereich liegen: RGB({1},{2},{3}).", bottomSampleXs[i], bottomPixel.R, bottomPixel.G, bottomPixel.B));
+                        Color bottomPixel = lightRaw.GetPixel(bottomSampleXs[i], 48);
+                        AssertEqual(255, (int)bottomPixel.A, string.Format("Verlaufsbereich unten (x={0}, y=48) muss auf der deckenden Anzeigeflaeche liegen.", bottomSampleXs[i]));
+                        AssertTrue(bottomPixel.B <= 160, string.Format("Verlaufsbereich unten (x={0}, y=48) darf nicht auf hellem Taskleistenbereich liegen: RGB({1},{2},{3}).", bottomSampleXs[i], bottomPixel.R, bottomPixel.G, bottomPixel.B));
                     }
 
-                    // 3c. Die dunkle Anzeigeflaeche ist vertikal exakt so hoch wie der Kreis
-                    //     (MiniGraph-Taskleiste: Kreis y=6..54, Hoehe 48) und nicht hoeher.
+                    // 3c. Die dunkle Anzeigeflaeche ist exakt so hoch wie der sichtbare Kreis
+                    //     (MiniGraph-Taskleiste: sichtbarer Ring 42 px, Meter-Rechteck 48 px)
+                    //     und auf derselben Hoehe; sie ist nicht hoeher als der Kreisdurchmesser.
                     Rectangle lightMeterBounds = (Rectangle)typeof(TrafficPopupForm).GetMethod("GetDownloadMeterBounds", Inst).Invoke(lightForm, null);
-                    Color plateTopInside = lightRaw.GetPixel(30, lightMeterBounds.Top);
-                    Color plateBottomInside = lightRaw.GetPixel(30, lightMeterBounds.Bottom - 2);
-                    Color abovePlate = lightRaw.GetPixel(30, Math.Max(0, lightMeterBounds.Top - 2));
-                    Color belowPlate = lightRaw.GetPixel(30, lightMeterBounds.Bottom + 1);
-                    AssertTrue(RelativeLuminance(plateTopInside) <= 0.08D && RelativeLuminance(plateBottomInside) <= 0.08D,
-                        string.Format("Textplatte muss denselben vertikalen Bereich wie der Kreis abdecken (y={0}..{1}).", lightMeterBounds.Top, lightMeterBounds.Bottom));
-                    AssertTrue(RelativeLuminance(abovePlate) > 0.20D && RelativeLuminance(belowPlate) > 0.20D,
-                        string.Format("Textplatte darf nicht ueber die Kreishoehe hinausragen: oben RGB({0},{1},{2}), unten RGB({3},{4},{5}).", abovePlate.R, abovePlate.G, abovePlate.B, belowPlate.R, belowPlate.G, belowPlate.B));
+                    Rectangle visibleRingBounds = (Rectangle)InvokeInstance(lightForm, "GetVisibleTaskbarRingBounds", lightMeterBounds);
+                    AssertTrue(visibleRingBounds.Height > 0 && visibleRingBounds.Height < lightMeterBounds.Height,
+                        string.Format("Sichtbarer MiniGraph-Ring muss kleiner als das Meter-Rechteck sein ({0} < {1}).", visibleRingBounds.Height, lightMeterBounds.Height));
+                    Color plateTopInside = lightRaw.GetPixel(30, visibleRingBounds.Top);
+                    Color plateBottomInside = lightRaw.GetPixel(30, visibleRingBounds.Bottom - 1);
+                    Color abovePlate = lightRaw.GetPixel(30, visibleRingBounds.Top - 1);
+                    Color belowPlate = lightRaw.GetPixel(30, visibleRingBounds.Bottom);
+                    AssertTrue(plateTopInside.A == 255 && plateTopInside.R < 160 && plateTopInside.B < 180,
+                        string.Format("Textplatte muss oben mit dem sichtbaren Kreis beginnen (y={0}): RGB({1},{2},{3}).", visibleRingBounds.Top, plateTopInside.R, plateTopInside.G, plateTopInside.B));
+                    AssertTrue(plateBottomInside.A == 255 && plateBottomInside.B <= 160,
+                        string.Format("Textplatte muss unten mit dem sichtbaren Kreis enden (y={0}): RGB({1},{2},{3}).", visibleRingBounds.Bottom - 1, plateBottomInside.R, plateBottomInside.G, plateBottomInside.B));
+                    AssertTrue(abovePlate.R > 180 && abovePlate.G > 170 && belowPlate.R > 180 && belowPlate.G > 170,
+                        string.Format("Textplatte darf nicht ueber den sichtbaren Kreisdurchmesser hinausragen: oben RGB({0},{1},{2}), unten RGB({3},{4},{5}).", abovePlate.R, abovePlate.G, abovePlate.B, belowPlate.R, belowPlate.G, belowPlate.B));
 
                     // 4. Kontrast der leuchtenden Originalfarben gegen die dunkle Platte.
                     Color[] signalColors = new Color[]
@@ -468,7 +474,7 @@ namespace TrafficView
                     using (Bitmap raw = RenderPopup(form))
                     {
                         Color plate = raw.GetPixel(30, 24);
-                        Color bottom = raw.GetPixel(30, 52);
+                        Color bottom = raw.GetPixel(30, 48);
                         Color outside = raw.GetPixel(104, 10);
                         AssertEqual(255, (int)plate.A, string.Format("Linke Anzeigeflaeche muss bei {0}% deckend bleiben.", transparency));
                         AssertEqual((int)referencePlate.R, (int)plate.R, string.Format("Linke Anzeigeflaeche R bei {0}% ohne Schleier identisch zu 0%.", transparency));

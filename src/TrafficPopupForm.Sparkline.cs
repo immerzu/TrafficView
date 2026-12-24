@@ -130,11 +130,14 @@ namespace TrafficView
                 meterBounds.Height > 0)
             {
                 // Die Verlaufslinien muessen innerhalb der dunklen Anzeigeflaeche liegen,
-                // die dieselbe Hoehe wie der Kreis hat (z. B. Standard: 7 px hoch).
-                int highestTopInsidePlate = meterBounds.Bottom - height;
+                // die hoechstens so hoch wie der sichtbare Kreis ist (z. B. Standard: 7 px hoch).
+                int plateTop;
+                int plateBottom;
+                this.GetLightTaskbarTextPlateVerticalBounds(meterBounds, out plateTop, out plateBottom);
+                int highestTopInsidePlate = plateBottom - height;
                 if (top > highestTopInsidePlate)
                 {
-                    top = Math.Max(meterBounds.Top, highestTopInsidePlate);
+                    top = Math.Max(plateTop, highestTopInsidePlate);
                 }
             }
 

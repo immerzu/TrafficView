@@ -6,6 +6,63 @@ namespace TrafficView
     internal sealed partial class TrafficPopupForm
     {
 
+        /// <summary>
+        /// Aeussere sichtbare Begrenzung des Rundinstruments fuer die aktuelle Darstellung.
+        /// Die MiniGraph-/MiniSoft-Ringe liegen innerhalb des Meter-Rechtecks; die linke
+        /// Textplatte auf hellen Taskleisten darf hoechstens so hoch wie dieser sichtbare
+        /// Kreisdurchmesser sein.
+        /// </summary>
+        private Rectangle GetVisibleTaskbarRingBounds(Rectangle meterBounds)
+        {
+            if (meterBounds.Width <= 0 || meterBounds.Height <= 0)
+            {
+                return Rectangle.Empty;
+            }
+
+            float sharedRingWidth = this.GetSharedRingWidth();
+            RectangleF sharedRingBounds = this.CreateInsetBounds(meterBounds, sharedRingWidth / 2F);
+            if (this.IsMiniGraphDisplayMode())
+            {
+                return Rectangle.Round(GetStableArcBounds(sharedRingBounds));
+            }
+
+            if (this.IsMiniSoftLikeDisplayMode())
+            {
+                float gapBetweenRings = Math.Max(this.ScaleFloat(1.0F), sharedRingWidth * MiniSoftDualRingInnerGapFactor);
+                float downloadWeight = this.GetChannelRingWeight(true);
+                float uploadWeight = this.GetChannelRingWeight(false);
+                float totalWeight = downloadWeight + uploadWeight;
+                float usableBand = Math.Max(2.4F, sharedRingWidth - gapBetweenRings);
+                float weightUnit = usableBand / Math.Max(0.1F, totalWeight);
+                float downloadStrokeWidth = Math.Max(4.2F, weightUnit * downloadWeight * 2.52F) + this.ScaleFloat(2F);
+                float outwardExpansion = this.IsTaskbarIntegrationActive()
+                    ? this.ScaleFloat(TaskbarIntegratedDownloadRingOutwardExpansion)
+                    : 0F;
+                downloadStrokeWidth += outwardExpansion;
+                RectangleF stableBounds = GetStableArcBounds(sharedRingBounds);
+                RectangleF downloadBounds = GetStableArcBounds(
+                    InflateRectangle(stableBounds, -Math.Max(0F, (downloadStrokeWidth / 2F) - this.ScaleFloat(1F) - outwardExpansion)));
+                return Rectangle.Round(InflateRectangle(downloadBounds, downloadStrokeWidth / 2F));
+            }
+
+            return Rectangle.Round(InflateRectangle(GetStableArcBounds(sharedRingBounds), sharedRingWidth / 2F));
+        }
+
+        private void GetLightTaskbarTextPlateVerticalBounds(Rectangle meterBounds, out int top, out int bottom)
+        {
+            Rectangle visibleRingBounds = this.GetVisibleTaskbarRingBounds(meterBounds);
+            int visibleDiameter = Math.Min(visibleRingBounds.Width, visibleRingBounds.Height);
+            if (visibleDiameter > 0 && visibleDiameter <= meterBounds.Height)
+            {
+                top = meterBounds.Top + ((meterBounds.Height - visibleDiameter) / 2);
+                bottom = top + visibleDiameter;
+                return;
+            }
+
+            top = meterBounds.Top;
+            bottom = meterBounds.Bottom;
+        }
+
         private void DrawInterleavedTrafficRing(
             Graphics graphics,
             RectangleF bounds,
