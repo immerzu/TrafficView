@@ -110,6 +110,21 @@ namespace TrafficView
                 scaledUploadValueBounds.Offset(0, -this.ScaleValue(2));
             }
 
+            if (this.IsTaskbarIntegrationActive() &&
+                this.IsLightTaskbarSurface() &&
+                this.IsBothSectionsVisible())
+            {
+                // Die dunkle Anzeigeflaeche ist nur so hoch wie der sichtbare Kreis. Die
+                // beiden Wertezeilen ruecken daher etwas von den Raendern zur Mitte:
+                // Download leicht nach unten, Upload leicht nach oben. Die Verlaufslinien
+                // bleiben unveraendert am unteren Rand innerhalb der Flaeche.
+                int verticalRowInset = this.ScaleValue(2);
+                scaledDownloadCaptionBounds.Offset(0, verticalRowInset);
+                scaledDownloadValueBounds.Offset(0, verticalRowInset);
+                scaledUploadCaptionBounds.Offset(0, -verticalRowInset);
+                scaledUploadValueBounds.Offset(0, -verticalRowInset);
+            }
+
             this.downloadCaptionLabel.Font = this.captionFont;
             this.downloadCaptionLabel.Location = scaledDownloadCaptionBounds.Location;
             this.downloadCaptionLabel.Size = scaledDownloadCaptionBounds.Size;
