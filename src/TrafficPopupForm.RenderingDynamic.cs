@@ -45,18 +45,30 @@ namespace TrafficView
                 this.GetUploadRingHighBaseColor(),
                 SmoothStep(visualUploadFillRatio));
 
+            bool lightTaskbarTextPlateActive =
+                this.IsTaskbarIntegrationActive() &&
+                this.IsLightTaskbarSurface() &&
+                !this.IsHudOnlyTransparencyMode();
             if (drawLeftSection &&
                 this.IsReadableInfoPanelSkinEnabled() &&
                 !this.IsHudOnlyTransparencyMode())
             {
                 this.DrawReadableTrafficInfoPanel(graphics, meterBounds);
             }
-            else if (drawLeftSection && !this.IsHudOnlyTransparencyMode())
+            else if (drawLeftSection &&
+                !this.IsHudOnlyTransparencyMode() &&
+                !lightTaskbarTextPlateActive)
             {
+                // Auf hellen Taskleisten traegt die deckende dunkle Textplatte bereits den
+                // Kontrast. Ein zusaetzliches halbtransparentes Hilfspanel wuerde sie bei
+                // 25/50/75 % wie einen hellen Schleier ueberziehen.
                 this.DrawTransparencyAwareInfoPanel(graphics, meterBounds);
             }
 
-            if (drawLeftSection && !this.IsHudOnlyTransparencyMode() && this.ShouldDrawMeterValueSupport())
+            if (drawLeftSection &&
+                !this.IsHudOnlyTransparencyMode() &&
+                !lightTaskbarTextPlateActive &&
+                this.ShouldDrawMeterValueSupport())
             {
                 this.DrawMeterValueBalanceSupport(graphics, meterBounds);
             }

@@ -1,6 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace TrafficView
@@ -19,13 +21,128 @@ namespace TrafficView
             this.UpdateMenuState();
             this.sharedMenu.PerformLayout();
             this.ApplyMenuRoundedRegion();
+            this.sharedMenuDismissGuardArmed = false;
+            this.sharedMenuDismissGuard.Stop();
+            this.sharedMenuDismissGuard.Start();
         }
 
         private void Menu_Closed(object sender, ToolStripDropDownClosedEventArgs e)
         {
+            this.sharedMenuDismissGuard.Stop();
+            this.sharedMenuDismissGuardArmed = false;
             this.sharedMenuOpenSource = SharedMenuOpenSource.None;
             this.popupForm.ResumeTopMostEnforcement(false);
         }
+
+        private void SharedMenuDismissGuard_Tick(object sender, EventArgs e)
+        {
+            if (this.sharedMenu == null || !this.sharedMenu.Visible)
+            {
+                this.sharedMenuDismissGuard.Stop();
+                this.sharedMenuDismissGuardArmed = false;
+                return;
+            }
+
+            if (IsEscapeKeyDown())
+            {
+                this.sharedMenu.Close(ToolStripDropDownCloseReason.Keyboard);
+                return;
+            }
+
+            if (!IsAnyMouseButtonDown())
+            {
+                this.sharedMenuDismissGuardArmed = true;
+                return;
+            }
+
+            if (!this.sharedMenuDismissGuardArmed)
+            {
+                return;
+            }
+
+            Point cursorPosition = Cursor.Position;
+            if (ShouldDismissSharedMenu(false, true, this.sharedMenuDismissGuardArmed, this.IsPointOverOpenSharedMenu(cursorPosition)))
+            {
+                // Tray-Menues werden aus der Shell-Nachricht heraus angezeigt. Verliert das
+                // Popup dabei die Mauserfassung, ignoriert Windows Forms Aussenklicks und
+                // Escape. Der Waechter schliesst dann zuverlaessig, ohne Klicks zu schlucken.
+                this.sharedMenu.Close(ToolStripDropDownCloseReason.AppClicked);
+            }
+        }
+
+        internal static bool ShouldDismissSharedMenu(
+            bool escapeKeyDown,
+            bool mouseButtonDown,
+            bool guardArmed,
+            bool cursorOverMenu)
+        {
+            if (escapeKeyDown)
+            {
+                return true;
+            }
+
+            return mouseButtonDown && guardArmed && !cursorOverMenu;
+        }
+
+        private bool IsPointOverOpenSharedMenu(Point screenPoint)
+        {
+            if (this.sharedMenu.Visible && this.sharedMenu.Bounds.Contains(screenPoint))
+            {
+                return true;
+            }
+
+            foreach (ToolStripItem item in this.sharedMenu.Items)
+            {
+                ToolStripDropDownItem dropDownItem = item as ToolStripDropDownItem;
+                if (dropDownItem != null &&
+                    dropDownItem.HasDropDownItems &&
+                    this.IsPointOverOpenDropDown(dropDownItem, screenPoint))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsPointOverOpenDropDown(ToolStripDropDownItem item, Point screenPoint)
+        {
+            ToolStripDropDown dropDown = item.DropDown;
+            if (dropDown != null && dropDown.Visible && dropDown.Bounds.Contains(screenPoint))
+            {
+                return true;
+            }
+
+            foreach (ToolStripItem child in item.DropDownItems)
+            {
+                ToolStripDropDownItem childDropDownItem = child as ToolStripDropDownItem;
+                if (childDropDownItem != null &&
+                    childDropDownItem.HasDropDownItems &&
+                    this.IsPointOverOpenDropDown(childDropDownItem, screenPoint))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsAnyMouseButtonDown()
+        {
+            return (GetAsyncKeyState(0x01) & 0x8000) != 0 ||
+                (GetAsyncKeyState(0x02) & 0x8000) != 0 ||
+                (GetAsyncKeyState(0x04) & 0x8000) != 0 ||
+                (GetAsyncKeyState(0x05) & 0x8000) != 0 ||
+                (GetAsyncKeyState(0x06) & 0x8000) != 0;
+        }
+
+        private static bool IsEscapeKeyDown()
+        {
+            return (GetAsyncKeyState(0x1B) & 0x8000) != 0;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int virtualKey);
 
         private void ToggleItem_Click(object sender, EventArgs e)
         {
@@ -57,7 +174,21 @@ namespace TrafficView
 
             if (e.Button == MouseButtons.Right)
             {
-                this.ShowSharedMenuFromTrayRightClick();
+                // Der Tray-Aufruf kommt mitten aus der Maus-/Capture-Verarbeitung der Shell.
+                // Das Menue wird deshalb erst nach dem MouseUp aus der Nachrichtenschleife
+                // heraus geoeffnet; sonst kann die Shell-Capture die Schliessung per
+                // Aussenklick/Escape blockieren. Die Ankerposition wird sofort festgehalten.
+                Point clickPosition = Cursor.Position;
+                if (!this.TryBeginInvokePopupForm(new Action(delegate
+                {
+                    if (this.HasUsablePopupForm())
+                    {
+                        this.ShowSharedMenuFromTrayRightClick(clickPosition);
+                    }
+                })))
+                {
+                    this.ShowSharedMenuFromTrayRightClick(clickPosition);
+                }
             }
         }
 
@@ -132,14 +263,111 @@ namespace TrafficView
 
         private void ShowSharedMenuFromTrayRightClick()
         {
+            this.ShowSharedMenuFromTrayRightClick(Cursor.Position);
+        }
+
+        private void ShowSharedMenuFromTrayRightClick(Point fallbackPosition)
+        {
             if (this.sharedMenu == null || this.sharedMenu.Visible)
             {
                 return;
             }
 
             this.sharedMenuOpenSource = SharedMenuOpenSource.TrayRightClick;
-            this.sharedMenu.Show(Cursor.Position);
+            this.sharedMenu.Show(this.GetTrayContextMenuAnchorPoint(fallbackPosition));
         }
+
+        private Point GetTrayContextMenuAnchorPoint(Point fallbackPosition)
+        {
+            Rectangle iconBounds;
+            bool hasIconBounds = this.TryGetNotifyIconScreenBounds(out iconBounds);
+            return ResolveTrayContextMenuAnchorPoint(hasIconBounds, iconBounds, fallbackPosition);
+        }
+
+        internal static Point ResolveTrayContextMenuAnchorPoint(bool hasIconBounds, Rectangle iconBounds, Point fallbackPosition)
+        {
+            if (hasIconBounds)
+            {
+                // Direkt am Tray-Symbol ankern (linke obere Ecke des Symbols). Windows Forms
+                // richtet das Menue oberhalb der Taskleiste aus, wenn unten kein Platz ist.
+                return new Point(iconBounds.Left, iconBounds.Top);
+            }
+
+            return fallbackPosition;
+        }
+
+        private bool TryGetNotifyIconScreenBounds(out Rectangle bounds)
+        {
+            bounds = Rectangle.Empty;
+            if (this.notifyIcon == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                FieldInfo idField = typeof(NotifyIcon).GetField("_id", BindingFlags.Instance | BindingFlags.NonPublic);
+                FieldInfo windowField = typeof(NotifyIcon).GetField("_window", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (idField == null || windowField == null)
+                {
+                    return false;
+                }
+
+                uint iconId = Convert.ToUInt32(idField.GetValue(this.notifyIcon));
+                object nativeWindow = windowField.GetValue(this.notifyIcon);
+                if (iconId == 0U || nativeWindow == null)
+                {
+                    return false;
+                }
+
+                PropertyInfo handleProperty = nativeWindow.GetType().GetProperty("Handle", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                if (handleProperty == null)
+                {
+                    return false;
+                }
+
+                IntPtr notifyWindowHandle = (IntPtr)handleProperty.GetValue(nativeWindow, null);
+                if (notifyWindowHandle == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                NotifyIconIdentifier identifier = new NotifyIconIdentifier();
+                identifier.CbSize = (uint)Marshal.SizeOf(typeof(NotifyIconIdentifier));
+                identifier.HWnd = notifyWindowHandle;
+                identifier.UID = iconId;
+                identifier.GuidItem = Guid.Empty;
+                NativeRect iconRect;
+                int result = Shell_NotifyIconGetRect(ref identifier, out iconRect);
+                if (result != 0 || iconRect.Right <= iconRect.Left || iconRect.Bottom <= iconRect.Top)
+                {
+                    return false;
+                }
+
+                bounds = iconRect.ToRectangle();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AppLog.WarnOnce(
+                    "tray-menu-icon-bounds-failed",
+                    "Die Position des Tray-Symbols konnte nicht ermittelt werden; das Menue nutzt die Klickposition.",
+                    ex);
+                return false;
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NotifyIconIdentifier
+        {
+            public uint CbSize;
+            public IntPtr HWnd;
+            public uint UID;
+            public Guid GuidItem;
+        }
+
+        [DllImport("shell32.dll")]
+        private static extern int Shell_NotifyIconGetRect(ref NotifyIconIdentifier identifier, out NativeRect iconLocation);
 
         private void ToggleWindow(bool fromTrayLeftClick = false)
         {

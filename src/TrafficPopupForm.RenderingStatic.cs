@@ -19,12 +19,17 @@ namespace TrafficView
             graphics.CompositingQuality = CompositingQuality.HighQuality;
 
             byte backgroundAlpha = this.GetStaticPanelBackgroundAlpha();
-            if (this.IsTaskbarIntegrationActive() && backgroundAlpha < byte.MaxValue)
+            bool separateLightTaskbarTextPlate = this.IsTaskbarIntegrationActive() && this.IsLightTaskbarSurface();
+            if (this.IsTaskbarIntegrationActive() &&
+                (backgroundAlpha < byte.MaxValue || separateLightTaskbarTextPlate))
             {
                 // Die einstellbare Hintergrundtransparenz wirkt im Taskleistenmodus als
                 // Gesamtdeckkraft auf die Hintergrundebene. Deren gestalterische
                 // Teiltransparenzen (Verlauf, Lichtplatte, Skin-Kanten) bleiben dabei
                 // relativ erhalten; Kreis und Kreismitte werden danach deckend gezeichnet.
+                // Die dunkle Textplatte heller Taskleisten liegt als separate, klare
+                // Anzeigeflaeche darueber (auch bei 0 %, damit sie nicht vom Randverlauf
+                // oder einem hellen Hilfspanel ueberzogen wird).
                 this.RenderScaledTaskbarBackgroundLayer(graphics, backgroundAlpha);
             }
             else
@@ -39,12 +44,17 @@ namespace TrafficView
         {
             int width = Math.Max(1, this.Width);
             int height = Math.Max(1, this.Height);
+            // Die dunkle Textplatte heller Taskleisten ist eine Lesbarkeitsflaeche und wird
+            // getrennt von der einstellbaren Paneltransparenz gehalten. Sonst wuerde die
+            // linke Werteansicht bei 25/50/75 % zu stark auswaschen. Der Bereich rund um
+            // das Rundinstrument bleibt vollstaendig Teil der skalierten Hintergrundebene.
+            bool keepTextPlateOnTop = this.IsLightTaskbarSurface();
             using (Bitmap backgroundLayer = new Bitmap(width, height, PixelFormat.Format32bppArgb))
             {
                 using (Graphics layerGraphics = Graphics.FromImage(backgroundLayer))
                 {
                     layerGraphics.Clear(Color.Transparent);
-                    this.RenderStaticPanelBackground(layerGraphics, byte.MaxValue);
+                    this.RenderStaticPanelBackground(layerGraphics, byte.MaxValue, !keepTextPlateOnTop);
                 }
 
                 using (ImageAttributes attributes = CreateAlphaImageAttributes(backgroundAlpha))
@@ -60,9 +70,17 @@ namespace TrafficView
                         attributes);
                 }
             }
+
+            if (keepTextPlateOnTop)
+            {
+                Rectangle meterBounds = this.IsRightSectionVisible()
+                    ? this.GetDownloadMeterBounds()
+                    : Rectangle.Empty;
+                this.DrawTaskbarIntegratedInfoOpacityPlate(graphics, meterBounds);
+            }
         }
 
-        private void RenderStaticPanelBackground(Graphics graphics, byte backgroundAlpha)
+        private void RenderStaticPanelBackground(Graphics graphics, byte backgroundAlpha, bool drawTaskbarInfoPlate = true)
         {
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.PixelOffsetMode = PixelOffsetMode.Half;
@@ -145,7 +163,10 @@ namespace TrafficView
                     innerBounds,
                     Math.Max(2F, cornerRadius - outerInset),
                     drawRightSection);
-                this.DrawTaskbarIntegratedInfoOpacityPlate(graphics, meterBounds);
+                if (drawTaskbarInfoPlate)
+                {
+                    this.DrawTaskbarIntegratedInfoOpacityPlate(graphics, meterBounds);
+                }
             }
 
             if (this.IsTaskbarIntegrationActive())

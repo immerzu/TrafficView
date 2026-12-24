@@ -16,6 +16,16 @@ namespace TrafficView
                 return CreateTaskbarVisualThemeFromColor(sampledTaskbarColor, TaskbarIntegratedPanelTintAlpha);
             }
 
+            // Ein einzelner fehlgeschlagener Farbabgriff (z. B. waehrend Sperrbildschirm,
+            // UAC oder Display-Umschaltung) darf das zuletzt gueltige Taskleisten-Thema
+            // nicht durch die DWM-Akzentfarbe ersetzen: Das ergaebe voruebergehend ein
+            // falsches, dunkles Panel um das Rundinstrument.
+            TaskbarIntegrationSnapshot previousSnapshot = this.activeTaskbarSnapshot;
+            if (previousSnapshot != null)
+            {
+                return previousSnapshot.Theme;
+            }
+
             return this.CreateFallbackTaskbarVisualTheme();
         }
 

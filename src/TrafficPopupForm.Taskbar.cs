@@ -129,12 +129,36 @@ namespace TrafficView
             }
 
             this.TrackTaskbarLocalZOrderAnchor(snapshot);
+            TaskbarIntegrationSnapshot previousSnapshot = this.activeTaskbarSnapshot;
             this.activeTaskbarSnapshot = snapshot;
+            if (previousSnapshot != null &&
+                HasTaskbarVisualThemeChanged(previousSnapshot.Theme, snapshot.Theme))
+            {
+                // Die feste Hintergrundebene enthaelt die aus der Taskleistenfarbe
+                // abgeleiteten Flaechen. Aendert sich das Taskleisten-Thema (z. B.
+                // StartAllBack hell/dunkel oder aktive/inaktive Leiste), muss sie neu
+                // aufgebaut werden; sonst bleibt voruebergehend ein altes dunkles Bild stehen.
+                this.staticSurfaceDirty = true;
+                this.lastRenderedAnimationFrame = -1;
+            }
+
             this.ApplyTaskbarHostBinding(IntPtr.Zero);
             if (this.NeedsTaskbarIntegrationLayoutRefresh(snapshot) || this.NeedsCurrentDpiLayout())
             {
                 this.ApplyDpiLayout(this.currentDpi, false);
             }
+        }
+
+        private static bool HasTaskbarVisualThemeChanged(TaskbarVisualTheme previous, TaskbarVisualTheme current)
+        {
+            // Kleine Abtastschwankungen (z. B. Transparenzverlauf der Taskleiste) sollen
+            // nicht jeden Timerzyklus einen Neuaufbau ausloesen; echte Themenwechsel sind
+            // deutlich groesser.
+            const int colorTolerance = 8;
+            return Math.Abs(previous.TaskbarColor.R - current.TaskbarColor.R) >= colorTolerance ||
+                Math.Abs(previous.TaskbarColor.G - current.TaskbarColor.G) >= colorTolerance ||
+                Math.Abs(previous.TaskbarColor.B - current.TaskbarColor.B) >= colorTolerance ||
+                Math.Abs(previous.OverlayAlpha - current.OverlayAlpha) >= 4;
         }
 
         private void RefreshTaskbarIntegration(bool activateWindow, bool showNoSpaceMessage)

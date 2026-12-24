@@ -67,6 +67,8 @@ namespace TrafficView
                 TestBackgroundOpacityRangeWithoutCap();
                 TestRenderedBackgroundOpacityAndPreservedDesignTransparency();
                 TestTaskbarSignalColorsAndTextPlate();
+                TestTaskbarThemeRefreshAndSamplingFallback();
+                TestSharedMenuDismissAndPlacementPolicy();
                 TestAllDisplayModesRender();
             }
             catch (Exception ex)
@@ -247,7 +249,10 @@ namespace TrafficView
                         string themeName = themeIndex == 0 ? "hell" : "dunkel";
                         AssertEqual(0, (int)raw.GetPixel(0, 0).A, string.Format("Abgerundete Ecke muss transparent bleiben ({0}, {1}%).", themeName, transparency));
 
-                        int backgroundAlpha = raw.GetPixel(50, 10).A;
+                        // Rechts neben dem Kreis liegt die einstellbare Hintergrundebene:
+                        // dort muss die Deckkraft dem Regler folgen. Die dunkle Textplatte
+                        // links daneben ist eine separate Lesbarkeitsflaeche (siehe Test D).
+                        int backgroundAlpha = raw.GetPixel(104, 10).A;
                         int expected = expectedApprox[i];
                         AssertTrue(
                             Math.Abs(backgroundAlpha - expected) <= 3,
@@ -394,9 +399,31 @@ namespace TrafficView
 
                     // 3. Der Rest des Panels behaelt die helle, warme Taskleisten-Anpassung;
                     //    nicht das ganze Panel wird dunkel oder opaque umgestaltet.
-                    Color panelOutsidePlate = lightRaw.GetPixel(54, 24);
+                    Color panelOutsidePlate = lightRaw.GetPixel(104, 10);
                     AssertTrue(panelOutsidePlate.A == 255 && panelOutsidePlate.R > 180 && panelOutsidePlate.G > 170,
                         string.Format("Panel ausserhalb der Textplatte muss hell bleiben (0% Deckkraft): RGBA({0},{1},{2},{3}).", panelOutsidePlate.R, panelOutsidePlate.G, panelOutsidePlate.B, panelOutsidePlate.A));
+
+                    // 3b. Verlaufslinien und ihr weicher Rand liegen vollstaendig auf der
+                    //     dunklen Anzeigeflaeche (kein Abschneiden am unteren Fensterrand).
+                    int[] bottomSampleXs = new int[] { 15, 30, 45 };
+                    for (int i = 0; i < bottomSampleXs.Length; i++)
+                    {
+                        Color bottomPixel = lightRaw.GetPixel(bottomSampleXs[i], 52);
+                        AssertEqual(255, (int)bottomPixel.A, string.Format("Verlaufsbereich unten (x={0}, y=52) muss auf der deckenden Anzeigeflaeche liegen.", bottomSampleXs[i]));
+                        AssertTrue(RelativeLuminance(bottomPixel) <= 0.20D, string.Format("Verlaufsbereich unten (x={0}, y=52) darf nicht auf hellem Taskleistenbereich liegen: RGB({1},{2},{3}).", bottomSampleXs[i], bottomPixel.R, bottomPixel.G, bottomPixel.B));
+                    }
+
+                    // 3c. Die dunkle Anzeigeflaeche ist vertikal exakt so hoch wie der Kreis
+                    //     (MiniGraph-Taskleiste: Kreis y=6..54, Hoehe 48) und nicht hoeher.
+                    Rectangle lightMeterBounds = (Rectangle)typeof(TrafficPopupForm).GetMethod("GetDownloadMeterBounds", Inst).Invoke(lightForm, null);
+                    Color plateTopInside = lightRaw.GetPixel(30, lightMeterBounds.Top);
+                    Color plateBottomInside = lightRaw.GetPixel(30, lightMeterBounds.Bottom - 2);
+                    Color abovePlate = lightRaw.GetPixel(30, Math.Max(0, lightMeterBounds.Top - 2));
+                    Color belowPlate = lightRaw.GetPixel(30, lightMeterBounds.Bottom + 1);
+                    AssertTrue(RelativeLuminance(plateTopInside) <= 0.08D && RelativeLuminance(plateBottomInside) <= 0.08D,
+                        string.Format("Textplatte muss denselben vertikalen Bereich wie der Kreis abdecken (y={0}..{1}).", lightMeterBounds.Top, lightMeterBounds.Bottom));
+                    AssertTrue(RelativeLuminance(abovePlate) > 0.20D && RelativeLuminance(belowPlate) > 0.20D,
+                        string.Format("Textplatte darf nicht ueber die Kreishoehe hinausragen: oben RGB({0},{1},{2}), unten RGB({3},{4},{5}).", abovePlate.R, abovePlate.G, abovePlate.B, belowPlate.R, belowPlate.G, belowPlate.B));
 
                     // 4. Kontrast der leuchtenden Originalfarben gegen die dunkle Platte.
                     Color[] signalColors = new Color[]
@@ -421,7 +448,118 @@ namespace TrafficView
                     Color darkPlate = darkRaw.GetPixel(30, 24);
                     AssertTrue(RelativeLuminance(darkPlate) <= 0.08D, string.Format("Dunkle Taskleiste: Textplatte bleibt dunkel RGB({0},{1},{2}).", darkPlate.R, darkPlate.G, darkPlate.B));
                 }
+
+                // 6. Die linke Anzeigeflaeche darf bei 25/50/75 % nicht auswaschen
+                //    ("weisser Schleier"): sie bleibt deckend und farblich identisch zum
+                //    klaren Zustand bei 0 %. Nur der Bereich rechts/um den Kreis folgt dem Regler.
+                int[] intermediateTransparencies = new int[] { 25, 50, 75 };
+                int[] expectedOutsideAlpha = new int[] { 191, 128, 64 };
+                Color referencePlate = Color.Empty;
+                using (TrafficPopupForm zeroForm = CreateForm(PopupDisplayMode.MiniGraph, 0, true, warmLightTaskbar, 100, 96))
+                using (Bitmap zeroRaw = RenderPopup(zeroForm))
+                {
+                    referencePlate = zeroRaw.GetPixel(30, 24);
+                }
+
+                for (int i = 0; i < intermediateTransparencies.Length; i++)
+                {
+                    int transparency = intermediateTransparencies[i];
+                    using (TrafficPopupForm form = CreateForm(PopupDisplayMode.MiniGraph, transparency, true, warmLightTaskbar, 100, 96))
+                    using (Bitmap raw = RenderPopup(form))
+                    {
+                        Color plate = raw.GetPixel(30, 24);
+                        Color bottom = raw.GetPixel(30, 52);
+                        Color outside = raw.GetPixel(104, 10);
+                        AssertEqual(255, (int)plate.A, string.Format("Linke Anzeigeflaeche muss bei {0}% deckend bleiben.", transparency));
+                        AssertEqual((int)referencePlate.R, (int)plate.R, string.Format("Linke Anzeigeflaeche R bei {0}% ohne Schleier identisch zu 0%.", transparency));
+                        AssertEqual((int)referencePlate.G, (int)plate.G, string.Format("Linke Anzeigeflaeche G bei {0}% ohne Schleier identisch zu 0%.", transparency));
+                        AssertEqual((int)referencePlate.B, (int)plate.B, string.Format("Linke Anzeigeflaeche B bei {0}% ohne Schleier identisch zu 0%.", transparency));
+                        AssertEqual(255, (int)bottom.A, string.Format("Verlaufslinien unten bleiben bei {0}% auf der deckenden Anzeigeflaeche.", transparency));
+                        AssertTrue(RelativeLuminance(plate) <= 0.08D, string.Format("Linke Anzeigeflaeche bei {0}% muss dunkel/klar sein: RGB({1},{2},{3}).", transparency, plate.R, plate.G, plate.B));
+                        AssertTrue(
+                            Math.Abs((int)outside.A - expectedOutsideAlpha[i]) <= 3,
+                            string.Format("Bereich rechts des Kreises muss bei {0}% dem Regler folgen: erwartet ~{1}, tatsaechlich {2}.", transparency, expectedOutsideAlpha[i], outside.A));
+                    }
+                }
             }
+        }
+
+        // ---------------------------------------------------------------------
+        // D2. Taskleisten-Thema: Cache-Invalidierung und stabiler Fallback
+        // ---------------------------------------------------------------------
+        private static void TestTaskbarThemeRefreshAndSamplingFallback()
+        {
+            Console.WriteLine();
+            Console.WriteLine("== Taskleisten-Thema / Cache ==");
+            MethodInfo themeChangedMethod = typeof(TrafficPopupForm).GetMethod("HasTaskbarVisualThemeChanged", StaticFlags);
+            MethodInfo createThemeMethod = typeof(TrafficPopupForm).GetMethod("CreateTaskbarVisualThemeFromColor", StaticFlags);
+            TaskbarVisualTheme lightTheme = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(245, 232, 210), (byte)34 });
+            TaskbarVisualTheme darkTheme = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(32, 32, 32), (byte)34 });
+            TaskbarVisualTheme slightNoise = (TaskbarVisualTheme)createThemeMethod.Invoke(null, new object[] { Color.FromArgb(249, 234, 214), (byte)34 });
+
+            AssertTrue(!(bool)themeChangedMethod.Invoke(null, new object[] { lightTheme, lightTheme }), "Gleiches Taskleisten-Thema darf keinen Neuaufbau ausloesen.");
+            AssertTrue(!(bool)themeChangedMethod.Invoke(null, new object[] { lightTheme, slightNoise }), "Kleine Abtastschwankung (<=4 Kanaele) darf keinen Neuaufbau ausloesen.");
+            AssertTrue((bool)themeChangedMethod.Invoke(null, new object[] { lightTheme, darkTheme }), "Themenwechsel hell -> dunkel muss Neuaufbau ausloesen.");
+
+            using (TrafficPopupForm form = CreateForm(PopupDisplayMode.MiniGraph, 50, true, Color.FromArgb(245, 232, 210), 100, 96))
+            {
+                // Nach dem ersten Anhaengen ist die statische Ebene frisch gebaut.
+                SetField(form, "staticSurfaceDirty", false);
+                TaskbarIntegrationSnapshot sameLight = CreateSnapshot(Color.FromArgb(245, 232, 210), lightTheme);
+                InvokeInstance(form, "AttachTaskbarSnapshot", sameLight);
+                AssertTrue(!(bool)GetField(form, "staticSurfaceDirty"), "Unveraendertes Taskleisten-Thema darf die statische Ebene nicht unnoetig neu aufbauen.");
+
+                TaskbarIntegrationSnapshot noiseLight = CreateSnapshot(Color.FromArgb(249, 234, 214), slightNoise);
+                InvokeInstance(form, "AttachTaskbarSnapshot", noiseLight);
+                AssertTrue(!(bool)GetField(form, "staticSurfaceDirty"), "Kleine Farbabweichung darf den statischen Cache nicht verwerfen.");
+
+                TaskbarIntegrationSnapshot changedDark = CreateSnapshot(Color.FromArgb(32, 32, 32), darkTheme);
+                InvokeInstance(form, "AttachTaskbarSnapshot", changedDark);
+                AssertTrue((bool)GetField(form, "staticSurfaceDirty"), "Themenwechsel muss die feste Hintergrundebene als veraltet markieren.");
+
+                // Fehlgeschlagener Farbabgriff (ungueltige/leere Flaeche) muss das zuletzt
+                // gueltige Thema behalten und nicht auf die dunkle DWM-Fallbackfarbe springen.
+                object retained = typeof(TrafficPopupForm)
+                    .GetMethod("CreateTaskbarVisualTheme", Inst)
+                    .Invoke(form, new object[] { Rectangle.Empty, new Rectangle[0] });
+                TaskbarVisualTheme retainedTheme = (TaskbarVisualTheme)retained;
+                AssertEqual((int)darkTheme.TaskbarColor.R, (int)retainedTheme.TaskbarColor.R, "Fehlgeschlagener Abgriff: bisheriges Taskleisten-Thema R bleibt erhalten.");
+                AssertEqual((int)darkTheme.TaskbarColor.G, (int)retainedTheme.TaskbarColor.G, "Fehlgeschlagener Abgriff: bisheriges Taskleisten-Thema G bleibt erhalten.");
+                AssertEqual((int)darkTheme.TaskbarColor.B, (int)retainedTheme.TaskbarColor.B, "Fehlgeschlagener Abgriff: bisheriges Taskleisten-Thema B bleibt erhalten.");
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // D3. Kontextmenue: Schliessregel und Anker am Tray-Symbol
+        // ---------------------------------------------------------------------
+        private static void TestSharedMenuDismissAndPlacementPolicy()
+        {
+            Console.WriteLine();
+            Console.WriteLine("== Kontextmenue: Schliessen / Anker ==");
+            AssertTrue(TrafficViewContext.ShouldDismissSharedMenu(false, true, true, false), "Aussenklick nach Armierung muss das Menue schliessen.");
+            AssertTrue(!TrafficViewContext.ShouldDismissSharedMenu(false, true, true, true), "Klick innerhalb des Menues darf es nicht schliessen.");
+            AssertTrue(!TrafficViewContext.ShouldDismissSharedMenu(false, true, false, false), "Noch gehaltene Oeffnungs-Taste darf nicht sofort schliessen.");
+            AssertTrue(!TrafficViewContext.ShouldDismissSharedMenu(false, false, true, false), "Ohne gedrueckte Maustaste bleibt das Menue offen.");
+            AssertTrue(TrafficViewContext.ShouldDismissSharedMenu(true, false, false, true), "Escape muss das Menue schliessen.");
+
+            Rectangle iconRect = new Rectangle(1840, 1340, 32, 32);
+            Point anchored = TrafficViewContext.ResolveTrayContextMenuAnchorPoint(true, iconRect, new Point(10, 10));
+            AssertEqual(1840, anchored.X, "Tray-Menue wird am Symbol verankert (X).");
+            AssertEqual(1340, anchored.Y, "Tray-Menue wird am Symbol verankert (Y).");
+            Point fallback = TrafficViewContext.ResolveTrayContextMenuAnchorPoint(false, Rectangle.Empty, new Point(10, 20));
+            AssertEqual(10, fallback.X, "Ohne Symbolrechteck dient die Klickposition als Fallback (X).");
+            AssertEqual(20, fallback.Y, "Ohne Symbolrechteck dient die Klickposition als Fallback (Y).");
+        }
+
+        private static TaskbarIntegrationSnapshot CreateSnapshot(Color taskbarColor, TaskbarVisualTheme theme)
+        {
+            TaskbarIntegrationSnapshot snapshot = new TaskbarIntegrationSnapshot();
+            snapshot.Edge = AppBarEdge.Bottom;
+            snapshot.Bounds = new Rectangle(0, 900, 1800, 62);
+            snapshot.ScreenBounds = new Rectangle(0, 0, 1800, 962);
+            snapshot.OccupiedBounds = new Rectangle[0];
+            snapshot.Theme = theme;
+            return snapshot;
         }
 
         private static void CountBrightSignalPixels(Bitmap raw, out int warmCount, out int greenCount)

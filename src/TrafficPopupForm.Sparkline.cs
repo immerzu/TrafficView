@@ -116,9 +116,6 @@ namespace TrafficView
                 top = Math.Max(0, top - this.ScaleValue(4));
             }
 
-            int width = this.IsRightSectionVisible()
-                ? Math.Max(12, meterBounds.Left - left - this.ScaleValue(this.IsSimpleDisplayMode() ? 3 : 4))
-                : Math.Max(18, this.ClientSize.Width - left - this.ScaleValue(6));
             int height = Math.Max(
                 this.IsMiniGraphDisplayMode() ? 8 : 4,
                 this.ScaleValue(this.IsSimpleDisplayMode()
@@ -126,6 +123,24 @@ namespace TrafficView
                     : this.IsMiniGraphDisplayMode()
                     ? (int)MiniGraphSparklineHeight
                     : 7));
+            if (this.IsTaskbarIntegrationActive() &&
+                this.IsLightTaskbarSurface() &&
+                this.IsRightSectionVisible() &&
+                meterBounds.Width > 0 &&
+                meterBounds.Height > 0)
+            {
+                // Die Verlaufslinien muessen innerhalb der dunklen Anzeigeflaeche liegen,
+                // die dieselbe Hoehe wie der Kreis hat (z. B. Standard: 7 px hoch).
+                int highestTopInsidePlate = meterBounds.Bottom - height;
+                if (top > highestTopInsidePlate)
+                {
+                    top = Math.Max(meterBounds.Top, highestTopInsidePlate);
+                }
+            }
+
+            int width = this.IsRightSectionVisible()
+                ? Math.Max(12, meterBounds.Left - left - this.ScaleValue(this.IsSimpleDisplayMode() ? 3 : 4))
+                : Math.Max(18, this.ClientSize.Width - left - this.ScaleValue(6));
             return new Rectangle(left, top, width, height);
         }
 

@@ -170,13 +170,27 @@ namespace TrafficView
             if (lightTaskbarSurface && this.IsRightSectionVisible() && meterBounds.Width > 0)
             {
                 // Die dunkle Textplatte muss auch die letzte Einheit (z. B. "/s") voll tragen.
-                right = Math.Max(right, meterBounds.Left - this.ScaleValue(2));
+                right = Math.Max(right, meterBounds.Left - this.ScaleValue(1));
             }
 
             int top = this.ScaleValue(4);
             int bottom = Math.Min(
                 this.ClientSize.Height - this.ScaleValue(6),
                 this.uploadValueLabel.Bounds.Bottom + this.ScaleValue(4));
+            if (lightTaskbarSurface)
+            {
+                if (this.IsRightSectionVisible() && meterBounds.Width > 0 && meterBounds.Height > 0)
+                {
+                    // Die klare dunkle Anzeigeflaeche ist exakt so hoch wie der Kreis und
+                    // auf derselben Hoehe wie dieser; Werte und Verlaufslinien liegen darin.
+                    top = meterBounds.Top;
+                    bottom = meterBounds.Bottom;
+                }
+                else
+                {
+                    bottom = Math.Max(bottom, this.ClientSize.Height - this.ScaleValue(2));
+                }
+            }
             if (right - left < this.ScaleValue(18) || bottom - top < this.ScaleValue(18))
             {
                 return;
@@ -233,7 +247,10 @@ namespace TrafficView
                     highlightBrush.InterpolationColors = blend;
 
                     graphics.FillPath(fillBrush, platePath);
-                    graphics.FillPath(highlightBrush, platePath);
+                    if (highlightAlpha > 0)
+                    {
+                        graphics.FillPath(highlightBrush, platePath);
+                    }
                 }
             }
             finally
